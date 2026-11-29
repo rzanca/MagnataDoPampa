@@ -1,10 +1,10 @@
 {
     "product_name":  "Magnata do Pampa",
-    "version":  "0.12.1",
-    "build_number":  18,
+    "version":  "0.13.0",
+    "build_number":  19,
     "channel":  "stable",
     "github_repo":  "rzanca/MagnataDoPampa",
-    "release_notes":  "v0.12.1: Bordas douradas no tabuleiro 3D para monopolios de equipe e aro dourado nos peoes aliados, atalhos Q/W/X (e setas/Home) para orbitar/centralizar camera, filtro Tudo/Negocios/Leiloes/Cartas no Diario, aviso de lideranca de equipe no modal de Leilao e script oficial Lyria 3.5 para gerar trilhas sazonais.",
-    "built_at":  "2026-11-27T10:26:05Z",
-    "git_commit":  "08eb4be"
+    "release_notes":  "v0.13.0: UI/UX mobile-first dedicada ao Android em retrato (escala logica nativa 540px sem textos microscopicos, Setup em 3 etapas com cartoes tateis verticais, HUD em 3 zonas sem vazios negros, quickbar dividida e dock para o polegar), mantendo a experiencia Windows Desktop intacta.",
+    "built_at":  "2026-11-29T23:04:32Z",
+    "git_commit":  "9fc6517"
 }
