@@ -22,14 +22,12 @@
   - `ui/shared/`: componentes visuais comuns, paleta temática gaúcha, formatadores (`R$`) e fachada de contrato compartilhado entre Desktop e Android.
   - `ui/desktop/`: perfil dedicado Desktop (`1920x1080`, mouse/teclado, atalhos rápidos `[Espaço]`, `[C]`, `[R]`, `[E]`, `[F]`, `[L]`, `[N]`, `[Tab]`, `[ESC]`, painel lateral compacto e dock de ações desktop).
   - `ui/android/`: perfil dedicado Android (toque, alvos ampliados, espaçamento confortável para telas compactas, painel lateral proporcional ao toque e ocultação de rótulos de atalhos de teclado).
-- **Ferramentas, Launcher, Sinalização e Automação (`tools/`, `.antigravity/` e `builds/`):**
+- **Ferramentas, Launcher, Sinalização e Automação (`tools/` e `builds/`):**
   - `tools/generate_pawn_art.gd` e `tools/generate_tile_art.gd`: utilitários Godot de geração de arte.
   - `tools/launcher/`: projeto Godot 4.7 separado do Launcher Inicial (`MagnataDoPampaLauncher.exe`), isolado do projeto principal via `tools/launcher/.gdignore`.
   - `tools/signaling_server/`: servidor WebSocket Node.js (`server.mjs`) para sinalização e **Room Relay WSS** com heartbeat keepalive (ignorado pelo Godot via `.gdignore`).
   - `tools/release/`: scripts de build/exportação unificada (`build_release.ps1`, `export_builds.ps1` e `configure_android_export.ps1`, isolados via `.gdignore`).
   - `builds/`: pasta de saída local (`latest/`, `releases/`, `manifest.json`), ignorada tanto pelo Godot (`.gdignore`) quanto pelo Git (`.gitignore`).
-  - `assets/brand/`: identidade visual oficial própria (`magnata_emblem.png`, `magnata_icon.ico`, `magnata_icon_192.png`, `magnata_banner.jpg`).
-  - `.antigravity/rules.md`, `.antigravity/agents/*.md`, `.antigravity/automation/preflight_check.ps1`, `.antigravity/automation/export_builds.ps1` e `.antigravity/automation/validate_and_commit.ps1`: governança multiagente, validação headless, exportação e commits no Git.
 
 ---
 
@@ -124,8 +122,8 @@ A escolha de perfil de interface é controlada exclusivamente pelo Autoload `Pla
 ## 5. Parâmetros do Modo Clássico e Diretrizes de Qualidade
 
 - **Jogadores:** 2 a 6 (bots identificados apenas como `[BOT]`).
-- **Economia base:** saldo inicial `R$ 2.558`, terrenos a partir de `R$ 60`, `32` casas e `12` hotéis no banco, monopólio dobrando aluguel de terreno sem construções, companhias por `dice_sum * multiplier`, desipoteca com `+10%`, venda equilibrada de construções a `floori(float(house_cost) * 0.5)` e falência preservando regras oficiais.
-- **Qualidade:** GDScript 2.0 estritamente tipado, `0` avisos de `INTEGER_DIVISION`, execução de apenas 1 instância do Godot por vez (Ryzen 7 5700G / 16GB RAM) e validação via `.antigravity/automation/validate_and_commit.ps1`.
+- **Economia base:** saldo inicial `P$ 2.558`, terrenos a partir de `P$ 60`, `32` casas e `12` hotéis no banco, monopólio dobrando aluguel de terreno sem construções, companhias por `dice_sum * multiplier`, desipoteca com `+10%`, venda equilibrada de construções a `floori(float(house_cost) * 0.5)` e falência preservando regras oficiais.
+- **Qualidade:** GDScript 2.0 estritamente tipado, `0` avisos de `INTEGER_DIVISION` e execução de apenas 1 instância do Godot por vez durante validações e exportações headless.
 
 ---
 
@@ -138,10 +136,8 @@ magnata-do-pampa/
 ├── data/                  # board_data.json, chance_cards.json, version.json
 ├── entities/              # Board3D.gd, BoardView.gd
 ├── ui/                    # GameHUD, SetupScreen e especializações shared/ desktop/ android/
-├── assets/                # Artes dos peões e casas
-├── addons/                # Plugins do editor
-├── docs/                  # ARCHITECTURE.md, GDD.md, BACKLOG.json
-├── .antigravity/          # Regras, perfis de agentes e automação (preflight, export_builds, validate_and_commit)
+├── assets/                # Artes dos peões, casas, modelos 3D, áudio opcional e brand/
+├── docs/                  # ARCHITECTURE.md, GDD.md
 ├── tools/
 │   ├── generate_pawn_art.gd, generate_tile_art.gd
 │   ├── launcher/          # (.gdignore) Projeto Godot do Launcher Inicial (.exe)
@@ -150,9 +146,6 @@ magnata-do-pampa/
 └── builds/                # (.gdignore + .gitignore) Artefatos gerados (.exe, .apk, .zip, manifest.json)
 ```
 
-- **Preflight e Validação + Commit:**
-  - `powershell -ExecutionPolicy Bypass -File .\.antigravity\automation\preflight_check.ps1`
-  - `powershell -ExecutionPolicy Bypass -File .\.antigravity\automation\validate_and_commit.ps1 -CommitMessage "mensagem"`
 - **Exportação Automatizada (Windows + Android + Launcher):**
   - `powershell -ExecutionPolicy Bypass -File .\tools\release\build_release.ps1 -Targets All`
   - Flags úteis: `-BumpPatch`, `-BumpMinor`, `-NoBump`, `-GitHubRepo "usuario/repo"`, `-SkipGitHubRelease`.

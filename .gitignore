@@ -2,11 +2,13 @@
 .godot/
 **/.godot/
 *.translation
+.idea/
 
-# Governanca e plugins locais de IA (nao precisam ir para o GitHub)
+# Governanca, backlog e plugins locais de IA (nao precisam ir para o GitHub)
 .antigravity/
 .gamedev_ai/
 addons/gamedev_ai/
+docs/BACKLOG.json
 
 # Saidas de build e artefatos binarios (nao versionar no GitHub)
 builds/
@@ -23,6 +25,11 @@ exports/
 # Assinaturas, keystores e credenciais locais
 *.keystore
 *.jks
+*.cer
+*.p12
+*.pfx
+*.pem
+key.properties
 *token*.json
 launcher_settings.json
 .env

@@ -232,8 +232,7 @@ magnata-do-pampa/
 │   ├── models/            # 14 modelos 3D (.glb) de peões, dados, casas, estâncias e enfeites
 │   ├── pawns/ & tiles/    # Artes temáticas em alta resolução (6 peões + 35 artes para os 40 espaços)
 │   └── audio/             # Pastas opcionais para trilhas sazonais (ambient/) e efeitos (sfx/)
-├── docs/                  # GDD.md, ARCHITECTURE.md, BACKLOG.json
-├── .antigravity/          # Governança de agentes, regras estáticas e scripts de preflight/validação
+├── docs/                  # GDD.md e ARCHITECTURE.md
 ├── tools/
 │   ├── launcher/          # (.gdignore) Projeto Godot 4.7 standalone do Launcher Windows
 │   ├── signaling_server/  # (.gdignore) Servidor Node.js WSS de sinalização e relay (server.mjs)
