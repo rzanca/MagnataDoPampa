@@ -1,0 +1,287 @@
+<div align="center">
+
+<img src="assets/brand/magnata_emblem.png" alt="Magnata do Pampa" width="120" />
+
+# Magnata do Pampa
+
+**Jogo de tabuleiro estratégico digital com temática regional gaúcha, economia inspirada no Modo Clássico, tabuleiro 3D isométrico com câmera 2D tática de conferência e suporte híbrido para Windows Desktop e Android.**
+
+[![Versão Atual](https://img.shields.io/badge/versão-v0.13.0%20(build%2019)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
+[![Godot Engine](https://img.shields.io/badge/Godot-4.7.x%20GDScript-478cbf?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
+[![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20Desktop%20%2B%20Android-c9a227?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases)
+
+<br />
+
+<img src="assets/brand/magnata_banner.jpg" alt="Banner Magnata do Pampa" width="760" />
+
+</div>
+
+---
+
+## Sumário
+
+- [Visão Geral](#-visão-geral)
+- [Downloads e Instalação](#-downloads-e-instalação)
+- [Modos de Partida e Formatos](#-modos-de-partida-e-formatos)
+- [Mecânicas e Regras Econômicas](#-mecânicas-e-regras-econômicas)
+- [O Tabuleiro do Pampa (40 Casas)](#-o-tabuleiro-do-pampa-40-casas)
+- [Peões Campeiros em 3D](#-peões-campeiros-em-3d)
+- [Sistemas Estratégicos e Gestão](#-sistemas-estratégicos-e-gestão)
+- [Multiplayer (Local, P2P LAN e Web)](#-multiplayer-local-p2p-lan-e-web)
+- [Experiência Dedicada por Plataforma (Windows e Android)](#-experiência-dedicada-por-plataforma-windows-e-android)
+- [Áudio Procedural e Trilhas Sazonais](#-áudio-procedural-e-trilhas-sazonais)
+- [Controles e Atalhos](#-controles-e-atalhos)
+- [Arquitetura e Estrutura do Repositório](#-arquitetura-e-estrutura-do-repositório)
+- [Desenvolvimento, Validação e Build](#-desenvolvimento-validação-e-build)
+
+---
+
+## 🎯 Visão Geral
+
+**Magnata do Pampa** une as regras econômicas tradicionais do tabuleiro imobiliário brasileiro a uma ambientação moderna do Rio Grande do Sul. Os jogadores (*Estanceiros*) disputam o domínio territorial do Pampa administrando **Pilas (`P$`)**, negociando escrituras, erguendo casas campeiras e estâncias (hotéis), participando de remates competitivos e adaptando sua estratégia ao clima econômico da mesa.
+
+### Destaques Principais
+- **2 a 6 Estanceiros** em partidas solo contra bots inteligentes (`[BOT]`), passe-e-jogue local ou multiplayer online/LAN.
+- **Modo Clássico e Estância Dinâmica**, além de partidas individuais (**FFA**) ou em **Equipes (`2x2` e `3x3`)**.
+- **Visão 3D Isométrica Interativa + Câmera 2D de Conferência:** orbite, gire, dê zoom ou alterne instantaneamente para vista superior limpa, com ambientação externa de galpão campeiro (mesa rústica, lampiões, conjunto de chimarrão, baú de escrituras e horizonte das coxilhas).
+- **Interfaces dedicadas por dispositivo:** layout amplo com mouse/teclado e Launcher auto-atualizável no **Windows Desktop**, e interface retrato *mobile-first* projetada exclusivamente para o **Android**.
+
+---
+
+## 📦 Downloads e Instalação
+
+As versões compiladas ficam disponíveis em **[GitHub Releases](https://github.com/rzanca/MagnataDoPampa/releases)**:
+
+| Plataforma | Pacote Oficial | Como Usar |
+|---|---|---|
+| **Windows (x64)** | `MagnataDoPampa-Windows-vX.Y.Z.zip` | Extraia o `.zip` e execute `MagnataDoPampaLauncher.exe` (que verifica atualizações e fecha automaticamente ao iniciar `MagnataDoPampa.exe`). |
+| **Android** | `MagnataDoPampa-vX.Y.Z.apk` | Baixe e instale o `.apk` diretamente no smartphone Android (orientação retrato nativa). |
+
+> O catálogo local do build mais recente é publicado junto ao release em `manifest.json` com hash SHA-256 e número de build.
+
+---
+
+## 🕹️ Modos de Partida e Formatos
+
+Ao configurar uma partida no Lobby (wizard em 3 etapas: **1. Modo** → **2. Config & Sala** → **3. Mesa & Estanceiros**), você escolhe o conjunto de regras e o formato de equipes:
+
+### Conjuntos de Regras
+| Modo | Características |
+|---|---|
+| **Estância Dinâmica** *(padrão ágil)* | Começa com **draft inicial de 2 escrituras** (valor até `P$ 200`) por jogador, ativa as **Estações do Pampa** a cada `3` rodadas, habilita **Missões Secretas** (`+600 Pilas`) e encerra a partida ao atingir **30 rodadas** (maior patrimônio líquido), **3 monopólios** ou **P$ 12.000 líquidos**, além da vitória por eliminação. |
+| **Clássico Tradicional** | Mantém a experiência tradicional pura: zero escrituras iniciais, sem estações sazonais e sem limite de rodadas — vence quem quebrar todos os adversários. |
+
+### Formatos de Equipe (`FFA`, `2x2` e `3x3`)
+- **Livre (FFA):** de `2` a `6` jogadores, cada um por si.
+- **Times `2x2` (4 jogadores) e `3x3` (6 jogadores):** facções temáticas gaúchas (**Maragatos vs Chimangos**, **Fronteira vs Serra**, **Pampa Verde vs Ouro Campeiro**).
+  - Cada jogador move o **próprio peão**, mas **caixa e escrituras/monopólios são compartilhados pela equipe** (com cor unificada no tabuleiro e lista agrupada no HUD).
+  - Cair em propriedade de um aliado garante **estadia gratuita** (sem aluguel).
+  - Monopólios divididos entre membros da mesma equipe permitem construir juntos pelo **Carrinho de Obras** e são destacados em dourado no tabuleiro 3D.
+  - Cartas de **manutenção de construções** consideram as edificações do grupo da equipe, e em **leilões** aliados não disputam contra o lance já liderado pelo próprio time.
+
+---
+
+## 💰 Mecânicas e Regras Econômicas
+
+| Regra | Valor / Comportamento Oficial |
+|---|---|
+| **Moeda Oficial** | **Pila** (`P$` na interface e tabuleiro, `"Pilas"` no Diário narrativo) |
+| **Saldo Inicial** | `P$ 2.558` por estanceiro (ou caixa compartilhado em Times) |
+| **Galpão Central (Partida)** | `+P$ 200` ao passar ou parar na Casa `0` (`+25%` na Primavera no modo dinâmico) |
+| **Preços dos Terrenos** | De `P$ 60` (Grupo Marrom) até `P$ 400` (*Estância Real do Pampa*) |
+| **Estoque do Banco** | Máximo de **`32` Casas Campeiras** e **`12` Estâncias (Hotéis)** |
+| **Monopólio** | Possuir todo o grupo de cor (ou via aliados em equipe) **dobra o aluguel** dos terrenos sem construções e libera obras |
+| **Companhias / Estações** | Aluguel = **`soma dos dados × multiplicador`** (`40x` ou `50x`) |
+| **Construção e Venda Equilibradas** | Construir e demolir respeitam diferença máxima de `1` nível entre lotes do mesmo grupo; demolição devolve **50%** (`floor(house_cost * 0.5)`) |
+| **Hipoteca e Desipoteca** | Hipotecar exige lote sem construções; desipotecar custa **`valor hipotecado + 10%`** |
+| **Xadrez (Prisão)** | Sai pagando fiança de `P$ 50`, usando carta *Sair Livre do Xadrez* ou tirando dados iguais (até 3 tentativas). `3` duplas consecutivas enviam ao Xadrez |
+| **Falência** | Antes de quebrar, a **Carteira / Quitar Dívida** permite liquidar construções e hipotecar lotes. Se `saldo + liquidação máxima < 0`, a falência ocorre automaticamente: contra jogador credor, construções voltam ao banco e escrituras (preservando hipotecas) passam ao credor; em dívida pública, retornam livres ao banco |
+
+### Estações do Pampa *(Estância Dinâmica)*
+As estações alternam automaticamente a cada **3 rodadas**, ajustando economia, trilha ambiente e iluminação 3D do tabuleiro:
+
+| Estação | Efeito Econômico na Mesa |
+|---|---|
+| 🌸 **Primavera — *Brote no Pampa*** | `+25%` no bônus do Galpão Central e `+20%` em Companhias e lotes iniciais. |
+| ☀️ **Verão — *Safra & Fandango*** | `+25%` nos aluguéis dos grupos **Laranja**, **Vermelho** e **Amarelo**. |
+| 🍂 **Outono — *Vindima & Obras*** | `-20%` no custo para construir casas e estâncias. |
+| ❄️ **Inverno — *Geada & Minuano*** | Impostos aumentam em `+25%` e lotes sem construções rendem `-10%`. |
+
+---
+
+## 🗺️ O Tabuleiro do Pampa (40 Casas)
+
+O circuito possui **40 casas** temáticas do Rio Grande do Sul definidas externamente em `data/board_data.json`:
+
+| Posições / Tipo | Casas e Valores (`P$`) |
+|---|---|
+| **Cantos Especiais** | `0` Galpão Central (Partida) · `10` Xadrez (Só de Visita) · `20` Feriadão de 20 de Setembro · `30` Te Mandaram pro Xadrez! |
+| **Grupo Marrom** *(obra `P$ 50`)* | `1` Beco do Chimarrão (`P$ 60`) · `3` Vila da Bombacha (`P$ 60`) |
+| **Grupo Azul Claro** *(obra `P$ 50`)* | `6` Passo do Quero-Quero (`P$ 100`) · `8` Rincão da Coxilha (`P$ 100`) · `9` Estância do Guapo (`P$ 120`) |
+| **Grupo Rosa** *(obra `P$ 100`)* | `11` Serra do Umbu (`P$ 140`) · `13` Vale dos Vinhedos (`P$ 140`) · `14` Cânion do Itaimbezinho (`P$ 160`) |
+| **Grupo Laranja** *(obra `P$ 100`)* | `16` Missões Jesuíticas (`P$ 180`) · `18` Fronteira da Paz (`P$ 180`) · `19` Capital da Soja (`P$ 200`) |
+| **Grupo Vermelho** *(obra `P$ 150`)* | `21` Avenida Borges (`P$ 220`) · `23` Parque da Redenção (`P$ 220`) · `24` Orla do Guaíba (`P$ 240`) |
+| **Grupo Amarelo** *(obra `P$ 150`)* | `26` Lago Negro (`P$ 260`) · `27` Rua Coberta (`P$ 260`) · `29` Cascata do Caracol (`P$ 280`) |
+| **Grupo Verde** *(obra `P$ 200`)* | `31` Praia do Cassino (`P$ 300`) · `32` Guarita de Torres (`P$ 300`) · `34` Cais Embarcadero (`P$ 320`) |
+| **Grupo Azul Escuro** *(obra `P$ 200`)* | `37` Bairro Moinhos de Vento (`P$ 350`) · `39` Estância Real do Pampa (`P$ 400`) |
+| **Companhias (6)** | `5` Expresso Minuano (`P$ 200`, `50x`) · `12` Usina Hidroelétrica do Jacuí (`P$ 150`, `40x`) · `15` Viação Fandangueira (`P$ 200`, `50x`) · `25` Estaleiro Rio Grande (`P$ 200`, `50x`) · `28` Cooperativa Agrícola (`P$ 150`, `40x`) · `35` Aeroporto Salgado Filho (`P$ 200`, `50x`) |
+| **Impostos (2)** | `4` Imposto da Erva-Mate (`P$ 200`) · `38` Taxa do Churrasco de Domingo (`P$ 100`) |
+| **Sorte ou Azar, Tchê! (6)** | Casas `2`, `7`, `17`, `22`, `33` e `36` com **24 cartas** sazonais e temáticas em `data/chance_cards.json` |
+
+---
+
+## 🐎 Peões Campeiros em 3D
+
+Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + medalhas em `assets/pawns/`) e cor distinta (ou cor da equipe no modo Times):
+
+1. **Cuia de Chimarrão** (`cuia`)
+2. **Quero-Quero** (`quero_quero`)
+3. **Espeto de Churrasco** (`espeto`)
+4. **Cavalo Crioulo** (`cavalo`)
+5. **Chapéu Gaúcho** (`chapeu`)
+6. **Facão** (`facao`)
+
+---
+
+## 🧠 Sistemas Estratégicos e Gestão
+
+- **Carta do Lote Unificada:** clique/toque em qualquer casa do tabuleiro 3D/2D (ou navegue entre lotes irmãos do mesmo grupo de cor) para ver aluguéis detalhados, construir/vender, hipotecar/desipotecar `+10%`, ofertar em troca ou iniciar um **Leilão de Escritura Própria** (sem construções e sem hipoteca, 1 por turno).
+- **Carrinho de Obras:** planeje construções em lote para todos os seus monopólios (e da equipe) simulando o custo em Pilas e o consumo do estoque do banco antes de confirmar tudo de uma só vez.
+- **Leilões / Acampamento de Remates:** ocorrem ao colocar escritura própria à venda, nos leilões periódicos ou no **Feriadão de 20 de Setembro** (Casa `20` — caso haja lote livre e quórum, senão acontece o *Rateio de Chimarrão* de `P$ 20` sem inflacionar o caixa). Incrementos exatos de lance (`Mínimo`, `+20`, `+50`, `+100`) com proteção anti-disputa entre aliados.
+- **Feira de Negócios e Parcerias Campeiras:** negocie escrituras + ajuste em Pilas com adversários, incluindo a opção de **Parceria Campeira** (isenção mútua de aluguel por `3` rodadas).
+- **Bots com Sigilo (`[BOT]`):** 5 arquétipos táticos ocultos em `core/BotAI.gd` (`AGRESSIVO`, `CONSERVADOR`, `MONOPOLISTA`, `IMOBILIARIO`, `ESPECULADOR`), jamais revelados no HUD, logs ou rede — exibidos apenas como `[BOT]`.
+- **Missões Secretas & 6 Troféus de Carreira:** objetivos individuais secretos (`+600 Pilas` na *Estância Dinâmica*) e **6 Troféus persistentes** salvos em `user://achievements.cfg` (*Primeiro Galpão*, *Martelo de Ouro*, *Pacto de Galpão*, *Rei da Safra*, *Esquadrão Campeiro* e *Soberano das Estações*).
+- **Passar Vaga para `[BOT]`:** em partidas locais ou online, é possível passar sua vaga para `[BOT]` pelo menu de pausa sem encerrar a mesa dos demais.
+
+---
+
+## 🌐 Multiplayer (Local, P2P LAN e Web)
+
+1. **Modo Local:** solo contra `[BOT]`s ou passa-e-jogue na mesma tela, incluindo suporte a reordenação da mesa para formar times.
+2. **P2P LAN (ENet Desktop):** conexão direta por IP e porta padrão `7777` (Host autoritativo `peer_id = 1` + até `5` clientes).
+3. **Multiplayer Web (WSS Relay / WebRTC):** salas com código de 6 caracteres via servidor de sinalização em `wss://magnata-do-pampa-signaling.onrender.com` (com *pre-warm* automático contra *cold start*, servidores STUN Google/Cloudflare e suporte opcional a TURN para contornar CGNAT).
+- **Isolamento Host vs Convidado:** apenas o Host configura regras, número de jogadores e formato de equipes; convidados visualizam a mesa sincronizada enquanto escolhem nome, peão e cor exclusivos.
+- **Desconexão resiliente:** se um cliente cai durante a partida, o Host assume automaticamente o jogador como `[BOT]` para que a partida continue sem travar.
+
+---
+
+## 📱 Experiência Dedicada por Plataforma (Windows e Android)
+
+A camada de visualização adapta-se automaticamente via `PlatformConfig` (`MAGNATA_FORCE_MOBILE=1` permite simular o perfil Android no PC):
+
+### Windows Desktop (`ui/desktop/`)
+- Resolução nativa `1920x1080` com opção em **Ajustes** de alternar **Janela / Sem Bordas / Tela Cheia**, resoluções e qualidade 3D (`Baixa`, `Média`, `Alta`).
+- Tabuleiro 3D amplo à esquerda com barra lateral enxuta (`Estanceiros` e `Diário` com filtros), barra rápida superior e dock de ações com atalhos de teclado.
+- Launcher inicial separado (`MagnataDoPampaLauncher.exe`) que verifica novidades no GitHub Releases e encerra automaticamente ao abrir o jogo.
+
+### Android Mobile-First (`ui/android/`)
+- **Escala lógica nativa em retrato (`540x960` com expansão proporcional):** garante legibilidade nítida (`~2x DPI` em telas `1080x2400`) e zero texto microscópico.
+- **Lobby em 3 etapas em tela cheia:** cartões verticais táteis (`82px`), opções avançadas STUN/TURN recolhidas por padrão e cards de jogador em 1 coluna com controles amplos na zona do polegar.
+- **HUD em 3 zonas sem vazios:** tabuleiro 3D de ponta a ponta no topo (`~43%` da altura) com barra rápida dividida (Câmera à esquerda / Sistema à direita), cartão de status compacto com ticker integrado e abas `Estanceiros`/`Diário` ocupando todo o espaço central, dock fixo inferior para o polegar e modais proporcionais (`<= 520px`).
+- **Tutorial inicial de 4 passos** em toque, reexibível em *Ajustes*.
+
+---
+
+## 🔊 Áudio Procedural e Trilhas Sazonais
+
+- **`core/SoundManager.gd`:** motor híbrido que carrega automaticamente faixas externas `.ogg` / `.wav` / `.mp3` em `assets/audio/ambient/` e `assets/audio/sfx/`, mantendo **síntese procedural via `AudioStreamWAV`** como fallback garantido (acordeon/milonga, violão pampeano, trote de casco, dados na madeira, caixa registradora de Pilas e martelo de leilão).
+- **Controle dedicado:** ajustes separados para **Volume de Efeitos**, **Sons de Passos/UI** e **Trilha Ambiente por Estação** (`Primavera`, `Verão`, `Outono`, `Inverno`), com pausa automática ao minimizar/perder foco.
+- **Geração de trilhas via Gemini (Lyria 3.5):** utilitário opcional em `tools/audio/generate_gemini_audio.py` usando a SDK `google-genai` (`GEMINI_API_KEY`).
+
+---
+
+## ⌨️ Controles e Atalhos
+
+### Teclado e Mouse (Desktop)
+| Atalho | Ação |
+|---|---|
+| `Espaço` / `Enter` | Rolar dados ou encerrar turno na fase de gestão |
+| `C` / `R` | Comprar ou Recusar propriedade disponível |
+| `E` | Encerrar turno |
+| `F` / `L` | Pagar Fiança (`P$ 50`) ou usar carta *Sair Livre do Xadrez* |
+| `N` | Abrir Negociação / Feira de Negócios |
+| `Tab` | Alternar câmera **3D Isométrica ↔ 2D de Conferência** |
+| `Q` / `←` e `W` / `→` | Girar câmera 3D do tabuleiro em passos |
+| `X` / `Home` | Centralizar / Resetar foco da câmera |
+| `Esc` | Fechar modal aberto |
+| **Mouse / Scroll** | Arraste para mover a câmera, roda do mouse para zoom e clique no dado central ou em qualquer casa para interagir |
+
+### Gestos Táteis (Android)
+- **Arrastar com 1 dedo:** navegar pelo tabuleiro 3D/2D.
+- **Pinça (2 dedos):** zoom suave no tabuleiro.
+- **Toque curto:** selecionar qualquer casa (Carta do Lote) ou tocar nos dados 3D / botão `Rolar`.
+
+---
+
+## 🗂️ Arquitetura e Estrutura do Repositório
+
+```text
+magnata-do-pampa/
+├── project.godot, export_presets.cfg, main.gd, main.tscn
+├── README.md
+├── core/                  # Regras autoritativas (GameManager FSM, BotAI, NetworkManager, SoundManager, PlatformConfig, BuildInfo)
+├── data/                  # board_data.json (40 casas), chance_cards.json (24 cartas), version.json
+├── entities/              # Board3D.gd (3D isométrico + câmera 2D) e BoardView.gd (contrato 2D)
+├── ui/
+│   ├── SetupScreen.gd, GameHUD.gd
+│   ├── desktop/           # DesktopSetupScreen.gd, DesktopGameHUD.gd
+│   ├── android/           # AndroidSetupScreen.gd, AndroidGameHUD.gd
+│   └── shared/            # UIStyleTokens, PlatformProfileAdapter, MobileIconFactory, ConstructionCartHelper, TradeAndAuctionHelper
+├── assets/
+│   ├── brand/             # Brasão, ícones (.ico/.png), banner e fundo de cartas
+│   ├── models/            # 14 modelos 3D (.glb) de peões, dados, casas, estâncias e enfeites
+│   ├── pawns/ & tiles/    # Artes temáticas em alta resolução (6 peões + 35 artes para os 40 espaços)
+│   └── audio/             # Pastas opcionais para trilhas sazonais (ambient/) e efeitos (sfx/)
+├── docs/                  # GDD.md, ARCHITECTURE.md, BACKLOG.json
+├── .antigravity/          # Governança de agentes, regras estáticas e scripts de preflight/validação
+├── tools/
+│   ├── launcher/          # (.gdignore) Projeto Godot 4.7 standalone do Launcher Windows
+│   ├── signaling_server/  # (.gdignore) Servidor Node.js WSS de sinalização e relay (server.mjs)
+│   ├── release/           # (.gdignore) Automação de build/exportação e publicação GitHub Releases
+│   ├── audio/             # (.gdignore) Script opcional de geração musical Gemini Lyria 3.5
+│   └── blender/           # (.gdignore) Geração headless de assets 3D .glb
+└── builds/                # (.gdignore + .gitignore) Pacotes locais (.zip, .apk e manifest.json)
+```
+
+---
+
+## 🛠️ Desenvolvimento, Validação e Build
+
+### Pré-requisitos
+- **Godot 4.7.x** (GDScript 2.0 com tipagem estática obrigatória e `0` avisos de `INTEGER_DIVISION`).
+- **Node.js 18+** (opcional, caso deseje rodar o servidor de sinalização localmente).
+- **Android SDK + Java/keytool** (necessários apenas para exportar o `.apk`).
+- **GitHub CLI (`gh`)** autenticado (para publicação automática de releases).
+
+> **Nota de ambiente:** execute apenas **1 instância do Godot por vez** durante validações ou exportações headless.
+
+### Comandos Úteis
+
+```powershell
+# 1. Conferência rápida de regras, autoloads e .gdignore
+powershell -ExecutionPolicy Bypass -File .\.antigravity\automation\preflight_check.ps1
+
+# 2. Exportar Windows (Jogo + Launcher .zip) e Android (.apk) + publicar Release no GitHub
+powershell -ExecutionPolicy Bypass -File .\tools\release\build_release.ps1 -Targets All -BumpPatch
+
+# (Apenas teste local sem publicar no GitHub Releases)
+powershell -ExecutionPolicy Bypass -File .\tools\release\build_release.ps1 -Targets All -NoBump -SkipGitHubRelease
+```
+
+```bash
+# Rodar servidor local de sinalização WebSocket (porta padrão 9080)
+node ./tools/signaling_server/server.mjs
+```
+
+```powershell
+# Simular interface Android mobile-first no Windows Desktop
+$env:MAGNATA_FORCE_MOBILE = "1"
+```
+
+---
+
+<div align="center">
+
+Desenvolvido em Godot 4.7 • **Magnata do Pampa**
+
+</div>
