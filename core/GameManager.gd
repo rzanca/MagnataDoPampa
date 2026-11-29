@@ -145,9 +145,26 @@ var _preferences: Dictionary = {
 	"player_chance_overrides": {}
 }
 
+func _apply_mobile_viewport_scale() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return
+	var win: Window = tree.root
+	if _is_mobile_platform_active():
+		win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		win.content_scale_size = Vector2i(540, 960)
+	else:
+		win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		win.content_scale_size = Vector2i(1920, 1080)
+
 func _ready() -> void:
 	if OS.get_name() == "Android":
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_PORTRAIT)
+	_apply_mobile_viewport_scale()
 	_load_preferences()
 	_load_achievements()
 	load_board_data()

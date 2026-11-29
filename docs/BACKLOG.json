@@ -225,6 +225,13 @@
       "owner_agent": "00_product_manager.md",
       "status": "done",
       "notes": "Monopólios divididos entre aliados passam a exibir borda dourada no tabuleiro 3D e aro dourado nos peões de equipe; atalhos de teclado Q/←, W/→ e X/Home para girar e centralizar câmera 3D a qualquer momento; filtros Tudo/Negócios/Leilões/Cartas na aba Diário; aviso claro de equipe líder dispensando aliados no Leilão; gerador Python oficial Lyria 3.5 em tools/audio/generate_gemini_audio.py."
+    },
+    {
+      "id": "LOTE-29",
+      "title": "UI/UX Mobile-First Dedicada para Android (Escala 540x960 Retrato + Telas Nativas)",
+      "owner_agent": "00_product_manager.md",
+      "status": "done",
+      "notes": "Corrige distorção de escala 1920x4266 no Android retrato aplicando content_scale_size 540x960 (EXPAND) exclusivamente no perfil mobile sem alterar o Desktop; reescreve AndroidSetupScreen.gd em tela cheia nativa com cartões verticais grandes e cartões de jogador em 2 linhas táteis; reescreve AndroidGameHUD.gd em 3 faixas ergonômicas sem vácuos pretos, barra dupla de ícones, micro-ticker no Hero, lista de estanceiros 100% expansiva, dock de polegar com Negociar/Obras/Escrituras e ajuste de largura proporcional para todos os modais."
     }
   ]
 }

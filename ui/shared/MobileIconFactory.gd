@@ -149,6 +149,12 @@ static func _build_icon(icon_id: String, fg: Color) -> ImageTexture:
 			_draw_segment(img, Vector2(30.0, 76.0), Vector2(66.0, 76.0), 6.0, fg)
 			_draw_segment(img, Vector2(18.0, 24.0), Vector2(26.0, 24.0), 4.5, fg)
 			_draw_segment(img, Vector2(70.0, 24.0), Vector2(78.0, 24.0), 4.5, fg)
+		"build":
+			_draw_segment(img, Vector2(48.0, 18.0), Vector2(18.0, 46.0), 6.0, fg)
+			_draw_segment(img, Vector2(48.0, 18.0), Vector2(78.0, 46.0), 6.0, fg)
+			_draw_rounded_rect(img, Rect2(26.0, 44.0, 44.0, 34.0), 4.0, Color(fg.r, fg.g, fg.b, 0.18), fg, 5.0)
+			_draw_segment(img, Vector2(48.0, 52.0), Vector2(48.0, 70.0), 4.5, fg)
+			_draw_segment(img, Vector2(39.0, 61.0), Vector2(57.0, 61.0), 4.5, fg)
 		_:
 			_draw_disc(img, Vector2(48.0, 48.0), 20.0, fg)
 
