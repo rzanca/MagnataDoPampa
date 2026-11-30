@@ -1,10 +1,10 @@
 {
     "product_name":  "Magnata do Pampa",
-    "version":  "0.13.0",
-    "build_number":  19,
+    "version":  "0.14.0",
+    "build_number":  20,
     "channel":  "stable",
     "github_repo":  "rzanca/MagnataDoPampa",
-    "release_notes":  "v0.13.0: UI/UX mobile-first dedicada ao Android em retrato (escala logica nativa 540px sem textos microscopicos, Setup em 3 etapas com cartoes tateis verticais, HUD em 3 zonas sem vazios negros, quickbar dividida e dock para o polegar), mantendo a experiencia Windows Desktop intacta.",
-    "built_at":  "2026-11-29T23:04:32Z",
-    "git_commit":  "9fc6517"
+    "release_notes":  "v0.14.0: Tabuleiro centralizado e ampliado no Android (info no topo e comandos em baixo + correcao dos icones da barra rapida e centralizacao de modais), Setup mobile com topo/base maiores, explicacao comparativa dos modos + condicoes opcionais personalizaveis na Estancia Dinamica, banners no Launcher/Transicao/Menus, Guia Completo atualizado e 6 artes exclusivas na Galeria de Trofeus.",
+    "built_at":  "2026-11-30T01:42:31Z",
+    "git_commit":  "29e754f"
 }
