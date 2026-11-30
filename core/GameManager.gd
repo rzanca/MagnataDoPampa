@@ -18,6 +18,8 @@ const AndroidSetupScreenClass = preload("res://ui/android/AndroidSetupScreen.gd"
 const BotAIClass = preload("res://core/BotAI.gd")
 const NetworkManagerClass = preload("res://core/NetworkManager.gd")
 const SoundManagerClass = preload("res://core/SoundManager.gd")
+const IntroScreenClass = preload("res://ui/shared/IntroScreen.gd")
+const MatchLoadingOverlayClass = preload("res://ui/shared/MatchLoadingOverlay.gd")
 
 const BOT_ACTION_DELAY: float = 0.45
 const BOT_MAX_ACTIONS_PER_TURN: int = 32
@@ -131,6 +133,8 @@ var setup_screen: SetupScreenClass = null
 var bot_ai: BotAIClass = BotAIClass.new()
 var network: NetworkManagerClass = null
 var sound_manager: SoundManagerClass = null
+var intro_screen: IntroScreenClass = null
+var match_loading_overlay: MatchLoadingOverlayClass = null
 
 var _active_net_session_id: int = 0
 var _applying_remote_state: bool = false
@@ -214,6 +218,8 @@ func _ready() -> void:
 	_setup_visuals()
 	_apply_graphics_preferences()
 	open_setup_screen()
+	if intro_screen != null and DisplayServer.get_name() != "headless" and not bool(_preferences.get("skip_intro", false)):
+		intro_screen.play_intro()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _match_active:
@@ -376,7 +382,10 @@ func _setup_visuals() -> void:
 	board_view = Board3DClass.new()
 	board_view.name = "Board3D"
 	add_child(board_view)
-	board_view.build_board(tiles)
+	if DisplayServer.get_name() == "headless":
+		board_view.build_board(tiles)
+	else:
+		board_view.set_rendering_active(false)
 	board_view.tile_clicked.connect(_on_tile_inspected)
 	board_view.dice_clicked.connect(_on_human_roll_pressed)
 	board_view.hop_step_played.connect(_on_board_hop_step_played)
@@ -489,6 +498,14 @@ func _setup_visuals() -> void:
 		set_dynamic_options(setup_screen.get_dynamic_options())
 	if setup_screen.has_method("get_house_rules"):
 		set_house_rules(setup_screen.get_house_rules())
+
+	match_loading_overlay = MatchLoadingOverlayClass.new()
+	match_loading_overlay.name = "MatchLoadingOverlay"
+	add_child(match_loading_overlay)
+
+	intro_screen = IntroScreenClass.new()
+	intro_screen.name = "IntroScreen"
+	add_child(intro_screen)
 
 func _on_board_layout_updated(board_rect: Rect2) -> void:
 	if board_view != null:
@@ -811,6 +828,8 @@ func open_setup_screen() -> void:
 			network.disconnect_network("Você saiu da sala online.")
 
 	_reset_match_state()
+	if board_view != null:
+		board_view.set_rendering_active(false)
 	if setup_screen != null:
 		setup_screen.open_screen()
 		if setup_screen.has_method("refresh_autosave_banner"):
@@ -1065,12 +1084,28 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 	if not _is_online_match():
 		clear_local_autosave()
 
-	if hud != null and hud.has_method("show_transition_banner") and DisplayServer.get_name() != "headless":
-		var mode_title: String = "TROPEIRO EXPRESS" if _game_rules_mode == "express" else ("ESTÂNCIA DINÂMICA" if _game_rules_mode == "dynamic" else "CLÁSSICO TRADICIONAL")
-		hud.call("show_transition_banner", mode_title, "Preparando estância e distribuindo escrituras...")
+	var is_headless_run: bool = DisplayServer.get_name() == "headless"
+	var mode_title: String = "TROPEIRO EXPRESS" if _game_rules_mode == "express" else ("ESTÂNCIA DINÂMICA" if _game_rules_mode == "dynamic" else "CLÁSSICO TRADICIONAL")
+	if not is_headless_run and match_loading_overlay != null:
+		match_loading_overlay.show_loading(mode_title, "Preparando tabuleiro 3D e escrituras da estância...")
 
 	if board_view != null:
 		board_view.cancel_animations()
+		if is_headless_run:
+			if not board_view.is_board_built():
+				board_view.build_board(tiles)
+			board_view.set_rendering_active(true)
+		else:
+			if not board_view.is_board_built():
+				var progress_cb: Callable = Callable(match_loading_overlay, "set_progress") if match_loading_overlay != null else Callable()
+				await board_view.build_board_async(tiles, progress_cb)
+			elif match_loading_overlay != null:
+				match_loading_overlay.set_progress(0.65, "Organizando propriedades e bancas do Galpão...")
+				var tree_ref: SceneTree = get_tree()
+				if tree_ref != null and is_inside_tree():
+					await tree_ref.process_frame
+			board_view.set_rendering_active(true)
+
 	var vp: Viewport = get_viewport()
 	if vp != null:
 		var stale_focus: Control = vp.gui_get_focus_owner()
@@ -1085,7 +1120,7 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 		network.lock_room(true)
 	else:
 		_active_net_session_id = 0
-	if DisplayServer.get_name() != "headless" and _is_online_match():
+	if not is_headless_run and _is_online_match():
 		DisplayServer.screen_set_keep_on(true)
 	_victory_modal_shown = false
 	_pending_initial_logs.clear()
@@ -1109,8 +1144,9 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 					network.send_match_event_to_peer(p_peer_id, _active_net_session_id, "SECRET_MISSION", (_secret_missions[pm_id] as Dictionary).duplicate(true))
 	_pending_initial_logs.clear()
 	_sync_hud()
-	if hud != null and hud.has_method("hide_transition_banner") and DisplayServer.get_name() != "headless":
-		_fade_out_transition_banner()
+	if not is_headless_run and match_loading_overlay != null:
+		match_loading_overlay.set_progress(1.0, "Estância pronta! Bom jogo, patrão!")
+		match_loading_overlay.hide_loading()
 	if _is_mobile_platform_active() and hud != null and DisplayServer.get_name() != "headless":
 		var tut_seen: bool = bool(_preferences.get("android_tutorial_seen", false))
 		var tut_disabled: bool = bool(_preferences.get("android_tutorial_disabled", false))
@@ -5341,10 +5377,29 @@ func _on_network_remote_match_started(session_id: int, snapshot: Dictionary) -> 
 	_victory_modal_shown = false
 	_client_move_anim_until_msec = 0
 	_client_action_lock_until_msec = 0
-	if DisplayServer.get_name() != "headless":
+	var is_headless_run: bool = DisplayServer.get_name() == "headless"
+	if not is_headless_run:
 		DisplayServer.screen_set_keep_on(true)
 	if setup_screen != null:
 		setup_screen.close_screen()
+	if not is_headless_run and match_loading_overlay != null:
+		match_loading_overlay.show_loading("CONECTANDO À ESTÂNCIA", "Sincronizando tabuleiro e jogadores da sala...")
+	if board_view != null:
+		board_view.cancel_animations()
+		if is_headless_run:
+			if not board_view.is_board_built():
+				board_view.build_board(tiles)
+			board_view.set_rendering_active(true)
+		else:
+			if not board_view.is_board_built():
+				var progress_cb: Callable = Callable(match_loading_overlay, "set_progress") if match_loading_overlay != null else Callable()
+				await board_view.build_board_async(tiles, progress_cb)
+			elif match_loading_overlay != null:
+				match_loading_overlay.set_progress(0.75, "Alinhando câmeras e peões campeiros...")
+				var tree_ref: SceneTree = get_tree()
+				if tree_ref != null and is_inside_tree():
+					await tree_ref.process_frame
+			board_view.set_rendering_active(true)
 	if hud != null:
 		hud.clear_log()
 		hud.hide_all_modals()
@@ -5354,6 +5409,9 @@ func _on_network_remote_match_started(session_id: int, snapshot: Dictionary) -> 
 			for log_item: Variant in (raw_logs as Array):
 				hud.push_log(str(log_item))
 	_apply_network_snapshot(snapshot, true)
+	if not is_headless_run and match_loading_overlay != null:
+		match_loading_overlay.set_progress(1.0, "Partida sincronizada!")
+		match_loading_overlay.hide_loading()
 
 func _on_network_remote_state_received(session_id: int, snapshot: Dictionary) -> void:
 	if not _is_network_client() or session_id != _active_net_session_id or not _match_active:
@@ -5885,6 +5943,9 @@ func resume_local_autosave() -> bool:
 	_match_session_token += 1
 	_bot_turn_token += 1
 	_reset_chance_deck()
+	var is_headless_run: bool = DisplayServer.get_name() == "headless"
+	if not is_headless_run and match_loading_overlay != null:
+		match_loading_overlay.show_loading("RETOMANDO PARTIDA", "Reconstruindo estância e escrituras salvas...")
 	if setup_screen != null:
 		setup_screen.close_screen()
 	if hud != null:
@@ -5893,6 +5954,9 @@ func resume_local_autosave() -> bool:
 		hud.set_match_ui_visible(true)
 	if board_view != null:
 		board_view.cancel_animations()
+		if not board_view.is_board_built():
+			board_view.build_board(tiles)
+		board_view.set_rendering_active(true)
 		if hud != null:
 			board_view.set_viewport_rect(hud.get_board_viewport_rect())
 		board_view.setup_tokens(players)
@@ -5901,5 +5965,12 @@ func resume_local_autosave() -> bool:
 		sound_manager.set_ambient_season(get_current_season_id())
 	_log_both("Partida salva retomada! Rodada %d • Vez de %s." % [current_round, str(players[current_player_index].get("name", "Estanceiro"))])
 	_sync_hud()
+	if not is_headless_run and match_loading_overlay != null:
+		match_loading_overlay.set_progress(1.0, "Partida retomada com sucesso!")
+		call_deferred("_hide_loading_overlay_deferred")
 	call_deferred("_maybe_start_bot_turn")
 	return true
+
+func _hide_loading_overlay_deferred() -> void:
+	if match_loading_overlay != null and is_instance_valid(match_loading_overlay):
+		match_loading_overlay.hide_loading()

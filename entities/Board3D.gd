@@ -82,6 +82,10 @@ var _owners_cache: Dictionary[int, int] = {}
 var _buildings_cache: Dictionary[int, int] = {}
 var _last_building_levels: Dictionary[int, int] = {}
 var _mortgaged_cache: Dictionary[int, bool] = {}
+var _board_built: bool = false
+var _group_tiles_cache: Dictionary[String, Array] = {}
+var _prev_owner_sig: Dictionary[int, String] = {}
+var _prev_building_sig: Dictionary[int, int] = {}
 
 var _player_colors: Dictionary[int, Color] = {}
 var _player_teams: Dictionary[int, Dictionary] = {}
@@ -230,14 +234,32 @@ func _build_viewport_shell() -> void:
 	_fx_root.name = "BoardFX"
 	_world_root.add_child(_fx_root)
 
+func is_board_built() -> bool:
+	return _board_built
+
+func set_rendering_active(active: bool) -> void:
+	set_process(active)
+	if _sub_viewport != null and is_instance_valid(_sub_viewport):
+		_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+
 func _setup_scene_lighting_and_camera() -> void:
 	var env_node: WorldEnvironment = WorldEnvironment.new()
 	_scene_env = Environment.new()
+	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color("#1A2D23")
+	sky_mat.sky_horizon_color = Color("#2C3B2D")
+	sky_mat.ground_bottom_color = Color("#0D1510")
+	sky_mat.ground_horizon_color = Color("#18251C")
+	sky_mat.sun_angle_max = 22.0
+	var env_sky: Sky = Sky.new()
+	env_sky.sky_material = sky_mat
+	_scene_env.sky = env_sky
 	_scene_env.background_mode = Environment.BG_COLOR
 	_scene_env.background_color = Color("#0D1510")
-	_scene_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_scene_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_scene_env.ambient_light_color = Color("#DCE6DF")
-	_scene_env.ambient_light_energy = 0.74
+	_scene_env.ambient_light_energy = 0.72
+	_scene_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env_node.environment = _scene_env
 	_world_root.add_child(env_node)
 
@@ -871,6 +893,8 @@ func reset_board_state() -> void:
 	_jailed_player_ids.clear()
 	_player_colors.clear()
 	_last_building_levels.clear()
+	_prev_owner_sig.clear()
+	_prev_building_sig.clear()
 	_total_players_count = 0
 	var empty_owners: Dictionary[int, int] = {}
 	var empty_mortgaged: Dictionary[int, bool] = {}
@@ -940,8 +964,9 @@ func _make_vivid_material(col: Color, roughness: float = 0.28, metallic: float =
 func _boost_vivid_color(col: Color) -> Color:
 	return Color.from_hsv(col.h, minf(1.0, col.s * 1.18 + 0.06), minf(1.0, col.v * 1.08 + 0.05))
 
-func build_board(tiles: Array[Dictionary]) -> void:
+func _prepare_board_shell(tiles: Array[Dictionary]) -> void:
 	cancel_animations()
+	_board_built = false
 	for child: Node in _board_root.get_children():
 		child.queue_free()
 	for child: Node in _center_root.get_children():
@@ -960,10 +985,24 @@ func build_board(tiles: Array[Dictionary]) -> void:
 	_owners_cache.clear()
 	_buildings_cache.clear()
 	_mortgaged_cache.clear()
+	_group_tiles_cache.clear()
+	_prev_owner_sig.clear()
+	_prev_building_sig.clear()
 	_flag_segments.clear()
 	_jail_beacon_mat = null
 	_go_jail_spinner = null
 	_hovered_tile = -1
+
+	for i: int in range(_tiles_cache.size()):
+		var t_meta: Dictionary = _tiles_cache[i]
+		if str(t_meta.get("type", "")) != "PROPERTY":
+			continue
+		var g_name: String = str(t_meta.get("group", ""))
+		if g_name == "":
+			continue
+		if not _group_tiles_cache.has(g_name):
+			_group_tiles_cache[g_name] = []
+		_group_tiles_cache[g_name].append(i)
 
 	# Moldura externa de madeira nobre escura
 	var table_mesh: MeshInstance3D = MeshInstance3D.new()
@@ -1040,8 +1079,9 @@ func build_board(tiles: Array[Dictionary]) -> void:
 			disc_mesh.material_override = emb_mat
 			_board_root.add_child(disc_mesh)
 
-	# 40 casas orientadas a dados
-	for i: int in range(tiles.size()):
+func _build_board_tile_chunk(tiles: Array[Dictionary], start_idx: int, end_idx: int) -> void:
+	var clamped_end: int = mini(end_idx, tiles.size())
+	for i: int in range(start_idx, clamped_end):
 		var rect_xz: Rect2 = _get_tile_rect_xz(i)
 		_tile_bounds_xz.append(rect_xz)
 		var cx: float = rect_xz.position.x + rect_xz.size.x * 0.5
@@ -1051,8 +1091,42 @@ func build_board(tiles: Array[Dictionary]) -> void:
 		var tile_node: Node3D = _create_tile_3d(i, rect_xz, tiles[i])
 		_board_root.add_child(tile_node)
 
+func _finalize_board_shell() -> void:
 	_build_center_dice()
 	_build_center_chance_deck()
+	_board_built = true
+
+func build_board(tiles: Array[Dictionary]) -> void:
+	_prepare_board_shell(tiles)
+	_build_board_tile_chunk(tiles, 0, tiles.size())
+	_finalize_board_shell()
+
+func build_board_async(tiles: Array[Dictionary], progress_cb: Callable = Callable()) -> void:
+	_prepare_board_shell(tiles)
+	if progress_cb.is_valid():
+		progress_cb.call(0.18, "Preparando mesa de madeira nobre e feltro do Galpão...")
+	var tree: SceneTree = get_tree()
+	if tree != null and is_inside_tree():
+		await tree.process_frame
+
+	var total: int = tiles.size()
+	var chunk_size: int = 10
+	var idx: int = 0
+	while idx < total:
+		var next_idx: int = mini(idx + chunk_size, total)
+		_build_board_tile_chunk(tiles, idx, next_idx)
+		idx = next_idx
+		if progress_cb.is_valid():
+			var frac: float = float(idx) / float(maxi(1, total))
+			progress_cb.call(0.22 + frac * 0.62, "Erguendo querências e monumentos (%d/%d)..." % [idx, total])
+		if idx < total and tree != null and is_inside_tree():
+			await tree.process_frame
+
+	_finalize_board_shell()
+	if progress_cb.is_valid():
+		progress_cb.call(0.90, "Posicionando dados campeiros e baralho de Sorte/Revés...")
+	if tree != null and is_inside_tree():
+		await tree.process_frame
 
 func _add_gold_center_frame(span: float) -> void:
 	var half_s: float = span * 0.5
@@ -1564,6 +1638,10 @@ func _add_tile_landmark_3d(root: Node3D, tile_idx: int, tile_data: Dictionary, t
 		if mon_glb != null:
 			mon_glb.position = Vector3(-0.78, TILE_TOP_Y, -0.76)
 			root.add_child(mon_glb)
+			for s_i: int in range(3):
+				var seg_node: Node = mon_glb.find_child("FlagSeg%d" % s_i, true, false)
+				if seg_node is Node3D:
+					_flag_segments.append(seg_node as Node3D)
 			return
 		var lm: Node3D = Node3D.new()
 		lm.position = Vector3(-0.78, TILE_TOP_Y, -0.76)
@@ -1748,6 +1826,10 @@ func _add_tile_landmark_3d(root: Node3D, tile_idx: int, tile_data: Dictionary, t
 
 	match art_id:
 		"comp_usina_jacui":
+			var usina_glb: Node3D = _instantiate_glb_model("res://assets/models/prop_usina_jacui.glb")
+			if usina_glb != null:
+				prop_root.add_child(usina_glb)
+				return
 			var cyl: CylinderMesh = CylinderMesh.new()
 			cyl.top_radius = 0.10
 			cyl.bottom_radius = 0.13
@@ -1758,13 +1840,34 @@ func _add_tile_landmark_3d(root: Node3D, tile_idx: int, tile_data: Dictionary, t
 			glow_r.outer_radius = 0.14
 			_add_mesh_part(prop_root, glow_r, Vector3(0.0, 0.22, 0.0), _make_vivid_material(Color("#4CC9F0"), 0.20, 0.10, 0.55))
 		"comp_viacao_fandangueira":
+			var bus_glb: Node3D = _instantiate_glb_model("res://assets/models/prop_viacao_fandangueira.glb")
+			if bus_glb != null:
+				prop_root.add_child(bus_glb)
+				return
 			var bus: BoxMesh = BoxMesh.new()
 			bus.size = Vector3(0.38, 0.17, 0.16)
 			_add_mesh_part(prop_root, bus, Vector3(0.0, 0.10, 0.0), _make_vivid_material(Color("#2A9D8F"), 0.30, 0.18, 0.16))
 			var roof_b: BoxMesh = BoxMesh.new()
 			roof_b.size = Vector3(0.34, 0.04, 0.14)
 			_add_mesh_part(prop_root, roof_b, Vector3(0.0, 0.20, 0.0), _make_vivid_material(Color("#F6F4EC"), 0.30, 0.05, 0.10))
+		"comp_expresso_minuano":
+			var train_glb: Node3D = _instantiate_glb_model("res://assets/models/prop_expresso_minuano.glb")
+			if train_glb != null:
+				prop_root.add_child(train_glb)
+				return
+			var loco: BoxMesh = BoxMesh.new()
+			loco.size = Vector3(0.42, 0.16, 0.16)
+			_add_mesh_part(prop_root, loco, Vector3(0.0, 0.09, 0.0), _make_vivid_material(Color("#8B2635"), 0.32, 0.22, 0.14))
+			var stack_t: CylinderMesh = CylinderMesh.new()
+			stack_t.top_radius = 0.04
+			stack_t.bottom_radius = 0.03
+			stack_t.height = 0.12
+			_add_mesh_part(prop_root, stack_t, Vector3(0.11, 0.21, 0.0), steel_mat)
 		"comp_estaleiro_rio_grande":
+			var ship_glb: Node3D = _instantiate_glb_model("res://assets/models/prop_estaleiro_rio_grande.glb")
+			if ship_glb != null:
+				prop_root.add_child(ship_glb)
+				return
 			var hull: BoxMesh = BoxMesh.new()
 			hull.size = Vector3(0.42, 0.10, 0.16)
 			_add_mesh_part(prop_root, hull, Vector3(0.0, 0.05, 0.0), _make_vivid_material(Color("#1D3557"), 0.35, 0.15, 0.12))
@@ -1792,7 +1895,11 @@ func _add_tile_landmark_3d(root: Node3D, tile_idx: int, tile_data: Dictionary, t
 			dome_s.height = 0.12
 			_add_mesh_part(prop_root, dome_s, Vector3(-0.08, 0.27, 0.0), gold_mat)
 		_:
-			# Aeroporto Salgado Filho: torre de controle moderna
+			# Aeroporto Salgado Filho: torre de controle moderna em GLB (ou fallback procedural)
+			var air_glb: Node3D = _instantiate_glb_model("res://assets/models/prop_aeroporto.glb")
+			if air_glb != null:
+				prop_root.add_child(air_glb)
+				return
 			var stem_t: CylinderMesh = CylinderMesh.new()
 			stem_t.top_radius = 0.055
 			stem_t.bottom_radius = 0.085
@@ -1978,20 +2085,20 @@ func _compute_monopoly_tiles(owners_map: Dictionary[int, int]) -> Dictionary[int
 	var mono_tiles: Dictionary[int, bool] = {}
 	if _tiles_cache.is_empty():
 		return mono_tiles
-	var group_indices: Dictionary[String, Array] = {}
-	for i: int in range(_tiles_cache.size()):
-		var t: Dictionary = _tiles_cache[i]
-		if str(t.get("type", "")) != "PROPERTY":
-			continue
-		var g: String = str(t.get("group", ""))
-		if g == "":
-			continue
-		if not group_indices.has(g):
-			group_indices[g] = []
-		group_indices[g].append(i)
+	if _group_tiles_cache.is_empty():
+		for i: int in range(_tiles_cache.size()):
+			var t: Dictionary = _tiles_cache[i]
+			if str(t.get("type", "")) != "PROPERTY":
+				continue
+			var g: String = str(t.get("group", ""))
+			if g == "":
+				continue
+			if not _group_tiles_cache.has(g):
+				_group_tiles_cache[g] = []
+			_group_tiles_cache[g].append(i)
 
-	for g: String in group_indices.keys():
-		var list: Array = group_indices[g]
+	for g: String in _group_tiles_cache.keys():
+		var list: Array = _group_tiles_cache[g]
 		if list.is_empty():
 			continue
 		var first_tid: int = int(list[0])
@@ -2012,10 +2119,26 @@ func _compute_monopoly_tiles(owners_map: Dictionary[int, int]) -> Dictionary[int
 func update_ownership(owners_map: Dictionary[int, int], mortgaged_map: Dictionary[int, bool]) -> void:
 	_owners_cache = owners_map.duplicate()
 	_mortgaged_cache.clear()
+	for m_tid: int in mortgaged_map.keys():
+		if bool(mortgaged_map[m_tid]):
+			_mortgaged_cache[m_tid] = true
+
 	var mono_tiles: Dictionary[int, bool] = _compute_monopoly_tiles(owners_map)
 	var mono_gold_mat: StandardMaterial3D = _make_vivid_material(Color("#FFD166"), 0.22, 0.70, 0.36)
+	var any_changed: bool = false
 
 	for tile_idx: int in _owner_overlays.keys():
+		var has_owner: bool = owners_map.has(tile_idx)
+		var owner_id: int = owners_map.get(tile_idx, -1)
+		var is_mortgaged: bool = mortgaged_map.get(tile_idx, false) if has_owner else false
+		var is_monopoly: bool = mono_tiles.get(tile_idx, false) and has_owner and not is_mortgaged
+		var owner_color: Color = get_player_color(owner_id) if has_owner else Color.BLACK
+		var sig: String = "NONE" if not has_owner else "%d|%s|%d|%d" % [owner_id, owner_color.to_html(false), 1 if is_mortgaged else 0, 1 if is_monopoly else 0]
+		if _prev_owner_sig.get(tile_idx, "__unset__") == sig:
+			continue
+		_prev_owner_sig[tile_idx] = sig
+		any_changed = true
+
 		var overlay: Node3D = _owner_overlays[tile_idx]
 		for child: Node in overlay.get_children():
 			child.queue_free()
@@ -2023,17 +2146,12 @@ func update_ownership(owners_map: Dictionary[int, int], mortgaged_map: Dictionar
 		if tile_idx < 0 or tile_idx >= _tile_bounds_xz.size():
 			continue
 
-		if not owners_map.has(tile_idx):
+		if not has_owner:
 			if tile_idx < _tile_base_materials.size() and tile_idx != _hovered_tile:
 				_tile_base_materials[tile_idx].albedo_color = _tile_default_colors[tile_idx]
 			if _tile_art_materials.has(tile_idx) and tile_idx != _hovered_tile:
 				_tile_art_materials[tile_idx].albedo_color = TILE_ART_NORMAL_TINT
 			continue
-
-		var owner_id: int = owners_map[tile_idx]
-		var is_mortgaged: bool = mortgaged_map.get(tile_idx, false)
-		var is_monopoly: bool = mono_tiles.get(tile_idx, false) and not is_mortgaged
-		_mortgaged_cache[tile_idx] = is_mortgaged
 
 		if tile_idx < _tile_base_materials.size() and tile_idx != _hovered_tile:
 			_tile_base_materials[tile_idx].albedo_color = TILE_MORTGAGED_BG if is_mortgaged else _tile_default_colors[tile_idx]
@@ -2043,7 +2161,6 @@ func update_ownership(owners_map: Dictionary[int, int], mortgaged_map: Dictionar
 		var rect_xz: Rect2 = _tile_bounds_xz[tile_idx]
 		var tile_w: float = rect_xz.size.x - TILE_GAP
 		var tile_d: float = rect_xz.size.y - TILE_GAP
-		var owner_color: Color = get_player_color(owner_id)
 		var bar_alpha: float = 0.45 if is_mortgaged else 1.0
 
 		var bar: MeshInstance3D = MeshInstance3D.new()
@@ -2099,7 +2216,8 @@ func update_ownership(owners_map: Dictionary[int, int], mortgaged_map: Dictionar
 			hip_lbl.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 			overlay.add_child(hip_lbl)
 
-	_refresh_tile_value_labels(mono_tiles)
+	if any_changed:
+		_refresh_tile_value_labels(mono_tiles)
 
 func _refresh_tile_value_labels(mono_tiles_opt: Dictionary[int, bool] = {}) -> void:
 	var mono_tiles: Dictionary[int, bool] = mono_tiles_opt
@@ -2154,15 +2272,21 @@ func update_buildings(buildings_map: Dictionary[int, int]) -> void:
 	var hotel_mat: StandardMaterial3D = _make_vivid_material(Color("#D61F33"), 0.26, 0.14, 0.22)
 	var hotel_trim_mat: StandardMaterial3D = _make_vivid_material(Color("#FFF8E8"), 0.30, 0.08, 0.12)
 	var hotel_roof_mat: StandardMaterial3D = _make_vivid_material(Color("#FFD166"), 0.20, 0.72, 0.24)
+	var any_changed: bool = false
 
 	for tile_idx: int in _building_overlays.keys():
+		var prev_level: int = _last_building_levels.get(tile_idx, 0)
+		var level: int = buildings_map.get(tile_idx, 0)
+		if _prev_building_sig.get(tile_idx, -1) == level:
+			continue
+		_prev_building_sig[tile_idx] = level
+		_last_building_levels[tile_idx] = level
+		any_changed = true
+
 		var overlay: Node3D = _building_overlays[tile_idx]
 		for child: Node in overlay.get_children():
 			child.queue_free()
 
-		var prev_level: int = _last_building_levels.get(tile_idx, 0)
-		var level: int = buildings_map.get(tile_idx, 0)
-		_last_building_levels[tile_idx] = level
 		if level <= 0 or tile_idx < 0 or tile_idx >= _tile_bounds_xz.size():
 			continue
 
@@ -2269,7 +2393,8 @@ func update_buildings(buildings_map: Dictionary[int, int]) -> void:
 				overlay.add_child(house_node)
 				if should_pop and h == level - 1:
 					_animate_building_pop(house_node, final_pos, false)
-	_refresh_tile_value_labels()
+	if any_changed:
+		_refresh_tile_value_labels()
 
 func _animate_building_pop(node: Node3D, final_pos: Vector3, is_hotel: bool = false) -> void:
 	node.scale = Vector3(0.10, 0.10, 0.10)
