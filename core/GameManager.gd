@@ -183,6 +183,7 @@ var _preferences: Dictionary = {
 	"audio_step_sfx": true,
 	"ambient_enabled": true,
 	"ambient_volume": 0.35,
+	"skip_intro": false,
 	"android_tutorial_seen": false,
 	"android_tutorial_disabled": false,
 	"display_mode": "windowed",
@@ -218,7 +219,8 @@ func _ready() -> void:
 	_setup_visuals()
 	_apply_graphics_preferences()
 	open_setup_screen()
-	if intro_screen != null and DisplayServer.get_name() != "headless" and not bool(_preferences.get("skip_intro", false)):
+	var cli_skip_intro: bool = "--skip-intro" in OS.get_cmdline_args()
+	if intro_screen != null and DisplayServer.get_name() != "headless" and not cli_skip_intro and not bool(_preferences.get("skip_intro", false)):
 		intro_screen.play_intro()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -607,6 +609,7 @@ func _load_preferences() -> void:
 	_preferences["audio_step_sfx"] = bool(cfg.get_value("audio", "audio_step_sfx", true))
 	_preferences["ambient_enabled"] = bool(cfg.get_value("audio", "ambient_enabled", true))
 	_preferences["ambient_volume"] = clampf(float(cfg.get_value("audio", "ambient_volume", 0.35)), 0.0, 1.0)
+	_preferences["skip_intro"] = bool(cfg.get_value("general", "skip_intro", false))
 	_preferences["android_tutorial_seen"] = bool(cfg.get_value("mobile", "android_tutorial_seen", false))
 	_preferences["android_tutorial_disabled"] = bool(cfg.get_value("mobile", "android_tutorial_disabled", false))
 	_preferences["display_mode"] = str(cfg.get_value("graphics", "display_mode", "windowed"))
@@ -627,6 +630,7 @@ func _save_preferences() -> void:
 	cfg.set_value("audio", "audio_step_sfx", bool(_preferences.get("audio_step_sfx", true)))
 	cfg.set_value("audio", "ambient_enabled", bool(_preferences.get("ambient_enabled", true)))
 	cfg.set_value("audio", "ambient_volume", clampf(float(_preferences.get("ambient_volume", 0.35)), 0.0, 1.0))
+	cfg.set_value("general", "skip_intro", bool(_preferences.get("skip_intro", false)))
 	cfg.set_value("mobile", "android_tutorial_seen", bool(_preferences.get("android_tutorial_seen", false)))
 	cfg.set_value("mobile", "android_tutorial_disabled", bool(_preferences.get("android_tutorial_disabled", false)))
 	cfg.set_value("graphics", "display_mode", str(_preferences.get("display_mode", "windowed")))
@@ -830,6 +834,8 @@ func open_setup_screen() -> void:
 	_reset_match_state()
 	if board_view != null:
 		board_view.set_rendering_active(false)
+	if sound_manager != null and DisplayServer.get_name() != "headless":
+		sound_manager.set_ambient_season("MENU")
 	if setup_screen != null:
 		setup_screen.open_screen()
 		if setup_screen.has_method("refresh_autosave_banner"):
@@ -1496,7 +1502,7 @@ func _evaluate_secret_missions() -> void:
 			var m_title: String = str(m.get("title", "Missão Secreta"))
 			var actor_lbl: String = ("Equipe %s" % str(p.get("team_name", ""))) if is_team_mode() else str(p.get("name", "Estanceiro"))
 			_log_both("Missão Secreta cumprida! %s concluiu '%s' e recebeu +%d Pilas!" % [actor_lbl, m_title, reward])
-			_play_sfx("victory")
+			_play_sfx("mission_done")
 			for target_p: Dictionary in players:
 				var tp_id: int = int(target_p.get("id", -1))
 				if tp_id != pid and not (is_team_mode() and are_allied_players(tp_id, pid)):
@@ -4204,7 +4210,11 @@ func buy_current_property() -> void:
 	_selected_property_tile = pos
 	_last_tile_summary = "%s comprou %s por %d Pilas!" % [str(player["name"]), str(tile["name"]), price]
 	_log_both(_last_tile_summary)
-	_play_sfx("buy")
+	var buy_group: String = str(tile.get("group", ""))
+	if str(tile.get("type", "")) == "PROPERTY" and buy_group != "" and _has_monopoly(int(player["id"]), buy_group):
+		_play_sfx("monopoly")
+	else:
+		_play_sfx("buy")
 	property_purchased.emit(int(player["id"]), pos, price)
 	if board_view != null:
 		board_view.update_ownership(property_owners, mortgaged_tiles)
@@ -4228,6 +4238,7 @@ func send_to_jail(player: Dictionary) -> void:
 		board_view.update_token_positions(players)
 		_broadcast_tile_pulse(jail_idx, Color("#FF595E"), "PRO XADREZ!")
 	_broadcast_toast_event("Pro Xadrez!", "%s foi direto para o Xadrez." % str(player["name"]), "negative")
+	_play_sfx("jail")
 	current_state = TurnState.MANAGEMENT
 
 func _advance_turn_after_bankruptcy(finished_player_id: int) -> void:
@@ -4276,6 +4287,8 @@ func _advance_turn_after_bankruptcy(finished_player_id: int) -> void:
 		_last_tile_summary = "Aguardando %s rolar os dados..." % str(next_p["name"])
 
 	_log_both("Vez de %s, tchê!" % str(next_p["name"]))
+	if not bool(next_p.get("is_bot", false)) and current_state == TurnState.WAITING_ROLL:
+		_play_sfx("turn_notify")
 	_sync_active_player_highlight()
 	_sync_hud()
 	if not _is_online_match() and _match_active and current_state != TurnState.GAME_OVER:
@@ -4616,6 +4629,7 @@ func _commit_trade_agreement(
 	var pact_suffix: String = " 🤝 Parceria sem aluguel (%d rod.)!" % safe_waiver if safe_waiver > 0 else ""
 	var trade_msg: String = "Negócio fechado: %s entregou %s para %s por %s.%s%s" % [sender_label, s_part, target_label, t_part, mono_suffix, pact_suffix]
 	_log_both(trade_msg)
+	_play_sfx("monopoly" if completed_mono else "trade")
 	_last_tile_summary = trade_msg
 	_sync_hud()
 	if hud != null:
@@ -5106,7 +5120,7 @@ func _on_network_reaction_received(peer_id: int, reaction_id: String) -> void:
 			break
 	if hud != null and hud.has_method("show_player_reaction"):
 		hud.call("show_player_reaction", sender_pid, sender_name, reaction_id)
-	_play_sfx("ui_click")
+	_play_sfx("reaction")
 
 func _on_network_peer_rejoined(peer_id: int, peer_name: String) -> void:
 	if not _is_network_host():
@@ -5741,7 +5755,7 @@ func send_local_reaction(reaction_id: String) -> void:
 		network.send_reaction(reaction_id)
 	if hud != null and hud.has_method("show_player_reaction"):
 		hud.call("show_player_reaction", sender_pid, sender_name, reaction_id)
-	_play_sfx("ui_click")
+	_play_sfx("reaction")
 
 func save_local_autosave() -> bool:
 	if _is_online_match() or not _match_active or players.is_empty() or current_state == TurnState.GAME_OVER:

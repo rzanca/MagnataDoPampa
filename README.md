@@ -42,9 +42,10 @@
 
 ### Destaques Principais
 - **2 a 6 Estanceiros** em partidas solo contra bots inteligentes (`[BOT]`), passe-e-jogue local ou multiplayer online/LAN.
-- **Modo Clássico e Estância Dinâmica**, além de partidas individuais (**FFA**) ou em **Equipes (`2x2` e `3x3`)**.
+- **Clássico Tradicional, Estância Dinâmica e Tropeiro Express**, com **Regras da Casa** personalizáveis, **Auto-Save Local** e formatos **FFA**, **`2x2`**, **`3x3`** e **`2x2x2`** (3 duplas).
 - **Visão 3D Isométrica Interativa + Câmera 2D de Conferência:** orbite, gire, dê zoom ou alterne instantaneamente para vista superior limpa, com ambientação externa de galpão campeiro (mesa rústica, lampiões, conjunto de chimarrão, baú de escrituras e horizonte das coxilhas).
-- **Interfaces dedicadas por dispositivo:** layout amplo com mouse/teclado e Launcher auto-atualizável no **Windows Desktop**, e interface retrato *mobile-first* projetada exclusivamente para o **Android**.
+- **Introdução Inicial & Loading Real Assíncrono:** splash nativo + abertura pulável e construção progressiva do tabuleiro 3D ao entrar na partida.
+- **Interfaces dedicadas por dispositivo:** layout amplo com mouse/teclado e Launcher auto-atualizável (`960x560`) no **Windows Desktop**, e interface retrato *mobile-first* projetada exclusivamente para o **Android**.
 
 ---
 
@@ -65,15 +66,17 @@ As versões compiladas ficam disponíveis em **[GitHub Releases](https://github.
 
 Ao configurar uma partida no Lobby (wizard em 3 etapas: **1. Modo** → **2. Config & Sala** → **3. Mesa & Estanceiros**), você escolhe o conjunto de regras e o formato de equipes:
 
-### Conjuntos de Regras
+### Conjuntos de Regras & Regras da Casa
 | Modo | Características |
 |---|---|
 | **Estância Dinâmica** *(padrão ágil)* | Modo personalizável pelo Host: escolha livremente **Draft inicial** (2 escrituras até `P$ 200`), **Estações do Pampa**, **Missões Secretas** (`+600 Pilas`) e **condições de vitória opcionais** (Limite de Rodadas `20/30/40/Off`, Meta de Monopólios `2/3/4/Off` e Patrimônio `P$ 8k/12k/15k/Off`), mantendo a vitória por falência sempre ativa. |
+| **Tropeiro Express** *(turbo)* | Partida enxuta pensada para sessões rápidas: limite de **`18` rodadas**, Draft inicial com **3 escrituras** até `P$ 200`, Estações e Missões ativas, além de **Leilão ao Recusar** habilitado por padrão. |
 | **Clássico Tradicional** | Mantém a experiência tradicional pura: zero escrituras iniciais, sem estações sazonais e sem limite de rodadas — vence quem quebrar todos os adversários. |
+| **Regras da Casa & Auto-Save** | Customize **Saldo Inicial** (`P$ 1.800` / `2.558` / `3.500`), **Leilão ao Recusar** e **Aluguel de dono preso no Xadrez**; partidas offline salvam automaticamente em `user://autosave_match.json` para retomada imediata no Lobby. |
 
-### Formatos de Equipe (`FFA`, `2x2` e `3x3`)
+### Formatos de Equipe (`FFA`, `2x2`, `3x3` e `2x2x2`)
 - **Livre (FFA):** de `2` a `6` jogadores, cada um por si.
-- **Times `2x2` (4 jogadores) e `3x3` (6 jogadores):** facções temáticas gaúchas (**Maragatos vs Chimangos**, **Fronteira vs Serra**, **Pampa Verde vs Ouro Campeiro**).
+- **Times `2x2` (4 jogadores), `3x3` (6 jogadores em 2 trios) e `2x2x2` (6 jogadores em 3 duplas):** facções temáticas gaúchas (**Maragatos**, **Chimangos** e **Farrapos**; ou duelos *Fronteira vs Serra*, *Pampa Verde vs Ouro Campeiro*).
   - Cada jogador move o **próprio peão**, mas **caixa e escrituras/monopólios são compartilhados pela equipe** (com cor unificada no tabuleiro e lista agrupada no HUD).
   - Cair em propriedade de um aliado garante **estadia gratuita** (sem aluguel).
   - Monopólios divididos entre membros da mesma equipe permitem construir juntos pelo **Carrinho de Obras** e são destacados em dourado no tabuleiro 3D.
@@ -150,7 +153,7 @@ Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + me
 - **Leilões / Acampamento de Remates:** ocorrem ao colocar escritura própria à venda, nos leilões periódicos ou no **Feriadão de 20 de Setembro** (Casa `20` — caso haja lote livre e quórum, senão acontece o *Rateio de Chimarrão* de `P$ 20` sem inflacionar o caixa). Incrementos exatos de lance (`Mínimo`, `+20`, `+50`, `+100`) com proteção anti-disputa entre aliados.
 - **Feira de Negócios e Parcerias Campeiras:** negocie escrituras + ajuste em Pilas com adversários, incluindo a opção de **Parceria Campeira** (isenção mútua de aluguel por `3` rodadas).
 - **Bots com Sigilo (`[BOT]`):** 5 arquétipos táticos ocultos em `core/BotAI.gd` (`AGRESSIVO`, `CONSERVADOR`, `MONOPOLISTA`, `IMOBILIARIO`, `ESPECULADOR`), jamais revelados no HUD, logs ou rede — exibidos apenas como `[BOT]`.
-- **Missões Secretas & 6 Troféus de Carreira:** objetivos individuais secretos (`+600 Pilas` na *Estância Dinâmica*) e **6 Troféus persistentes** salvos em `user://achievements.cfg` (*Primeiro Galpão*, *Martelo de Ouro*, *Pacto de Galpão*, *Rei da Safra*, *Esquadrão Campeiro* e *Soberano das Estações*).
+- **Missões Secretas, Troféus & Destaques do Galpão:** objetivos individuais secretos (`+600 Pilas` na *Estância Dinâmica* / *Tropeiro Express*), **6 Troféus persistentes** em `user://achievements.cfg` (*Primeiro Galpão*, *Martelo de Ouro*, *Pacto de Galpão*, *Rei da Safra*, *Esquadrão Campeiro* e *Soberano das Estações*) e **Destaques do Galpão** com estatísticas da partida no pódio final.
 - **Passar Vaga para `[BOT]`:** em partidas locais ou online, é possível passar sua vaga para `[BOT]` pelo menu de pausa sem encerrar a mesa dos demais.
 
 ---
@@ -160,8 +163,9 @@ Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + me
 1. **Modo Local:** solo contra `[BOT]`s ou passa-e-jogue na mesma tela, incluindo suporte a reordenação da mesa para formar times.
 2. **P2P LAN (ENet Desktop):** conexão direta por IP e porta padrão `7777` (Host autoritativo `peer_id = 1` + até `5` clientes).
 3. **Multiplayer Web (WSS Relay / WebRTC):** salas com código de 6 caracteres via servidor de sinalização em `wss://magnata-do-pampa-signaling.onrender.com` (com *pre-warm* automático contra *cold start*, servidores STUN Google/Cloudflare e suporte opcional a TURN para contornar CGNAT).
+- **Reações Gaúchas em Tempo Real:** envie expressões rápidas (`Bah!`, `Tchê!`, `Barbaridade!`, `Capaz!`, `Baita negócio!`) exibidas para toda a mesa durante a partida.
 - **Isolamento Host vs Convidado:** apenas o Host configura regras, número de jogadores e formato de equipes; convidados visualizam a mesa sincronizada enquanto escolhem nome, peão e cor exclusivos.
-- **Desconexão resiliente:** se um cliente cai durante a partida, o Host assume automaticamente o jogador como `[BOT]` para que a partida continue sem travar.
+- **Desconexão resiliente e reconexão:** se um cliente cai durante a partida, o Host assume automaticamente o jogador como `[BOT]` para a mesa não parar e permite que o jogador reassuma a vaga ao reconectar.
 
 ---
 
@@ -170,9 +174,10 @@ Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + me
 A camada de visualização adapta-se automaticamente via `PlatformConfig` (`MAGNATA_FORCE_MOBILE=1` permite simular o perfil Android no PC):
 
 ### Windows Desktop (`ui/desktop/`)
+- **Abertura & Loading:** splash nativo + `IntroScreen` pulável (configurável em *Ajustes → Introdução Inicial*) e tela de loading progressiva (`MatchLoadingOverlay`) enquanto o tabuleiro 3D é construído de forma assíncrona.
 - Resolução nativa `1920x1080` com opção em **Ajustes** de alternar **Janela / Sem Bordas / Tela Cheia**, resoluções e qualidade 3D (`Baixa`, `Média`, `Alta`).
 - Tabuleiro 3D amplo à esquerda com barra lateral enxuta (`Estanceiros` e `Diário` com filtros), barra rápida superior e dock de ações com atalhos de teclado.
-- Launcher inicial separado (`MagnataDoPampaLauncher.exe`) que verifica novidades no GitHub Releases e encerra automaticamente ao abrir o jogo.
+- **Launcher renovado (`960x560`):** `MagnataDoPampaLauncher.exe` em layout de 2 colunas com badge de estado, notas de release, atalhos rápidos e atualização em 1 clique com verificação SHA-256 via GitHub Releases, fechando automaticamente ao abrir `MagnataDoPampa.exe`.
 
 ### Android Mobile-First (`ui/android/`)
 - **Escala lógica nativa em retrato (`540x960` com expansão proporcional):** garante legibilidade nítida (`~2x DPI` em telas `1080x2400`) e zero texto microscópico.
@@ -182,11 +187,21 @@ A camada de visualização adapta-se automaticamente via `PlatformConfig` (`MAGN
 
 ---
 
-## 🔊 Áudio Procedural e Trilhas Sazonais
+## 🔊 Áudio Procedural e Trilhas Sazonais (Lyria 3.5)
 
-- **`core/SoundManager.gd`:** motor híbrido que carrega automaticamente faixas externas `.ogg` / `.wav` / `.mp3` em `assets/audio/ambient/` e `assets/audio/sfx/`, mantendo **síntese procedural via `AudioStreamWAV`** como fallback garantido (acordeon/milonga, violão pampeano, trote de casco, dados na madeira, caixa registradora de Pilas e martelo de leilão).
-- **Controle dedicado:** ajustes separados para **Volume de Efeitos**, **Sons de Passos/UI** e **Trilha Ambiente por Estação** (`Primavera`, `Verão`, `Outono`, `Inverno`), com pausa automática ao minimizar/perder foco.
-- **Geração de trilhas via Gemini (Lyria 3.5):** utilitário opcional em `tools/audio/generate_gemini_audio.py` usando a SDK `google-genai` (`GEMINI_API_KEY`).
+- **`core/SoundManager.gd`:** motor híbrido com **pool de 8 vozes** de efeitos, **crossfade suave entre dois decks** de música ambiente (`MENU`, `PRIMAVERA`, `VERAO`, `OUTONO`, `INVERNO`), pausa automática ao minimizar/perder foco (inclusive para SFX) e filtragem passa-baixas a `44.1 kHz`. Carrega automaticamente faixas externas `.ogg` / `.wav` / `.mp3` em `assets/audio/ambient/` e `assets/audio/sfx/`, mantendo síntese procedural como fallback garantido.
+- **Geração de trilhas musicais via Gemini Lyria 3.5 (`tools/audio/generate_gemini_audio.py`):**
+
+```powershell
+# 1. Instale a SDK oficial do Google GenAI (e opcionalmente ffmpeg para conversão .ogg com fade)
+pip install -U google-genai
+
+# 2. Defina sua chave de API do Google AI Studio / Gemini na sessão atual
+$env:GEMINI_API_KEY = "SUA_CHAVE_GEMINI_AQUI"
+
+# 3. Gere as 5 trilhas instrumentais gaúchas (menu + 4 estações) em assets/audio/ambient/
+python .\tools\audio\generate_gemini_audio.py
+```
 
 ---
 
@@ -221,25 +236,27 @@ magnata-do-pampa/
 ├── README.md
 ├── core/                  # Regras autoritativas (GameManager FSM, BotAI, NetworkManager, SoundManager, PlatformConfig, BuildInfo)
 ├── data/                  # board_data.json (40 casas), chance_cards.json (24 cartas), version.json
-├── entities/              # Board3D.gd (3D isométrico + câmera 2D) e BoardView.gd (contrato 2D)
+├── entities/              # Board3D.gd (3D isométrico IBL + câmera 2D de conferência + build assíncrono)
 ├── ui/
 │   ├── SetupScreen.gd, GameHUD.gd
 │   ├── desktop/           # DesktopSetupScreen.gd, DesktopGameHUD.gd
 │   ├── android/           # AndroidSetupScreen.gd, AndroidGameHUD.gd
-│   └── shared/            # UIStyleTokens, PlatformProfileAdapter, MobileIconFactory, ConstructionCartHelper, TradeAndAuctionHelper
+│   └── shared/            # IntroScreen, MatchLoadingOverlay, UIStyleTokens, PlatformProfileAdapter, helpers
 ├── assets/
 │   ├── brand/             # Brasão, ícones (.ico/.png), banner e fundo de cartas
 │   ├── trophies/          # 6 medalhões exclusivos dos Troféus de Carreira (.png)
-│   ├── models/            # 14 modelos 3D (.glb) de peões, dados, casas, estâncias e enfeites
-│   ├── pawns/ & tiles/    # Artes temáticas em alta resolução (6 peões + 35 artes para os 40 espaços)
+│   ├── models/            # 19 modelos 3D (.glb) Blender: peões, dados, casas, estâncias, monumentos e companhias
+│   ├── pawns/ & tiles/    # 41 artes em 512x512 com mipmaps habilitados (6 peões + 35 espaços)
 │   └── audio/             # Pastas opcionais para trilhas sazonais (ambient/) e efeitos (sfx/)
-├── docs/                  # GDD.md e ARCHITECTURE.md
+├── docs/                  # GDD.md, ARCHITECTURE.md e BACKLOG.json
 ├── tools/
-│   ├── launcher/          # (.gdignore) Projeto Godot 4.7 standalone do Launcher Windows
+│   ├── art/               # (.gdignore) Gerador Python PIL+NumPy das 41 artes 2D em estilo brasão luxo
+│   ├── launcher/          # (.gdignore) Projeto Godot 4.7 standalone do Launcher Windows (960x560)
 │   ├── signaling_server/  # (.gdignore) Servidor Node.js WSS de sinalização e relay (server.mjs)
 │   ├── release/           # (.gdignore) Automação de build/exportação e publicação GitHub Releases
-│   ├── audio/             # (.gdignore) Script opcional de geração musical Gemini Lyria 3.5
-│   └── blender/           # (.gdignore) Geração headless de assets 3D .glb
+│   ├── audio/             # (.gdignore) Gerador oficial Gemini Lyria 3.5 (menu + 4 estações)
+│   ├── qa/                # Suíte headless de simulação (run_sim_tests.gd)
+│   └── blender/           # (.gdignore) Geração headless Blender 5.3 de 19 assets 3D .glb
 └── builds/                # (.gdignore + .gitignore) Pacotes locais (.zip, .apk e manifest.json)
 ```
 

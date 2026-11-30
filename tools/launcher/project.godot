@@ -12,10 +12,10 @@ config/icon="res://assets/brand/magnata_emblem.png"
 
 [display]
 
-window/size/viewport_width=800
-window/size/viewport_height=480
-window/size/window_width_override=800
-window/size/window_height_override=480
+window/size/viewport_width=960
+window/size/viewport_height=560
+window/size/window_width_override=960
+window/size/window_height_override=560
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 

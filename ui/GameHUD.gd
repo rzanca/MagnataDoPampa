@@ -309,6 +309,7 @@ var _settings_ambient_vol_btns: Dictionary[String, Button] = {}
 var _settings_display_btns: Dictionary[String, Button] = {}
 var _settings_res_btns: Dictionary[String, Button] = {}
 var _settings_quality_btns: Dictionary[String, Button] = {}
+var _settings_intro_btns: Dictionary[String, Button] = {}
 var _settings_res_row_box: VBoxContainer
 var _settings_note_label: Label
 var _settings_card: PanelContainer
@@ -329,6 +330,7 @@ var _prefs_cache: Dictionary = {
 	"audio_step_sfx": true,
 	"ambient_enabled": true,
 	"ambient_volume": 0.35,
+	"skip_intro": false,
 	"android_tutorial_seen": false,
 	"android_tutorial_disabled": false,
 	"player_chance_overrides": {}
@@ -3110,13 +3112,13 @@ func _build_help_modal() -> void:
 	)
 
 	var rules_items: Array[Array] = [
-		["1. Modos de Partida", "Estância Dinâmica: ritmo ágil onde o Host pode ligar/desligar Draft inicial (2 lotes até P$ 200), Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de Rodadas, Monopólios ou Patrimônio. Clássico Tradicional: começa sem escrituras nem metas extras — vence o último solvente."],
-		["2. Modo de Times (2x2 e 3x3)", "Cada integrante move seu próprio peão com cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, cartas de manutenção cobram da equipe e aliados não disputam leilão contra o próprio time."],
-		["3. Economia, Monopólios & Obras", "Saldo inicial de P$ 2.558 (Pilas), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
+		["1. Modos de Partida & Regras da Casa", "Estância Dinâmica: ritmo ágil onde o Host pode ligar/desligar Draft inicial (2 lotes até P$ 200), Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de Rodadas, Monopólios ou Patrimônio. Tropeiro Express: partida turbo de 18 rodadas com 3 lotes no Draft inicial e leilão imediato ao recusar compra. Clássico Tradicional: sem escrituras iniciais nem metas extras — vence o último solvente. Regras da Casa permitem ajustar Saldo Inicial, Leilão ao Recusar e aluguel no Xadrez, além de Auto-Save Local para retomar partidas offline direto do Lobby."],
+		["2. Modo de Times (2x2, 3x3 e 2x2x2)", "Dispute em duplas 2x2 (4 jogadores), trios 3x3 (6 jogadores) ou 3 duplas 2x2x2 (6 jogadores: Maragatos, Chimangos e Farrapos). Cada integrante move seu próprio peão com a cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, cartas de manutenção cobram da equipe e aliados não disputam leilão contra o próprio time."],
+		["3. Economia, Monopólios & Obras", "Saldo inicial padrão de P$ 2.558 (Pilas, ajustável nas Regras da Casa), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
 		["4. Companhias, Hipotecas & Liquidação", "Companhias cobram (soma dos dados × fator 40x ou 50x). Hipotecar exige lote sem construções; desipotecar custa +10%. Em dívida, abra a Carteira para liquidar imóveis/obras ou declare falência (ou passe a vaga para [BOT] pelo Menu da Partida)."],
 		["5. Feriadão 20 de Setembro, Cartas & Leilões", "Parar na Casa 20 convoca um Leilão Farroupilha (se houver lote livre e quórum) ou realiza Rateio de Chimarrão (P$ 20). O baralho 'Sorte ou Azar, Tchê!' traz 24 cartas temáticas. Pela Carta do Lote, também é possível leiloar escritura própria livre (1 por turno) ou negociar escrituras com Parceria Campeira (3 rodadas sem aluguel)."],
-		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria."],
-		["7. Multiplayer (Local, LAN & Web)", "Jogue offline contra [BOT]s secretos, via P2P LAN (IP/porta 7777) ou Servidor Web multiplataforma com código de sala. Apenas o Host configura regras e equipe; se um convidado cair, um [BOT] assume para não interromper a mesa."],
+		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria (com Destaques do Galpão ao final da partida)."],
+		["7. Multiplayer & Reações Gaúchas", "Jogue offline contra [BOT]s secretos, via P2P LAN (IP/porta 7777) ou Servidor Web multiplataforma com código de sala e Reações Gaúchas em tempo real ('Bah!', 'Tchê!', 'Barbaridade!', 'Capaz!', 'Baita negócio!'). Apenas o Host configura regras e equipe; se um convidado cair, um [BOT] assume e permite reconexão sem travar a mesa."],
 		["8. Controles & Câmera", controls_text]
 	]
 
@@ -4534,6 +4536,30 @@ func _build_settings_modal() -> void:
 		q3d_row.add_child(q_btn)
 		_settings_quality_btns[q_key] = q_btn
 
+	var intro_lbl: Label = Label.new()
+	intro_lbl.text = "Introdução Inicial:"
+	intro_lbl.add_theme_font_size_override("font_size", _fs(12.5))
+	intro_lbl.add_theme_color_override("font_color", Color("#CFE0D6"))
+	s4_vb.add_child(intro_lbl)
+
+	var intro_row: HBoxContainer = HBoxContainer.new()
+	intro_row.add_theme_constant_override("separation", 8)
+	s4_vb.add_child(intro_row)
+	_settings_intro_btns.clear()
+	var intro_specs: Array[Array] = [
+		["show", "Exibir"],
+		["skip", "Pular"]
+	]
+	for spec: Array in intro_specs:
+		var in_key: String = str(spec[0])
+		var skip_val: bool = (in_key == "skip")
+		var in_btn: Button = Button.new()
+		in_btn.text = str(spec[1])
+		in_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		in_btn.pressed.connect(func() -> void: _set_global_pref("skip_intro", skip_val))
+		intro_row.add_child(in_btn)
+		_settings_intro_btns[in_key] = in_btn
+
 	if _is_touch_mode:
 		var tut_btn: Button = Button.new()
 		tut_btn.text = "Rever Tutorial de Comandos (Mobile)"
@@ -4773,6 +4799,10 @@ func _refresh_settings_ui() -> void:
 	var q3d: String = str(_prefs_cache.get("graphics_quality", "high"))
 	for q_key: String in _settings_quality_btns.keys():
 		_style_seg_btn(_settings_quality_btns[q_key], q_key == q3d)
+
+	var skip_intro_on: bool = bool(_prefs_cache.get("skip_intro", false))
+	for in_key: String in _settings_intro_btns.keys():
+		_style_seg_btn(_settings_intro_btns[in_key], (in_key == "skip") == skip_intro_on)
 
 # 8. Modal de Carteira / Escrituras do Estanceiro (Adversários ou Próprio Jogador)
 func _build_portfolio_modal() -> void:

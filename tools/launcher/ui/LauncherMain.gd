@@ -11,6 +11,8 @@ var _banner_tex: Texture2D = null
 var _lbl_installed_ver: Label
 var _lbl_remote_ver: Label
 var _lbl_status: Label
+var _lbl_state_badge: Label
+var _badge_panel: PanelContainer
 var _notes_text: RichTextLabel
 var _prog_wrap: VBoxContainer
 var _progress_bar: ProgressBar
@@ -19,12 +21,13 @@ var _progress_lbl: Label
 var _btn_primary: Button
 var _btn_secondary: Button
 var _btn_apk: Button
+var _btn_github: Button
 var _btn_check: Button
 var _btn_open_dir: Button
 
 func _ready() -> void:
 	_bold_font = SystemFont.new()
-	_bold_font.font_names = PackedStringArray(["Segoe UI Semibold", "Arial", "sans-serif"])
+	_bold_font.font_names = PackedStringArray(["Segoe UI Semibold", "Segoe UI", "Arial", "sans-serif"])
 	_emblem_tex = _load_tex_safe("res://assets/brand/magnata_emblem.png")
 	_banner_tex = _load_tex_safe("res://assets/brand/magnata_banner.jpg")
 
@@ -82,6 +85,24 @@ func _style_btn(
 	btn.add_theme_stylebox_override("pressed", _make_panel_style(pressed_hex, "#FFF3C4", radius, 2))
 	btn.add_theme_stylebox_override("disabled", _make_panel_style("#18211C", "#304037", radius, 1))
 
+func _add_feature_chip(parent: HBoxContainer, label_text: String) -> void:
+	var chip: PanelContainer = PanelContainer.new()
+	var cs: StyleBoxFlat = _make_panel_style("#14261D", "#3B624D", 8, 1)
+	cs.content_margin_left = 10.0
+	cs.content_margin_right = 10.0
+	cs.content_margin_top = 4.0
+	cs.content_margin_bottom = 4.0
+	chip.add_theme_stylebox_override("panel", cs)
+	parent.add_child(chip)
+
+	var lbl: Label = Label.new()
+	lbl.text = label_text
+	if _bold_font != null:
+		lbl.add_theme_font_override("font", _bold_font)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color("#CBE6D7"))
+	chip.add_child(lbl)
+
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -91,50 +112,49 @@ func _build_ui() -> void:
 		banner_bg.texture = _banner_tex
 		banner_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		banner_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		banner_bg.modulate = Color(1.0, 1.0, 1.0, 0.34)
+		banner_bg.modulate = Color(1.0, 1.0, 1.0, 0.30)
 		banner_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(banner_bg)
 
 	var bg: ColorRect = ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.035, 0.065, 0.048, 0.80)
+	bg.color = Color(0.032, 0.062, 0.046, 0.84)
 	add_child(bg)
 
 	var outer: MarginContainer = MarginContainer.new()
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	outer.add_theme_constant_override("margin_left", 20)
-	outer.add_theme_constant_override("margin_right", 20)
-	outer.add_theme_constant_override("margin_top", 18)
-	outer.add_theme_constant_override("margin_bottom", 18)
+	outer.add_theme_constant_override("margin_left", 18)
+	outer.add_theme_constant_override("margin_right", 18)
+	outer.add_theme_constant_override("margin_top", 16)
+	outer.add_theme_constant_override("margin_bottom", 16)
 	add_child(outer)
 
 	var root_card: PanelContainer = PanelContainer.new()
 	root_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var root_style: StyleBoxFlat = _make_panel_style("#0F1914", "#D4AF37", 16, 2)
-	root_style.bg_color = Color(0.06, 0.10, 0.08, 0.94)
-	root_style.shadow_size = 20
-	root_style.shadow_color = Color(0.0, 0.0, 0.0, 0.60)
+	var root_style: StyleBoxFlat = _make_panel_style("#0D1712", "#D4AF37", 16, 2)
+	root_style.bg_color = Color(0.055, 0.095, 0.075, 0.96)
+	root_style.shadow_size = 24
+	root_style.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
 	root_card.add_theme_stylebox_override("panel", root_style)
 	outer.add_child(root_card)
 
 	var card_margin: MarginContainer = MarginContainer.new()
-	card_margin.add_theme_constant_override("margin_left", 24)
-	card_margin.add_theme_constant_override("margin_right", 24)
-	card_margin.add_theme_constant_override("margin_top", 20)
-	card_margin.add_theme_constant_override("margin_bottom", 20)
+	card_margin.add_theme_constant_override("margin_left", 22)
+	card_margin.add_theme_constant_override("margin_right", 22)
+	card_margin.add_theme_constant_override("margin_top", 18)
+	card_margin.add_theme_constant_override("margin_bottom", 18)
 	root_card.add_child(card_margin)
 
 	var vb: VBoxContainer = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 12)
 	card_margin.add_child(vb)
 
-	# --- Header Banner com Brasao Oficial ---
+	# --- 1. Hero Header Banner ---
 	var hdr_banner_card: PanelContainer = PanelContainer.new()
 	hdr_banner_card.clip_contents = true
-	hdr_banner_card.custom_minimum_size = Vector2(0.0, 96.0)
-	var hb_style: StyleBoxFlat = _make_panel_style("#112119", "#C9A227", 12, 1)
-	hdr_banner_card.add_theme_stylebox_override("panel", hb_style)
+	hdr_banner_card.custom_minimum_size = Vector2(0.0, 102.0)
+	hdr_banner_card.add_theme_stylebox_override("panel", _make_panel_style("#112119", "#C9A227", 14, 1))
 	vb.add_child(hdr_banner_card)
 
 	if _banner_tex != null:
@@ -143,19 +163,19 @@ func _build_ui() -> void:
 		hdr_bg_tex.texture = _banner_tex
 		hdr_bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		hdr_bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		hdr_bg_tex.modulate = Color(1.0, 1.0, 1.0, 0.58)
+		hdr_bg_tex.modulate = Color(1.0, 1.0, 1.0, 0.54)
 		hdr_bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hdr_banner_card.add_child(hdr_bg_tex)
 
 	var hdr_tint: ColorRect = ColorRect.new()
 	hdr_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hdr_tint.color = Color(0.035, 0.075, 0.052, 0.68)
+	hdr_tint.color = Color(0.032, 0.072, 0.048, 0.72)
 	hdr_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hdr_banner_card.add_child(hdr_tint)
 
 	var hdr_margin: MarginContainer = MarginContainer.new()
-	hdr_margin.add_theme_constant_override("margin_left", 16)
-	hdr_margin.add_theme_constant_override("margin_right", 16)
+	hdr_margin.add_theme_constant_override("margin_left", 18)
+	hdr_margin.add_theme_constant_override("margin_right", 18)
 	hdr_margin.add_theme_constant_override("margin_top", 12)
 	hdr_margin.add_theme_constant_override("margin_bottom", 12)
 	hdr_banner_card.add_child(hdr_margin)
@@ -168,51 +188,127 @@ func _build_ui() -> void:
 	if _emblem_tex != null:
 		var emb_rect: TextureRect = TextureRect.new()
 		emb_rect.texture = _emblem_tex
-		emb_rect.custom_minimum_size = Vector2(56.0, 56.0)
+		emb_rect.custom_minimum_size = Vector2(64.0, 64.0)
 		emb_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		emb_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		hdr.add_child(emb_rect)
 
 	var title_box: VBoxContainer = VBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_box.add_theme_constant_override("separation", 2)
+	title_box.add_theme_constant_override("separation", 3)
 	hdr.add_child(title_box)
+
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 10)
+	title_box.add_child(title_row)
 
 	var title_lbl: Label = Label.new()
 	title_lbl.text = "MAGNATA DO PAMPA"
 	if _bold_font != null:
 		title_lbl.add_theme_font_override("font", _bold_font)
-	title_lbl.add_theme_font_size_override("font_size", 26)
-	title_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
-	title_box.add_child(title_lbl)
+	title_lbl.add_theme_font_size_override("font_size", 27)
+	title_lbl.add_theme_color_override("font_color", Color("#F6D46E"))
+	title_row.add_child(title_lbl)
+
+	_badge_panel = PanelContainer.new()
+	var bp_style: StyleBoxFlat = _make_panel_style("#183628", "#52B788", 9, 1)
+	bp_style.content_margin_left = 10.0
+	bp_style.content_margin_right = 10.0
+	bp_style.content_margin_top = 3.0
+	bp_style.content_margin_bottom = 3.0
+	_badge_panel.add_theme_stylebox_override("panel", bp_style)
+	_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(_badge_panel)
+
+	_lbl_state_badge = Label.new()
+	_lbl_state_badge.text = "PRONTO"
+	if _bold_font != null:
+		_lbl_state_badge.add_theme_font_override("font", _bold_font)
+	_lbl_state_badge.add_theme_font_size_override("font_size", 11)
+	_lbl_state_badge.add_theme_color_override("font_color", Color("#D8FFE8"))
+	_badge_panel.add_child(_lbl_state_badge)
 
 	var sub_lbl: Label = Label.new()
-	sub_lbl.text = "MODO CLÁSSICO  •  CENTRAL DE ATUALIZAÇÃO"
+	sub_lbl.text = "ESTÂNCIA DINÂMICA  •  TROPEIRO EXPRESS  •  CLÁSSICO  •  ONLINE"
 	sub_lbl.add_theme_font_size_override("font_size", 12)
-	sub_lbl.add_theme_color_override("font_color", Color("#9BB8A8"))
+	sub_lbl.add_theme_color_override("font_color", Color("#A4C3B2"))
 	title_box.add_child(sub_lbl)
 
 	_btn_check = Button.new()
 	_btn_check.text = "Verificar"
 	_btn_check.tooltip_text = "Verificar novamente no GitHub Releases"
-	_style_btn(_btn_check, "#172A20", "#223D2F", "#101E17", "#52B788", Color("#E6FFF1"), 13, Vector2(114.0, 38.0), 10)
+	_style_btn(_btn_check, "#172A20", "#233F30", "#101E17", "#52B788", Color("#E6FFF1"), 13, Vector2(118.0, 40.0), 10)
 	_btn_check.pressed.connect(func() -> void: _updater.call("check_for_updates"))
 	hdr.add_child(_btn_check)
 
-	# --- Cards Compactos de Versao ---
-	var ver_row: HBoxContainer = HBoxContainer.new()
-	ver_row.add_theme_constant_override("separation", 12)
-	vb.add_child(ver_row)
+	# --- 2. Corpo Principal em 2 Colunas ---
+	var body_row: HBoxContainer = HBoxContainer.new()
+	body_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_row.add_theme_constant_override("separation", 14)
+	vb.add_child(body_row)
+
+	# Coluna Esquerda (Chips + Notas da Release)
+	var left_col: VBoxContainer = VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 1.55
+	left_col.add_theme_constant_override("separation", 10)
+	body_row.add_child(left_col)
+
+	var chips_row: HBoxContainer = HBoxContainer.new()
+	chips_row.add_theme_constant_override("separation", 8)
+	left_col.add_child(chips_row)
+	_add_feature_chip(chips_row, "Times 2x2 / 3x3 / 2x2x2")
+	_add_feature_chip(chips_row, "Tabuleiro 3D & 2D")
+	_add_feature_chip(chips_row, "Online Web & LAN")
+
+	var notes_panel: PanelContainer = PanelContainer.new()
+	notes_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	notes_panel.add_theme_stylebox_override("panel", _make_panel_style("#0A130E", "#284033", 12, 1))
+	left_col.add_child(notes_panel)
+
+	var nm: MarginContainer = MarginContainer.new()
+	nm.add_theme_constant_override("margin_left", 14)
+	nm.add_theme_constant_override("margin_right", 14)
+	nm.add_theme_constant_override("margin_top", 12)
+	nm.add_theme_constant_override("margin_bottom", 12)
+	notes_panel.add_child(nm)
+
+	var notes_vb: VBoxContainer = VBoxContainer.new()
+	notes_vb.add_theme_constant_override("separation", 7)
+	nm.add_child(notes_vb)
+
+	var notes_hdr: Label = Label.new()
+	notes_hdr.text = "NOVIDADES DESTA VERSÃO"
+	if _bold_font != null:
+		notes_hdr.add_theme_font_override("font", _bold_font)
+	notes_hdr.add_theme_font_size_override("font_size", 11)
+	notes_hdr.add_theme_color_override("font_color", Color("#D4AF37"))
+	notes_vb.add_child(notes_hdr)
+
+	_notes_text = RichTextLabel.new()
+	_notes_text.bbcode_enabled = true
+	_notes_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_notes_text.fit_content = false
+	_notes_text.scroll_active = true
+	_notes_text.add_theme_font_size_override("normal_font_size", 13)
+	_notes_text.add_theme_color_override("default_color", Color("#D9EAE0"))
+	notes_vb.add_child(_notes_text)
+
+	# Coluna Direita (Versões + Atalhos + Status)
+	var right_col: VBoxContainer = VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_stretch_ratio = 1.0
+	right_col.add_theme_constant_override("separation", 10)
+	body_row.add_child(right_col)
 
 	var local_card: PanelContainer = PanelContainer.new()
-	local_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	local_card.add_theme_stylebox_override("panel", _make_panel_style("#13211A", "#325242", 10, 1))
-	ver_row.add_child(local_card)
+	local_card.add_theme_stylebox_override("panel", _make_panel_style("#122019", "#325242", 11, 1))
+	right_col.add_child(local_card)
 	var lm: MarginContainer = MarginContainer.new()
 	lm.add_theme_constant_override("margin_left", 14)
 	lm.add_theme_constant_override("margin_right", 14)
-	lm.add_theme_constant_override("margin_top", 9)
-	lm.add_theme_constant_override("margin_bottom", 9)
+	lm.add_theme_constant_override("margin_top", 10)
+	lm.add_theme_constant_override("margin_bottom", 10)
 	local_card.add_child(lm)
 	var lvb: VBoxContainer = VBoxContainer.new()
 	lvb.add_theme_constant_override("separation", 2)
@@ -226,19 +322,18 @@ func _build_ui() -> void:
 	_lbl_installed_ver.text = "-"
 	if _bold_font != null:
 		_lbl_installed_ver.add_theme_font_override("font", _bold_font)
-	_lbl_installed_ver.add_theme_font_size_override("font_size", 17)
+	_lbl_installed_ver.add_theme_font_size_override("font_size", 18)
 	_lbl_installed_ver.add_theme_color_override("font_color", Color("#F2F7F4"))
 	lvb.add_child(_lbl_installed_ver)
 
 	var remote_card: PanelContainer = PanelContainer.new()
-	remote_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	remote_card.add_theme_stylebox_override("panel", _make_panel_style("#13211A", "#325242", 10, 1))
-	ver_row.add_child(remote_card)
+	remote_card.add_theme_stylebox_override("panel", _make_panel_style("#122019", "#325242", 11, 1))
+	right_col.add_child(remote_card)
 	var rm: MarginContainer = MarginContainer.new()
 	rm.add_theme_constant_override("margin_left", 14)
 	rm.add_theme_constant_override("margin_right", 14)
-	rm.add_theme_constant_override("margin_top", 9)
-	rm.add_theme_constant_override("margin_bottom", 9)
+	rm.add_theme_constant_override("margin_top", 10)
+	rm.add_theme_constant_override("margin_bottom", 10)
 	remote_card.add_child(rm)
 	var rvb: VBoxContainer = VBoxContainer.new()
 	rvb.add_theme_constant_override("separation", 2)
@@ -252,44 +347,74 @@ func _build_ui() -> void:
 	_lbl_remote_ver.text = "-"
 	if _bold_font != null:
 		_lbl_remote_ver.add_theme_font_override("font", _bold_font)
-	_lbl_remote_ver.add_theme_font_size_override("font_size", 17)
+	_lbl_remote_ver.add_theme_font_size_override("font_size", 18)
 	_lbl_remote_ver.add_theme_color_override("font_color", Color("#F5D06F"))
 	rvb.add_child(_lbl_remote_ver)
 
-	# --- Notas da Release ---
-	var notes_panel: PanelContainer = PanelContainer.new()
-	notes_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	notes_panel.add_theme_stylebox_override("panel", _make_panel_style("#0B140F", "#253B2F", 10, 1))
-	vb.add_child(notes_panel)
+	var links_card: PanelContainer = PanelContainer.new()
+	links_card.add_theme_stylebox_override("panel", _make_panel_style("#101D16", "#294436", 11, 1))
+	right_col.add_child(links_card)
+	var lkm: MarginContainer = MarginContainer.new()
+	lkm.add_theme_constant_override("margin_left", 12)
+	lkm.add_theme_constant_override("margin_right", 12)
+	lkm.add_theme_constant_override("margin_top", 10)
+	lkm.add_theme_constant_override("margin_bottom", 10)
+	links_card.add_child(lkm)
+	var lkvb: VBoxContainer = VBoxContainer.new()
+	lkvb.add_theme_constant_override("separation", 7)
+	lkm.add_child(lkvb)
+	var lk_hdr: Label = Label.new()
+	lk_hdr.text = "ATALHOS RÁPIDOS"
+	lk_hdr.add_theme_font_size_override("font_size", 10)
+	lk_hdr.add_theme_color_override("font_color", Color("#8EAD9C"))
+	lkvb.add_child(lk_hdr)
 
-	var nm: MarginContainer = MarginContainer.new()
-	nm.add_theme_constant_override("margin_left", 14)
-	nm.add_theme_constant_override("margin_right", 14)
-	nm.add_theme_constant_override("margin_top", 10)
-	nm.add_theme_constant_override("margin_bottom", 10)
-	notes_panel.add_child(nm)
+	var util_grid: HBoxContainer = HBoxContainer.new()
+	util_grid.add_theme_constant_override("separation", 8)
+	lkvb.add_child(util_grid)
 
-	var notes_vb: VBoxContainer = VBoxContainer.new()
-	notes_vb.add_theme_constant_override("separation", 6)
-	nm.add_child(notes_vb)
+	_btn_open_dir = Button.new()
+	_btn_open_dir.text = "Pasta do Jogo"
+	_btn_open_dir.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_btn(_btn_open_dir, "#16261E", "#21382C", "#0F1A14", "#456856", Color("#D2E8DC"), 12, Vector2(0.0, 34.0), 8)
+	_btn_open_dir.pressed.connect(_on_open_dir_pressed)
+	util_grid.add_child(_btn_open_dir)
 
-	var notes_hdr: Label = Label.new()
-	notes_hdr.text = "NOVIDADES DESTA VERSÃO"
-	if _bold_font != null:
-		notes_hdr.add_theme_font_override("font", _bold_font)
-	notes_hdr.add_theme_font_size_override("font_size", 11)
-	notes_hdr.add_theme_color_override("font_color", Color("#C9A227"))
-	notes_vb.add_child(notes_hdr)
+	_btn_github = Button.new()
+	_btn_github.text = "GitHub Releases"
+	_btn_github.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_github.visible = false
+	_style_btn(_btn_github, "#16261E", "#21382C", "#0F1A14", "#5A806C", Color("#E6F4EC"), 12, Vector2(0.0, 34.0), 8)
+	_btn_github.pressed.connect(_on_github_pressed)
+	util_grid.add_child(_btn_github)
 
-	_notes_text = RichTextLabel.new()
-	_notes_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_notes_text.fit_content = false
-	_notes_text.scroll_active = true
-	_notes_text.add_theme_font_size_override("normal_font_size", 13)
-	_notes_text.add_theme_color_override("default_color", Color("#D7E7DD"))
-	notes_vb.add_child(_notes_text)
+	_btn_apk = Button.new()
+	_btn_apk.text = "Baixar APK Android"
+	_btn_apk.visible = false
+	_style_btn(_btn_apk, "#172B3B", "#213E54", "#101E29", "#4DA6D6", Color("#DDF2FF"), 12, Vector2(0.0, 34.0), 8)
+	_btn_apk.pressed.connect(_on_apk_pressed)
+	lkvb.add_child(_btn_apk)
 
-	# --- Barra de Progresso (visivel apenas em download/instalacao) ---
+	var status_card: PanelContainer = PanelContainer.new()
+	status_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	status_card.add_theme_stylebox_override("panel", _make_panel_style("#0B140F", "#243A2E", 11, 1))
+	right_col.add_child(status_card)
+	var stm: MarginContainer = MarginContainer.new()
+	stm.add_theme_constant_override("margin_left", 12)
+	stm.add_theme_constant_override("margin_right", 12)
+	stm.add_theme_constant_override("margin_top", 10)
+	stm.add_theme_constant_override("margin_bottom", 10)
+	status_card.add_child(stm)
+
+	_lbl_status = Label.new()
+	_lbl_status.text = "Pronto."
+	_lbl_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lbl_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_status.add_theme_font_size_override("font_size", 12)
+	_lbl_status.add_theme_color_override("font_color", Color("#CFE6D8"))
+	stm.add_child(_lbl_status)
+
+	# --- 3. Barra de Progresso ---
 	_prog_wrap = VBoxContainer.new()
 	_prog_wrap.visible = false
 	_prog_wrap.add_theme_constant_override("separation", 5)
@@ -318,56 +443,76 @@ func _build_ui() -> void:
 	_progress_bar.show_percentage = false
 	_progress_bar.custom_minimum_size = Vector2(0.0, 10.0)
 	_progress_bar.add_theme_stylebox_override("background", _make_panel_style("#0A120E", "#284033", 5, 1))
-	_progress_bar.add_theme_stylebox_override("fill", _make_panel_style("#22C55E", "#86EFAC", 5, 0))
+	_progress_bar.add_theme_stylebox_override("fill", _make_panel_style("#E5BE52", "#FFF2C6", 5, 0))
 	_prog_wrap.add_child(_progress_bar)
 
-	# --- Rodape Limpo e CTA ---
+	# --- 4. Dock de Ações CTA ---
 	var footer: HBoxContainer = HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 10)
+	footer.alignment = BoxContainer.ALIGNMENT_END
+	footer.add_theme_constant_override("separation", 12)
 	vb.add_child(footer)
 
-	var left_foot: VBoxContainer = VBoxContainer.new()
-	left_foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_foot.add_theme_constant_override("separation", 6)
-	footer.add_child(left_foot)
-
-	_lbl_status = Label.new()
-	_lbl_status.text = ""
-	_lbl_status.clip_text = true
-	_lbl_status.add_theme_font_size_override("font_size", 13)
-	_lbl_status.add_theme_color_override("font_color", Color("#CFE6D8"))
-	left_foot.add_child(_lbl_status)
-
-	var util_row: HBoxContainer = HBoxContainer.new()
-	util_row.add_theme_constant_override("separation", 8)
-	left_foot.add_child(util_row)
-
-	_btn_open_dir = Button.new()
-	_btn_open_dir.text = "Pasta do Jogo"
-	_style_btn(_btn_open_dir, "#15221B", "#20342A", "#0E1712", "#416151", Color("#CFE3D8"), 12, Vector2(114.0, 30.0), 8)
-	_btn_open_dir.pressed.connect(_on_open_dir_pressed)
-	util_row.add_child(_btn_open_dir)
-
-	_btn_apk = Button.new()
-	_btn_apk.text = "APK Android"
-	_btn_apk.visible = false
-	_style_btn(_btn_apk, "#172B3B", "#213E54", "#101E29", "#4DA6D6", Color("#DDF2FF"), 12, Vector2(112.0, 30.0), 8)
-	_btn_apk.pressed.connect(_on_apk_pressed)
-	util_row.add_child(_btn_apk)
+	var foot_hint: Label = Label.new()
+	foot_hint.text = "Launcher fecha automaticamente ao iniciar o jogo."
+	foot_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot_hint.add_theme_font_size_override("font_size", 12)
+	foot_hint.add_theme_color_override("font_color", Color("#7FA390"))
+	footer.add_child(foot_hint)
 
 	_btn_secondary = Button.new()
 	_btn_secondary.text = "Só Atualizar"
 	_btn_secondary.visible = false
-	_style_btn(_btn_secondary, "#1B3328", "#264738", "#12241C", "#52B788", Color("#E4FFF0"), 14, Vector2(138.0, 48.0), 11)
+	_style_btn(_btn_secondary, "#1B3328", "#264738", "#12241C", "#52B788", Color("#E4FFF0"), 14, Vector2(150.0, 48.0), 11)
 	_btn_secondary.pressed.connect(func() -> void: _updater.call("start_one_click_update", false))
 	footer.add_child(_btn_secondary)
 
 	_btn_primary = Button.new()
 	_btn_primary.text = "JOGAR"
-	_style_btn(_btn_primary, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 17, Vector2(246.0, 48.0), 11)
+	_style_btn(_btn_primary, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 17, Vector2(268.0, 48.0), 11)
 	_btn_primary.pressed.connect(_on_primary_pressed)
 	footer.add_child(_btn_primary)
+
+func _update_state_badge(st_key: String) -> void:
+	var txt: String = "PRONTO"
+	var bg_hex: String = "#183628"
+	var border_hex: String = "#52B788"
+	var fg_col: Color = Color("#D8FFE8")
+	match st_key:
+		"CHECKING":
+			txt = "VERIFICANDO..."
+			bg_hex = "#172E44"
+			border_hex = "#4EA8DE"
+			fg_col = Color("#DDF2FF")
+		"UPDATE_AVAILABLE":
+			txt = "ATUALIZAÇÃO"
+			bg_hex = "#3E2F12"
+			border_hex = "#F5CA5C"
+			fg_col = Color("#FFF2C2")
+		"NOT_INSTALLED":
+			txt = "NÃO INSTALADO"
+			bg_hex = "#3B2814"
+			border_hex = "#F4A261"
+			fg_col = Color("#FFEAD4")
+		"DOWNLOADING", "INSTALLING":
+			txt = "ATUALIZANDO"
+			bg_hex = "#17332C"
+			border_hex = "#52B788"
+			fg_col = Color("#DEFFF0")
+		"ERROR":
+			txt = "ATENÇÃO"
+			bg_hex = "#3E171D"
+			border_hex = "#E63946"
+			fg_col = Color("#FFDCE0")
+		"UP_TO_DATE":
+			txt = "ATUALIZADO"
+	_lbl_state_badge.text = txt
+	_lbl_state_badge.add_theme_color_override("font_color", fg_col)
+	var st: StyleBoxFlat = _make_panel_style(bg_hex, border_hex, 9, 1)
+	st.content_margin_left = 10.0
+	st.content_margin_right = 10.0
+	st.content_margin_top = 3.0
+	st.content_margin_bottom = 3.0
+	_badge_panel.add_theme_stylebox_override("panel", st)
 
 func _on_version_info_updated(snap: Dictionary) -> void:
 	_last_snap = snap
@@ -377,6 +522,8 @@ func _on_version_info_updated(snap: Dictionary) -> void:
 	var inst_build: int = int(snap.get("installed_build", 0))
 	var rem_ver: String = str(snap.get("remote_version", ""))
 	var rem_build: int = int(snap.get("remote_build", 0))
+
+	_update_state_badge(st_key)
 
 	if not exe_exists:
 		_lbl_installed_ver.text = "Não instalado"
@@ -394,11 +541,14 @@ func _on_version_info_updated(snap: Dictionary) -> void:
 
 	_lbl_status.text = str(snap.get("status_text", ""))
 
-	var notes: String = str(snap.get("release_notes", ""))
-	_notes_text.text = notes if notes != "" else "Modo Clássico completo. Clique em JOGAR para iniciar a partida."
+	var notes: String = str(snap.get("release_notes", "")).strip_edges()
+	_notes_text.text = notes if notes != "" else "Modo Clássico, Estância Dinâmica, Tropeiro Express e Times 2x2 / 3x3 / 2x2x2 prontos para jogar."
 
 	var apk_url: String = str(snap.get("apk_url", ""))
 	_btn_apk.visible = apk_url != ""
+
+	var html_url: String = str(snap.get("html_url", ""))
+	_btn_github.visible = html_url != ""
 
 	var is_busy: bool = (st_key == "CHECKING" or st_key == "DOWNLOADING" or st_key == "INSTALLING")
 	_btn_check.disabled = is_busy
@@ -462,3 +612,8 @@ func _on_apk_pressed() -> void:
 	var apk_url: String = str(_last_snap.get("apk_url", ""))
 	if apk_url != "":
 		OS.shell_open(apk_url)
+
+func _on_github_pressed() -> void:
+	var html_url: String = str(_last_snap.get("html_url", ""))
+	if html_url != "":
+		OS.shell_open(html_url)
