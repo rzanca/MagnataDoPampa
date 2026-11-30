@@ -111,13 +111,34 @@ def transcode_to_ogg_with_fades(mp3_bytes: bytes, dest_ogg: Path, ffmpeg_bin: st
         tmp_path.unlink(missing_ok=True)
 
 
+def _load_dotenv_key(repo_root: Path) -> str:
+    env_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env_key:
+        return env_key
+    for candidate in (repo_root / ".env", repo_root.parent / ".env"):
+        if not candidate.is_file():
+            continue
+        for raw_line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == "GEMINI_API_KEY":
+                cleaned = v.strip().strip('"').strip("'").strip()
+                if cleaned:
+                    return cleaned
+    return ""
+
+
 def main() -> int:
     args = parse_args()
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    repo_root = Path(__file__).resolve().parents[2]
+    api_key = _load_dotenv_key(repo_root)
     if not api_key:
         print(
-            "ERRO: Variável de ambiente GEMINI_API_KEY não configurada.\n"
-            "No PowerShell, configure antes de rodar:\n"
+            "ERRO: GEMINI_API_KEY não configurada.\n"
+            f"Crie o arquivo '{repo_root / '.env'}' com GEMINI_API_KEY=SUA_CHAVE_GEMINI\n"
+            "ou defina no PowerShell antes de rodar:\n"
             '  $env:GEMINI_API_KEY="SUA_CHAVE_GEMINI"\n'
             "  python tools/audio/generate_gemini_audio.py",
             file=sys.stderr,
@@ -144,7 +165,6 @@ def main() -> int:
         )
         target_format = "mp3"
 
-    repo_root = Path(__file__).resolve().parents[2]
     out_dir = repo_root / "assets" / "audio" / "ambient"
     out_dir.mkdir(parents=True, exist_ok=True)
 
