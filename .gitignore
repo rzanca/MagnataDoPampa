@@ -38,3 +38,7 @@ launcher_settings.json
 
 # Node.js / Signaling local dependencies
 tools/signaling_server/node_modules/
+
+# Python caches
+__pycache__/
+*.pyc
