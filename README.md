@@ -6,7 +6,7 @@
 
 **Jogo de tabuleiro estratégico digital com temática regional gaúcha, economia inspirada no Modo Clássico, tabuleiro 3D isométrico com câmera 2D tática de conferência e suporte híbrido para Windows Desktop e Android.**
 
-[![Versão Atual](https://img.shields.io/badge/versão-v0.14.0%20(build%2020)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
+[![Versão Atual](https://img.shields.io/badge/versão-v1.0.0%20(build%2021)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
 [![Godot Engine](https://img.shields.io/badge/Godot-4.7.x%20GDScript-478cbf?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20Desktop%20%2B%20Android-c9a227?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases)
 

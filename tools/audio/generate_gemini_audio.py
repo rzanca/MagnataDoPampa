@@ -168,7 +168,7 @@ def main() -> int:
     out_dir = repo_root / "assets" / "audio" / "ambient"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
     for track_id in args.tracks:
         prompt = TRACK_PROMPTS[track_id]
         out_path = out_dir / f"{track_id}.{target_format}"
