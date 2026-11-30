@@ -13,6 +13,7 @@ signal disconnect_network_requested
 signal lobby_config_changed
 signal lobby_slot_pref_requested(pawn_idx: int, color_idx: int, player_name: String)
 signal rules_mode_changed(mode_id: String)
+signal dynamic_options_changed(opts: Dictionary)
 signal web_tab_opened(signaling_url: String)
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
@@ -175,6 +176,23 @@ var _btn_quit: Button
 var _btn_rules_dynamic: Button
 var _btn_rules_classic: Button
 var _rules_mode: String = "dynamic"
+var _rules_desc_card: PanelContainer = null
+var _rules_desc_label: Label = null
+var _dynamic_opts_box: PanelContainer = null
+var _dyn_btn_draft: Button = null
+var _dyn_btn_seasons: Button = null
+var _dyn_btn_missions: Button = null
+var _dyn_btn_rounds: Button = null
+var _dyn_btn_monopolies: Button = null
+var _dyn_btn_worth: Button = null
+var _dynamic_options: Dictionary = {
+	"initial_draft": true,
+	"seasons_enabled": true,
+	"secret_missions": true,
+	"round_limit": 30,
+	"monopoly_goal": 3,
+	"net_worth_goal": 12000
+}
 var _summary_pill_label: Label
 var _quick_buttons: Array[Button] = []
 var _brand_emblem_tex: Texture2D = null
@@ -334,7 +352,36 @@ func _build_ui() -> void:
 	root_vbox.add_theme_constant_override("separation", 14)
 	card_margin.add_child(root_vbox)
 
-	# --- Cabeçalho Hero ---
+	# --- Cabeçalho Hero com Faixa Banner ---
+	var header_banner: PanelContainer = PanelContainer.new()
+	header_banner.clip_contents = true
+	var hb_style: StyleBoxFlat = _make_box("#132119", "#355443", 14, 1)
+	header_banner.add_theme_stylebox_override("panel", hb_style)
+	root_vbox.add_child(header_banner)
+
+	if _brand_banner_tex != null:
+		var hb_tex: TextureRect = TextureRect.new()
+		hb_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hb_tex.texture = _brand_banner_tex
+		hb_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		hb_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		hb_tex.modulate = Color(1.0, 1.0, 1.0, 0.42)
+		hb_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header_banner.add_child(hb_tex)
+
+	var hb_veil: ColorRect = ColorRect.new()
+	hb_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hb_veil.color = Color(0.04, 0.08, 0.055, 0.68)
+	hb_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_banner.add_child(hb_veil)
+
+	var hb_margin: MarginContainer = MarginContainer.new()
+	hb_margin.add_theme_constant_override("margin_left", 14)
+	hb_margin.add_theme_constant_override("margin_right", 14)
+	hb_margin.add_theme_constant_override("margin_top", 10)
+	hb_margin.add_theme_constant_override("margin_bottom", 10)
+	header_banner.add_child(hb_margin)
+
 	var header_row: Container = HFlowContainer.new() if _is_touch_mode else HBoxContainer.new()
 	if header_row is HBoxContainer:
 		(header_row as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
@@ -342,7 +389,7 @@ func _build_ui() -> void:
 	if _is_touch_mode:
 		header_row.add_theme_constant_override("v_separation", 8)
 		(header_row as HFlowContainer).alignment = FlowContainer.ALIGNMENT_CENTER
-	root_vbox.add_child(header_row)
+	hb_margin.add_child(header_row)
 
 	var left_nav: HBoxContainer = HBoxContainer.new()
 	left_nav.add_theme_constant_override("separation", 8)
@@ -657,6 +704,7 @@ func _build_ui() -> void:
 	_btn_rules_classic.tooltip_text = "Regras tradicionais completas sem draft inicial nem limite de rodadas."
 	_btn_rules_classic.pressed.connect(func() -> void: _set_rules_mode("classic"))
 	rules_row.add_child(_btn_rules_classic)
+	_build_rules_details_section(hc_vb, _is_touch_mode)
 	_refresh_rules_mode_buttons()
 
 	# --- Painel de Conexão P2P LAN (ENet: Hospedar / Entrar por IP e Porta) ---
@@ -1493,15 +1541,189 @@ func _refresh_table_summary() -> void:
 		"s" if bots != 1 else ""
 	]
 
+func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) -> void:
+	_rules_desc_card = PanelContainer.new()
+	var desc_sb: StyleBoxFlat = _make_box("#0D1712", "#284034", 10, 1)
+	desc_sb.content_margin_left = 10.0
+	desc_sb.content_margin_right = 10.0
+	desc_sb.content_margin_top = 8.0
+	desc_sb.content_margin_bottom = 8.0
+	_rules_desc_card.add_theme_stylebox_override("panel", desc_sb)
+	parent_vb.add_child(_rules_desc_card)
+
+	_rules_desc_label = Label.new()
+	_rules_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rules_desc_label.add_theme_font_size_override("font_size", 13 if is_mobile_ui else 12)
+	_rules_desc_label.add_theme_color_override("font_color", Color("#CFE4D8"))
+	_rules_desc_card.add_child(_rules_desc_label)
+
+	_dynamic_opts_box = PanelContainer.new()
+	var dyn_sb: StyleBoxFlat = _make_box("#101D16", "#375A47", 10, 1)
+	dyn_sb.content_margin_left = 10.0
+	dyn_sb.content_margin_right = 10.0
+	dyn_sb.content_margin_top = 8.0
+	dyn_sb.content_margin_bottom = 8.0
+	_dynamic_opts_box.add_theme_stylebox_override("panel", dyn_sb)
+	parent_vb.add_child(_dynamic_opts_box)
+
+	var dyn_vb: VBoxContainer = VBoxContainer.new()
+	dyn_vb.add_theme_constant_override("separation", 6)
+	_dynamic_opts_box.add_child(dyn_vb)
+
+	var dyn_hdr: Label = Label.new()
+	dyn_hdr.text = "Personalizar Estância Dinâmica (Opcional)"
+	if _bold_font != null:
+		dyn_hdr.add_theme_font_override("font", _bold_font)
+	dyn_hdr.add_theme_font_size_override("font_size", 13 if is_mobile_ui else 12)
+	dyn_hdr.add_theme_color_override("font_color", Color("#F5D06F"))
+	dyn_vb.add_child(dyn_hdr)
+
+	var mod_grid: GridContainer = GridContainer.new()
+	mod_grid.columns = 1 if is_mobile_ui else 3
+	mod_grid.add_theme_constant_override("h_separation", 6)
+	mod_grid.add_theme_constant_override("v_separation", 6)
+	dyn_vb.add_child(mod_grid)
+
+	_dyn_btn_draft = Button.new()
+	_dyn_btn_draft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dyn_btn_draft.pressed.connect(func() -> void:
+		_dynamic_options["initial_draft"] = not bool(_dynamic_options.get("initial_draft", true))
+		_notify_dynamic_options_changed()
+	)
+	mod_grid.add_child(_dyn_btn_draft)
+
+	_dyn_btn_seasons = Button.new()
+	_dyn_btn_seasons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dyn_btn_seasons.pressed.connect(func() -> void:
+		_dynamic_options["seasons_enabled"] = not bool(_dynamic_options.get("seasons_enabled", true))
+		_notify_dynamic_options_changed()
+	)
+	mod_grid.add_child(_dyn_btn_seasons)
+
+	_dyn_btn_missions = Button.new()
+	_dyn_btn_missions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dyn_btn_missions.pressed.connect(func() -> void:
+		_dynamic_options["secret_missions"] = not bool(_dynamic_options.get("secret_missions", true))
+		_notify_dynamic_options_changed()
+	)
+	mod_grid.add_child(_dyn_btn_missions)
+
+	var win_hdr: Label = Label.new()
+	win_hdr.text = "Condições de Vitória Extras (toque para alterar ou desligar):"
+	win_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	win_hdr.add_theme_font_size_override("font_size", 12 if is_mobile_ui else 11)
+	win_hdr.add_theme_color_override("font_color", Color("#A7C2B2"))
+	dyn_vb.add_child(win_hdr)
+
+	var win_grid: GridContainer = GridContainer.new()
+	win_grid.columns = 1 if is_mobile_ui else 3
+	win_grid.add_theme_constant_override("h_separation", 6)
+	win_grid.add_theme_constant_override("v_separation", 6)
+	dyn_vb.add_child(win_grid)
+
+	_dyn_btn_rounds = Button.new()
+	_dyn_btn_rounds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dyn_btn_rounds.pressed.connect(func() -> void:
+		_dynamic_options["round_limit"] = _cycle_int_option(int(_dynamic_options.get("round_limit", 30)), [30, 40, 0, 20])
+		_notify_dynamic_options_changed()
+	)
+	win_grid.add_child(_dyn_btn_rounds)
+
+	_dyn_btn_monopolies = Button.new()
+	_dyn_btn_monopolies.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dyn_btn_monopolies.pressed.connect(func() -> void:
+		_dynamic_options["monopoly_goal"] = _cycle_int_option(int(_dynamic_options.get("monopoly_goal", 3)), [3, 4, 0, 2])
+		_notify_dynamic_options_changed()
+	)
+	win_grid.add_child(_dyn_btn_monopolies)
+
+	_dyn_btn_worth = Button.new()
+	_dyn_btn_worth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dyn_btn_worth.pressed.connect(func() -> void:
+		_dynamic_options["net_worth_goal"] = _cycle_int_option(int(_dynamic_options.get("net_worth_goal", 12000)), [12000, 15000, 0, 8000])
+		_notify_dynamic_options_changed()
+	)
+	win_grid.add_child(_dyn_btn_worth)
+
+	_refresh_dynamic_options_ui()
+
+func _cycle_int_option(current_val: int, choices: Array[int]) -> int:
+	var idx: int = choices.find(current_val)
+	if idx < 0:
+		return choices[0]
+	return choices[(idx + 1) % choices.size()]
+
+func _notify_dynamic_options_changed() -> void:
+	_refresh_dynamic_options_ui()
+	_refresh_table_summary()
+	dynamic_options_changed.emit(get_dynamic_options())
+	if _net_mode == 1 and not _updating_slots:
+		lobby_config_changed.emit()
+
+func get_dynamic_options() -> Dictionary:
+	return _dynamic_options.duplicate(true)
+
+func set_dynamic_options(opts: Dictionary, should_emit: bool = false) -> void:
+	_dynamic_options = {
+		"initial_draft": bool(opts.get("initial_draft", _dynamic_options.get("initial_draft", true))),
+		"seasons_enabled": bool(opts.get("seasons_enabled", _dynamic_options.get("seasons_enabled", true))),
+		"secret_missions": bool(opts.get("secret_missions", _dynamic_options.get("secret_missions", true))),
+		"round_limit": maxi(0, int(opts.get("round_limit", _dynamic_options.get("round_limit", 30)))),
+		"monopoly_goal": maxi(0, int(opts.get("monopoly_goal", _dynamic_options.get("monopoly_goal", 3)))),
+		"net_worth_goal": maxi(0, int(opts.get("net_worth_goal", _dynamic_options.get("net_worth_goal", 12000))))
+	}
+	_refresh_dynamic_options_ui()
+	_refresh_table_summary()
+	if should_emit:
+		dynamic_options_changed.emit(get_dynamic_options())
+
+func _refresh_dynamic_options_ui() -> void:
+	if _rules_desc_label != null:
+		if _rules_mode == "dynamic":
+			_rules_desc_label.text = "Estância Dinâmica: partidas mais rápidas e variadas. Escolha abaixo se quer Draft inicial de 2 escrituras, Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de vitória (falência sempre ativa)."
+		else:
+			_rules_desc_label.text = "Clássico Tradicional: todos começam sem escrituras (apenas P$ 2.558), sem estações sazonais, sem missões e sem limite de rodadas — vence quem quebrar todos os adversários."
+	if _dynamic_opts_box != null:
+		_dynamic_opts_box.visible = (_rules_mode == "dynamic")
+	var btn_h: float = 40.0 if _is_touch_mode else 32.0
+	var btn_fs: int = 13 if _is_touch_mode else 12
+	var draft_on: bool = bool(_dynamic_options.get("initial_draft", true))
+	var seas_on: bool = bool(_dynamic_options.get("seasons_enabled", true))
+	var miss_on: bool = bool(_dynamic_options.get("secret_missions", true))
+	if _dyn_btn_draft != null:
+		_dyn_btn_draft.text = ("✓ Draft Inicial (2 lotes)" if draft_on else "✗ Sem Draft Inicial")
+		_style_button(_dyn_btn_draft, "#1E4635" if draft_on else "#15211B", "#295C46" if draft_on else "#1E2E26", "#132E22", "#52B788" if draft_on else "#33473C", Color("#E9FFF3") if draft_on else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _dyn_btn_seasons != null:
+		_dyn_btn_seasons.text = ("✓ Estações do Pampa" if seas_on else "✗ Sem Estações")
+		_style_button(_dyn_btn_seasons, "#1E4635" if seas_on else "#15211B", "#295C46" if seas_on else "#1E2E26", "#132E22", "#52B788" if seas_on else "#33473C", Color("#E9FFF3") if seas_on else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _dyn_btn_missions != null:
+		_dyn_btn_missions.text = ("✓ Missões (+P$ 600)" if miss_on else "✗ Sem Missões")
+		_style_button(_dyn_btn_missions, "#1E4635" if miss_on else "#15211B", "#295C46" if miss_on else "#1E2E26", "#132E22", "#52B788" if miss_on else "#33473C", Color("#E9FFF3") if miss_on else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	var r_lim: int = int(_dynamic_options.get("round_limit", 30))
+	var m_goal: int = int(_dynamic_options.get("monopoly_goal", 3))
+	var w_goal: int = int(_dynamic_options.get("net_worth_goal", 12000))
+	if _dyn_btn_rounds != null:
+		_dyn_btn_rounds.text = ("Limite: %d rodadas" % r_lim) if r_lim > 0 else "Limite Rodadas: Desligado"
+		_style_button(_dyn_btn_rounds, "#263D31" if r_lim > 0 else "#15211B", "#314F3F", "#1B2C23", "#E9C46A" if r_lim > 0 else "#33473C", Color("#FFF3D1") if r_lim > 0 else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _dyn_btn_monopolies != null:
+		_dyn_btn_monopolies.text = ("Meta: %d monopólios" % m_goal) if m_goal > 0 else "Meta Monopólios: Desligada"
+		_style_button(_dyn_btn_monopolies, "#263D31" if m_goal > 0 else "#15211B", "#314F3F", "#1B2C23", "#E9C46A" if m_goal > 0 else "#33473C", Color("#FFF3D1") if m_goal > 0 else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _dyn_btn_worth != null:
+		_dyn_btn_worth.text = ("Meta: %s" % UIStyleTokens.format_pila(w_goal)) if w_goal > 0 else "Meta Patrimônio: Desligada"
+		_style_button(_dyn_btn_worth, "#263D31" if w_goal > 0 else "#15211B", "#314F3F", "#1B2C23", "#E9C46A" if w_goal > 0 else "#33473C", Color("#FFF3D1") if w_goal > 0 else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+
 func get_rules_mode() -> String:
 	return _rules_mode
 
 func set_rules_mode(mode_id: String, should_emit: bool = false) -> void:
 	_rules_mode = "classic" if mode_id == "classic" else "dynamic"
 	_refresh_rules_mode_buttons()
+	_refresh_dynamic_options_ui()
 	_refresh_table_summary()
 	if should_emit:
 		rules_mode_changed.emit(_rules_mode)
+		if _net_mode == 1 and not _updating_slots:
+			lobby_config_changed.emit()
 
 func _set_rules_mode(mode_id: String) -> void:
 	set_rules_mode(mode_id, true)
@@ -2380,6 +2602,8 @@ func get_lobby_snapshot_for_network() -> Dictionary:
 		"player_count": _player_count,
 		"team_mode": _team_mode,
 		"team_preset_idx": _team_preset_idx,
+		"rules_mode": _rules_mode,
+		"dynamic_options": get_dynamic_options(),
 		"room_code": _web_room_code,
 		"slots": slots
 	}
@@ -2390,6 +2614,12 @@ func apply_remote_lobby_snapshot(lobby_data: Dictionary, local_peer_id: int) -> 
 	var synced_code: String = str(lobby_data.get("room_code", "")).strip_edges().to_upper()
 	if synced_code != "":
 		set_web_room_code(synced_code)
+	if lobby_data.has("rules_mode"):
+		_rules_mode = "classic" if str(lobby_data.get("rules_mode", "dynamic")) == "classic" else "dynamic"
+	if lobby_data.has("dynamic_options") and lobby_data["dynamic_options"] is Dictionary:
+		set_dynamic_options(lobby_data["dynamic_options"] as Dictionary, false)
+	_refresh_rules_mode_buttons()
+	_refresh_dynamic_options_ui()
 	_team_mode = str(lobby_data.get("team_mode", "ffa"))
 	_team_preset_idx = posmod(int(lobby_data.get("team_preset_idx", 0)), TEAM_PRESETS.size())
 	_player_count = clampi(int(lobby_data.get("player_count", 2)), MIN_PLAYERS, MAX_PLAYERS)

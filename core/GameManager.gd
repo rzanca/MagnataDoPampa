@@ -86,6 +86,17 @@ var _seasons_enabled: bool = false
 var _current_season_index: int = 0
 var _round_limit: int = 0
 var _net_worth_goal: int = 0
+var _monopoly_goal: int = 0
+var _dynamic_initial_draft: bool = true
+var _dynamic_secret_missions: bool = true
+var _dynamic_options: Dictionary = {
+	"initial_draft": true,
+	"seasons_enabled": true,
+	"secret_missions": true,
+	"round_limit": DYNAMIC_ROUND_LIMIT,
+	"monopoly_goal": DYNAMIC_MONOPOLY_GOAL,
+	"net_worth_goal": DYNAMIC_NET_WORTH_GOAL
+}
 var _team_mode: String = "ffa" # "ffa" | "2v2" | "3v3"
 var _team_wallets: Dictionary[int, int] = {}
 
@@ -417,8 +428,12 @@ func _setup_visuals() -> void:
 	setup_screen.lobby_config_changed.connect(_on_lobby_config_changed)
 	setup_screen.lobby_slot_pref_requested.connect(_on_setup_lobby_pref_requested)
 	setup_screen.rules_mode_changed.connect(set_rules_mode)
+	if setup_screen.has_signal("dynamic_options_changed"):
+		setup_screen.connect("dynamic_options_changed", Callable(self, "set_dynamic_options"))
 	setup_screen.web_tab_opened.connect(_on_setup_web_tab_opened)
 	set_rules_mode(setup_screen.get_rules_mode())
+	if setup_screen.has_method("get_dynamic_options"):
+		set_dynamic_options(setup_screen.get_dynamic_options())
 
 func _on_board_layout_updated(board_rect: Rect2) -> void:
 	if board_view != null:
@@ -744,15 +759,38 @@ func _on_restart_match_requested() -> void:
 func set_rules_mode(mode_id: String) -> void:
 	_game_rules_mode = "dynamic" if mode_id == "dynamic" else "classic"
 	if _game_rules_mode == "dynamic":
-		_seasons_enabled = true
-		_round_limit = DYNAMIC_ROUND_LIMIT
-		_net_worth_goal = DYNAMIC_NET_WORTH_GOAL
+		_seasons_enabled = bool(_dynamic_options.get("seasons_enabled", true))
+		_round_limit = maxi(0, int(_dynamic_options.get("round_limit", DYNAMIC_ROUND_LIMIT)))
+		_net_worth_goal = maxi(0, int(_dynamic_options.get("net_worth_goal", DYNAMIC_NET_WORTH_GOAL)))
+		_monopoly_goal = maxi(0, int(_dynamic_options.get("monopoly_goal", DYNAMIC_MONOPOLY_GOAL)))
+		_dynamic_initial_draft = bool(_dynamic_options.get("initial_draft", true))
+		_dynamic_secret_missions = bool(_dynamic_options.get("secret_missions", true))
 	else:
 		_seasons_enabled = false
 		_round_limit = 0
 		_net_worth_goal = 0
+		_monopoly_goal = 0
+		_dynamic_initial_draft = false
+		_dynamic_secret_missions = false
 	if setup_screen != null and setup_screen.get_rules_mode() != _game_rules_mode:
 		setup_screen.set_rules_mode(_game_rules_mode, false)
+
+func set_dynamic_options(opts: Dictionary) -> void:
+	_dynamic_options = {
+		"initial_draft": bool(opts.get("initial_draft", _dynamic_options.get("initial_draft", true))),
+		"seasons_enabled": bool(opts.get("seasons_enabled", _dynamic_options.get("seasons_enabled", true))),
+		"secret_missions": bool(opts.get("secret_missions", _dynamic_options.get("secret_missions", true))),
+		"round_limit": maxi(0, int(opts.get("round_limit", _dynamic_options.get("round_limit", DYNAMIC_ROUND_LIMIT)))),
+		"monopoly_goal": maxi(0, int(opts.get("monopoly_goal", _dynamic_options.get("monopoly_goal", DYNAMIC_MONOPOLY_GOAL)))),
+		"net_worth_goal": maxi(0, int(opts.get("net_worth_goal", _dynamic_options.get("net_worth_goal", DYNAMIC_NET_WORTH_GOAL))))
+	}
+	if setup_screen != null and setup_screen.has_method("set_dynamic_options"):
+		setup_screen.call("set_dynamic_options", _dynamic_options, false)
+	if _game_rules_mode == "dynamic":
+		set_rules_mode("dynamic")
+
+func get_dynamic_options() -> Dictionary:
+	return _dynamic_options.duplicate(true)
 
 func get_current_season_id() -> String:
 	if not _seasons_enabled:
@@ -910,11 +948,17 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 	if network != null and network.is_client():
 		return
 	if setup_screen != null and setup_screen.visible:
+		if setup_screen.has_method("get_dynamic_options"):
+			set_dynamic_options(setup_screen.get_dynamic_options())
 		set_rules_mode(setup_screen.get_rules_mode())
 	var saved_configs: Array[Dictionary] = []
 	for cfg: Dictionary in player_configs:
 		saved_configs.append(cfg.duplicate(true))
 	_last_player_configs = saved_configs
+
+	if hud != null and hud.has_method("show_transition_banner") and DisplayServer.get_name() != "headless":
+		var mode_title: String = "ESTÂNCIA DINÂMICA" if _game_rules_mode == "dynamic" else "CLÁSSICO TRADICIONAL"
+		hud.call("show_transition_banner", mode_title, "Preparando estância e distribuindo escrituras...")
 
 	if board_view != null:
 		board_view.cancel_animations()
@@ -939,19 +983,28 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 		_sync_board_visuals()
 	if network != null and network.is_host():
 		network.broadcast_match_started(_active_net_session_id, _build_network_snapshot())
-		if _game_rules_mode == "dynamic":
+		if _game_rules_mode == "dynamic" and _dynamic_secret_missions:
 			for pm: Dictionary in players:
 				var p_peer_id: int = int(pm.get("peer_id", 1))
 				var pm_id: int = int(pm.get("id", -1))
 				if not bool(pm.get("is_bot", false)) and p_peer_id > 1 and _secret_missions.has(pm_id):
 					network.send_match_event_to_peer(p_peer_id, _active_net_session_id, "SECRET_MISSION", (_secret_missions[pm_id] as Dictionary).duplicate(true))
 	_sync_hud()
+	if hud != null and hud.has_method("hide_transition_banner") and DisplayServer.get_name() != "headless":
+		_fade_out_transition_banner()
 	if _is_mobile_platform_active() and hud != null and DisplayServer.get_name() != "headless":
 		var tut_seen: bool = bool(_preferences.get("android_tutorial_seen", false))
 		var tut_disabled: bool = bool(_preferences.get("android_tutorial_disabled", false))
 		if not tut_seen and not tut_disabled:
 			hud.show_tutorial_modal(0)
 	call_deferred("_maybe_start_bot_turn")
+
+func _fade_out_transition_banner() -> void:
+	if not is_inside_tree() or hud == null:
+		return
+	await get_tree().create_timer(0.38).timeout
+	if is_inside_tree() and hud != null and hud.has_method("hide_transition_banner"):
+		hud.call("hide_transition_banner")
 
 func setup_match(player_configs: Array[Dictionary]) -> void:
 	var start_money: int = int(board_config.get("starting_money", 2558))
@@ -1061,8 +1114,10 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 
 	_reset_chance_deck()
 	if _game_rules_mode == "dynamic":
-		_apply_dynamic_initial_draft()
-		_assign_secret_missions()
+		if _dynamic_initial_draft:
+			_apply_dynamic_initial_draft()
+		if _dynamic_secret_missions:
+			_assign_secret_missions()
 	var mode_badge_txt: String = "Estância Dinâmica" if _game_rules_mode == "dynamic" else "Clássico"
 	var team_badge_txt: String = " • Times %s" % _team_mode.replace("v", "x") if is_team_mode() else ""
 	_log_both("Partida (%s%s) iniciada com %d estanceiros! Saldo inicial: %d Pilas." % [mode_badge_txt, team_badge_txt, players.size(), start_money])
@@ -3614,9 +3669,9 @@ func _check_dynamic_victory_conditions() -> bool:
 		var pid: int = int(p.get("id", -1))
 		var actor_label: String = ("Equipe %s" % str(p.get("team_name", ""))) if is_team_mode() else str(p.get("name", "Campeão"))
 		var mono_count: int = _count_player_monopolies(pid)
-		if mono_count >= DYNAMIC_MONOPOLY_GOAL:
+		if _monopoly_goal > 0 and mono_count >= _monopoly_goal:
 			var m_summary: String = "%s atingiu %d monopólios e venceu na Estância Dinâmica!" % [actor_label, mono_count]
-			_trigger_victory(p, m_summary, "3 Monopólios")
+			_trigger_victory(p, m_summary, "%d Monopólios" % _monopoly_goal)
 			return true
 		var net_worth: int = _compute_player_net_worth(p)
 		if _net_worth_goal > 0 and net_worth >= _net_worth_goal:
@@ -3640,7 +3695,7 @@ func _check_dynamic_victory_conditions() -> bool:
 		if not best_p.is_empty():
 			var b_label: String = ("Equipe %s" % str(best_p.get("team_name", ""))) if is_team_mode() else str(best_p.get("name", "Campeão"))
 			var r_summary: String = "Fim das %d rodadas! %s venceu por patrimônio (%d Pilas)!" % [_round_limit, b_label, best_worth]
-			_trigger_victory(best_p, r_summary, "Maior Patrimônio (30 Rodadas)")
+			_trigger_victory(best_p, r_summary, "Maior Patrimônio (%d Rodadas)" % _round_limit)
 			return true
 
 	return false
@@ -4561,6 +4616,9 @@ func _build_network_snapshot() -> Dictionary:
 		"current_season_index": _current_season_index,
 		"round_limit": _round_limit,
 		"net_worth_goal": _net_worth_goal,
+		"monopoly_goal": _monopoly_goal,
+		"dynamic_initial_draft": _dynamic_initial_draft,
+		"dynamic_secret_missions": _dynamic_secret_missions,
 		"has_extra_roll": _has_extra_roll,
 		"last_dice_sum": _last_dice_sum,
 		"last_tile_summary": _last_tile_summary,
@@ -4614,6 +4672,9 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 	_current_season_index = posmod(int(snapshot.get("current_season_index", 0)), SEASON_ORDER.size())
 	_round_limit = int(snapshot.get("round_limit", 0))
 	_net_worth_goal = int(snapshot.get("net_worth_goal", 0))
+	_monopoly_goal = int(snapshot.get("monopoly_goal", 0))
+	_dynamic_initial_draft = bool(snapshot.get("dynamic_initial_draft", false))
+	_dynamic_secret_missions = bool(snapshot.get("dynamic_secret_missions", false))
 	_team_mode = str(snapshot.get("team_mode", "ffa"))
 	_team_wallets.clear()
 	var raw_tw: Variant = snapshot.get("team_wallets", {})

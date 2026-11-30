@@ -229,6 +229,14 @@ var _victory_pawn_tex: TextureRect
 var _victory_pawn_name_label: Label
 var _victory_stats_box: VBoxContainer
 var _victory_replay_btn: Button
+var _brand_banner_tex: Texture2D = null
+var _brand_emblem_tex: Texture2D = null
+var _trophy_textures: Dictionary[String, Texture2D] = {}
+var _help_scroll: ScrollContainer = null
+var _trophies_scroll: ScrollContainer = null
+var _transition_overlay: Control = null
+var _transition_title_lbl: Label = null
+var _transition_sub_lbl: Label = null
 
 # Estado de identidade Multiplayer P2P (ENet LAN / WebRTC Web)
 var _net_is_online: bool = false
@@ -381,6 +389,20 @@ func _bh(base_h: float) -> float:
 	var mult: float = float(_profile_adapter.get("button_height_scale")) if _profile_adapter != null else (1.28 if _is_touch_mode else 1.0)
 	return base_h * mult
 
+func _try_load_tex_path(res_path: String) -> Texture2D:
+	if res_path == "":
+		return null
+	if ResourceLoader.exists(res_path):
+		var loaded: Resource = ResourceLoader.load(res_path)
+		if loaded is Texture2D:
+			return loaded as Texture2D
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img: Image = Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
+
 func _preload_pawn_textures() -> void:
 	_pawn_textures.clear()
 	var ids: Array[String] = ["cuia", "quero_quero", "espeto", "cavalo", "chapeu", "facao"]
@@ -388,6 +410,13 @@ func _preload_pawn_textures() -> void:
 		var tex: Texture2D = _try_load_pawn_art(pid)
 		if tex != null:
 			_pawn_textures[pid] = tex
+	_brand_banner_tex = _try_load_tex_path("res://assets/brand/magnata_banner.jpg")
+	_brand_emblem_tex = _try_load_tex_path("res://assets/brand/magnata_emblem.png")
+	_trophy_textures.clear()
+	for tid: String in ["primeiro_galpao", "arrematador", "pacto_honra", "rei_da_soja", "esquadrao_pampa", "campeao_inverno"]:
+		var t_tex: Texture2D = _try_load_tex_path("res://assets/trophies/%s.png" % tid)
+		if t_tex != null:
+			_trophy_textures[tid] = t_tex
 
 func _normalize_pawn_id(pawn_id: String) -> String:
 	var key: String = pawn_id.strip_edges().to_upper()
@@ -619,6 +648,16 @@ func _update_responsive_layout() -> void:
 	if _tutorial_card != null:
 		var tut_w: float = clampf(vp_size.x * (0.90 if is_portrait else 0.58), 320.0, 620.0)
 		_tutorial_card.custom_minimum_size = Vector2(minf(tut_w, vp_size.x - 24.0), 0.0)
+	if _help_card != null:
+		var help_w: float = clampf(vp_size.x * (0.92 if is_portrait else (0.74 if _is_touch_mode else 0.48)), 320.0 if is_portrait else 560.0, 760.0)
+		_help_card.custom_minimum_size = Vector2(minf(help_w, vp_size.x - 24.0), 0.0)
+	if _help_scroll != null:
+		_help_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * (0.54 if is_portrait else 0.56), 240.0, 560.0))
+	if _trophies_card != null:
+		var tr_w: float = clampf(vp_size.x * (0.92 if is_portrait else (0.70 if _is_touch_mode else 0.44)), 320.0 if is_portrait else 500.0, 700.0)
+		_trophies_card.custom_minimum_size = Vector2(minf(tr_w, vp_size.x - 24.0), 0.0)
+	if _trophies_scroll != null:
+		_trophies_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * (0.52 if is_portrait else 0.50), 220.0, 520.0))
 
 	_layout_event_toast()
 
@@ -1429,6 +1468,7 @@ func _build_modals() -> void:
 	_build_chance_card_modal()
 	_build_settings_modal()
 	_build_portfolio_modal()
+	_build_transition_overlay()
 
 func _create_modal_backdrop(on_dismiss: Callable) -> Control:
 	var overlay: Control = Control.new()
@@ -1481,7 +1521,140 @@ func _enable_modal_drag(card: PanelContainer, handle: Control, overlay: Control 
 		overlay.visibility_changed.connect(func() -> void:
 			if not overlay.visible:
 				reset_modal_drag(card)
+			else:
+				call_deferred("reset_modal_drag", card)
 		)
+
+func _add_modal_brand_banner(parent_vb: VBoxContainer, title_lbl: Label, banner_h: float = 58.0) -> PanelContainer:
+	var banner_card: PanelContainer = PanelContainer.new()
+	banner_card.clip_contents = true
+	banner_card.custom_minimum_size = Vector2(0.0, banner_h)
+	var b_sb: StyleBoxFlat = _make_panel_style("#14241C", "#C9A227", 11, 1)
+	banner_card.add_theme_stylebox_override("panel", b_sb)
+	parent_vb.add_child(banner_card)
+
+	if _brand_banner_tex != null:
+		var bg_tex: TextureRect = TextureRect.new()
+		bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg_tex.texture = _brand_banner_tex
+		bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_tex.modulate = Color(1.0, 1.0, 1.0, 0.52)
+		bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		banner_card.add_child(bg_tex)
+
+	var veil: ColorRect = ColorRect.new()
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.color = Color(0.04, 0.08, 0.055, 0.70)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_card.add_child(veil)
+
+	var bm: MarginContainer = MarginContainer.new()
+	bm.add_theme_constant_override("margin_left", 12)
+	bm.add_theme_constant_override("margin_right", 12)
+	bm.add_theme_constant_override("margin_top", 8)
+	bm.add_theme_constant_override("margin_bottom", 8)
+	banner_card.add_child(bm)
+
+	var center_hb: HBoxContainer = HBoxContainer.new()
+	center_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	center_hb.add_theme_constant_override("separation", 10)
+	bm.add_child(center_hb)
+
+	if _brand_emblem_tex != null:
+		var emb: TextureRect = TextureRect.new()
+		emb.texture = _brand_emblem_tex
+		var dim: float = maxf(26.0, banner_h - 22.0)
+		emb.custom_minimum_size = Vector2(dim, dim)
+		emb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		emb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		emb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center_hb.add_child(emb)
+
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center_hb.add_child(title_lbl)
+	return banner_card
+
+func _build_transition_overlay() -> void:
+	_transition_overlay = Control.new()
+	_transition_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_transition_overlay.visible = false
+	_transition_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_modal_layer.add_child(_transition_overlay)
+
+	if _brand_banner_tex != null:
+		var bg_t: TextureRect = TextureRect.new()
+		bg_t.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg_t.texture = _brand_banner_tex
+		bg_t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_t.modulate = Color(1.0, 1.0, 1.0, 0.55)
+		_transition_overlay.add_child(bg_t)
+
+	var veil: ColorRect = ColorRect.new()
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.color = Color(0.035, 0.068, 0.048, 0.78)
+	_transition_overlay.add_child(veil)
+
+	var cc: CenterContainer = CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_transition_overlay.add_child(cc)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(440.0 if _is_touch_mode else 520.0, 0.0)
+	var c_sb: StyleBoxFlat = _make_panel_style("#0F1A14", "#D4AF37", 18, 2)
+	c_sb.bg_color = Color(0.06, 0.11, 0.08, 0.94)
+	c_sb.content_margin_left = 24.0
+	c_sb.content_margin_right = 24.0
+	c_sb.content_margin_top = 22.0
+	c_sb.content_margin_bottom = 22.0
+	card.add_theme_stylebox_override("panel", c_sb)
+	cc.add_child(card)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 10)
+	card.add_child(vb)
+
+	if _brand_emblem_tex != null:
+		var emb: TextureRect = TextureRect.new()
+		emb.texture = _brand_emblem_tex
+		emb.custom_minimum_size = Vector2(76.0, 76.0)
+		emb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		emb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		vb.add_child(emb)
+
+	_transition_title_lbl = Label.new()
+	_transition_title_lbl.text = "MAGNATA DO PAMPA"
+	_transition_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font != null:
+		_transition_title_lbl.add_theme_font_override("font", _bold_font)
+	_transition_title_lbl.add_theme_font_size_override("font_size", _fs(22.0))
+	_transition_title_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
+	vb.add_child(_transition_title_lbl)
+
+	_transition_sub_lbl = Label.new()
+	_transition_sub_lbl.text = "Preparando mesa no galpão..."
+	_transition_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_transition_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_transition_sub_lbl.add_theme_font_size_override("font_size", _fs(14.0))
+	_transition_sub_lbl.add_theme_color_override("font_color", Color("#CFE6D8"))
+	vb.add_child(_transition_sub_lbl)
+
+func show_transition_banner(title_txt: String, sub_txt: String) -> void:
+	if _transition_overlay == null:
+		return
+	if _transition_title_lbl != null:
+		_transition_title_lbl.text = title_txt if title_txt != "" else "MAGNATA DO PAMPA"
+	if _transition_sub_lbl != null:
+		_transition_sub_lbl.text = sub_txt if sub_txt != "" else "Preparando partida..."
+	_transition_overlay.move_to_front()
+	_transition_overlay.visible = true
+
+func hide_transition_banner() -> void:
+	if _transition_overlay != null:
+		_transition_overlay.visible = false
 
 func reset_modal_drag(card: PanelContainer) -> void:
 	if card == null:
@@ -1513,6 +1686,9 @@ func _apply_modal_drag_offset(card: PanelContainer) -> void:
 	var base_pos: Vector2 = (vp_size - c_size) * 0.5
 	var raw_offset: Variant = card.get_meta("drag_offset", Vector2.ZERO)
 	var offset: Vector2 = raw_offset as Vector2 if raw_offset is Vector2 else Vector2.ZERO
+	if offset == Vector2.ZERO:
+		card.position = Vector2(clampf(base_pos.x, 8.0, maxf(8.0, vp_size.x - c_size.x - 8.0)), clampf(base_pos.y, 8.0, maxf(8.0, vp_size.y - c_size.y - 8.0)))
+		return
 	var desired: Vector2 = base_pos + offset
 	var max_x: float = maxf(8.0, vp_size.x - c_size.x - 8.0)
 	var max_y: float = maxf(8.0, vp_size.y - c_size.y - 8.0)
@@ -2051,29 +2227,31 @@ func _build_trade_modal() -> void:
 	cash_vbox.add_child(_trade_cash_label)
 
 	var step_row: HBoxContainer = HBoxContainer.new()
-	step_row.add_theme_constant_override("separation", 6)
+	step_row.add_theme_constant_override("separation", 3 if _is_touch_mode else 6)
 	cash_vbox.add_child(step_row)
 
 	var steps: Array[int] = [-100, -50, -10, 0, 10, 50, 100]
 	var step_h: float = _bh(36.0)
+	var cash_pad: float = 2.0 if _is_touch_mode else 4.0
+	var cash_fs: int = 11 if _is_touch_mode else _fs(12.0)
 	for st_val: int in steps:
 		var s_btn: Button = Button.new()
 		s_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var delta_ref: int = st_val
 		if st_val == 0:
 			s_btn.text = "Zerar"
-			_apply_button_theme(s_btn, "#24302A", "#33443C", "#19221E", "#5A7366", Color("#DCE8E0"), false, step_h, _fs(11.5), 4.0, true)
+			_apply_button_theme(s_btn, "#24302A", "#33443C", "#19221E", "#5A7366", Color("#DCE8E0"), false, step_h, cash_fs, cash_pad, true)
 			s_btn.pressed.connect(func() -> void:
 				_trade_cash_value = 0
 				_refresh_trade_summary()
 			)
 		elif st_val < 0:
 			s_btn.text = "%d" % st_val
-			_apply_button_theme(s_btn, "#3A2322", "#52302E", "#281817", "#C46E5F", Color("#FFD5D5"), false, step_h, _fs(12.0), 4.0, true)
+			_apply_button_theme(s_btn, "#3A2322", "#52302E", "#281817", "#C46E5F", Color("#FFD5D5"), false, step_h, cash_fs, cash_pad, true)
 			s_btn.pressed.connect(func() -> void: _adjust_trade_cash(delta_ref))
 		else:
 			s_btn.text = "+%d" % st_val
-			_apply_button_theme(s_btn, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, step_h, _fs(12.0), 4.0, true)
+			_apply_button_theme(s_btn, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, step_h, cash_fs, cash_pad, true)
 			s_btn.pressed.connect(func() -> void: _adjust_trade_cash(delta_ref))
 		step_row.add_child(s_btn)
 
@@ -2738,9 +2916,10 @@ func _build_pause_modal() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _bold_font != null:
 		title.add_theme_font_override("font", _bold_font)
-	title.add_theme_font_size_override("font_size", _fs(20.0))
+	title.add_theme_font_size_override("font_size", _fs(19.0))
 	title.add_theme_color_override("font_color", Color("#F5D06F"))
-	vbox.add_child(title)
+	var pause_banner: PanelContainer = _add_modal_brand_banner(vbox, title, 56.0)
+	_enable_modal_drag(card, pause_banner, _pause_overlay)
 
 	var btn_h: float = _bh(44.0)
 	var btn_fs: int = _fs(14.0)
@@ -2859,7 +3038,7 @@ func _build_help_modal() -> void:
 	_help_overlay.add_child(center)
 
 	_help_card = PanelContainer.new()
-	_help_card.custom_minimum_size = Vector2(680.0 if _is_touch_mode else 620.0, 0.0)
+	_help_card.custom_minimum_size = Vector2(510.0 if _is_touch_mode else 680.0, 0.0)
 	var card_style: StyleBoxFlat = _make_panel_style("#121D17", "#D4AF37", 18, 2)
 	card_style.shadow_size = 24
 	card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
@@ -2867,58 +3046,69 @@ func _build_help_modal() -> void:
 	center.add_child(_help_card)
 
 	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 18 if _is_touch_mode else 22)
+	margin.add_theme_constant_override("margin_right", 18 if _is_touch_mode else 22)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 18)
 	_help_card.add_child(margin)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
 	var title: Label = Label.new()
-	title.text = "GUIA RÁPIDO • MODO CLÁSSICO"
+	title.text = "GUIA COMPLETO • MAGNATA DO PAMPA"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _bold_font != null:
 		title.add_theme_font_override("font", _bold_font)
-	title.add_theme_font_size_override("font_size", _fs(20.0))
+	title.add_theme_font_size_override("font_size", _fs(18.0))
 	title.add_theme_color_override("font_color", Color("#F5D06F"))
-	vbox.add_child(title)
-	_enable_modal_drag(_help_card, title, _help_overlay)
+	var help_banner: PanelContainer = _add_modal_brand_banner(vbox, title, 58.0)
+	_enable_modal_drag(_help_card, help_banner, _help_overlay)
+
+	_help_scroll = ScrollContainer.new()
+	_help_scroll.custom_minimum_size = Vector2(0.0, 420.0 if _is_touch_mode else 440.0)
+	_help_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_help_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	vbox.add_child(_help_scroll)
 
 	var tips_panel: PanelContainer = PanelContainer.new()
+	tips_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var tp_style: StyleBoxFlat = _make_panel_style("#0B1410", "#273C31", 12, 1)
-	tp_style.content_margin_left = 16.0
-	tp_style.content_margin_right = 16.0
-	tp_style.content_margin_top = 14.0
-	tp_style.content_margin_bottom = 14.0
+	tp_style.content_margin_left = 14.0
+	tp_style.content_margin_right = 14.0
+	tp_style.content_margin_top = 12.0
+	tp_style.content_margin_bottom = 12.0
 	tips_panel.add_theme_stylebox_override("panel", tp_style)
-	vbox.add_child(tips_panel)
+	_help_scroll.add_child(tips_panel)
 
 	var tips_vbox: VBoxContainer = VBoxContainer.new()
-	tips_vbox.add_theme_constant_override("separation", 9)
+	tips_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tips_vbox.add_theme_constant_override("separation", 10)
 	tips_panel.add_child(tips_vbox)
 
-	var inspect_hint: String = "Toque em qualquer casa do tabuleiro para abrir a escritura completa." if _is_touch_mode else "Clique em qualquer casa do tabuleiro para inspecionar a escritura (feche com ESC ou clique fora)."
-	var cam_hint: String = "Use o botão 'Vista 3D / Vista 2D' no canto superior esquerdo do tabuleiro." if _is_touch_mode else "Alterne entre Vista Isométrica 3D e Conferência 2D pelo botão superior ou tecla [Tab]."
+	var controls_text: String = (
+		"Toque em qualquer casa do tabuleiro para abrir a Carta do Lote; arraste com 1 dedo para mover a câmera, faça pinça para zoom e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
+		if _is_touch_mode
+		else "Clique em qualquer casa para abrir a Carta do Lote ou nos dados 3D para rolar. Câmera: arraste com o mouse, use o scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Negociar • [F] Fiança • [L] Carta Livre."
+	)
 
 	var rules_items: Array[Array] = [
-		["Economia Base (PILA)", "Cada estanceiro começa com P$ 2.558 (2.558 Pilas). O Banco possui 32 casas e 12 estâncias/hotéis."],
-		["Estações do Pampa", "No modo Estância Dinâmica, o clima alterna entre Primavera (+25% Galpão), Verão (+25% safra), Outono (-20% obras) e Inverno (+25% taxas)."],
-		["Monopólio & Construções", "Possuir todo o grupo de cor dobra o aluguel base e libera construções equilibradas (venda devolve 50%)."],
-		["Companhias & Hipoteca", "Companhias cobram (soma dos dados × fator). Desipotecar custa o valor da hipoteca +10%."],
-		["Inspecionar Casas", inspect_hint],
-		["Câmera Híbrida", cam_hint],
-		["Atalhos de Teclado", "[Espaço/Enter] Rolar dados ou Passar a vez • [C] Comprar • [R] Recusar • [E] Encerrar turno • [N] Negociar • [F] Fiança • [L] Carta Livre • [Tab] Câmera."],
-		["Falência & Vitória", "Dívida com jogador transfere escrituras ao credor (construções voltam ao Banco). O último ativo vence!"]
+		["1. Modos de Partida", "Estância Dinâmica: ritmo ágil onde o Host pode ligar/desligar Draft inicial (2 lotes até P$ 200), Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de Rodadas, Monopólios ou Patrimônio. Clássico Tradicional: começa sem escrituras nem metas extras — vence o último solvente."],
+		["2. Modo de Times (2x2 e 3x3)", "Cada integrante move seu próprio peão com cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, cartas de manutenção cobram da equipe e aliados não disputam leilão contra o próprio time."],
+		["3. Economia, Monopólios & Obras", "Saldo inicial de P$ 2.558 (Pilas), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
+		["4. Companhias, Hipotecas & Liquidação", "Companhias cobram (soma dos dados × fator 40x ou 50x). Hipotecar exige lote sem construções; desipotecar custa +10%. Em dívida, abra a Carteira para liquidar imóveis/obras ou declare falência (ou passe a vaga para [BOT] pelo Menu da Partida)."],
+		["5. Feriadão 20 de Setembro, Cartas & Leilões", "Parar na Casa 20 convoca um Leilão Farroupilha (se houver lote livre e quórum) ou realiza Rateio de Chimarrão (P$ 20). O baralho 'Sorte ou Azar, Tchê!' traz 24 cartas temáticas. Pela Carta do Lote, também é possível leiloar escritura própria livre (1 por turno) ou negociar escrituras com Parceria Campeira (3 rodadas sem aluguel)."],
+		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria."],
+		["7. Multiplayer (Local, LAN & Web)", "Jogue offline contra [BOT]s secretos, via P2P LAN (IP/porta 7777) ou Servidor Web multiplataforma com código de sala. Apenas o Host configura regras e equipe; se um convidado cair, um [BOT] assume para não interromper a mesa."],
+		["8. Controles & Câmera", controls_text]
 	]
 
 	for entry: Array in rules_items:
 		var item_vb: VBoxContainer = VBoxContainer.new()
-		item_vb.add_theme_constant_override("separation", 2)
+		item_vb.add_theme_constant_override("separation", 3)
 		var h_lbl: Label = Label.new()
-		h_lbl.text = "• %s" % str(entry[0])
+		h_lbl.text = str(entry[0])
 		if _bold_font != null:
 			h_lbl.add_theme_font_override("font", _bold_font)
 		h_lbl.add_theme_font_size_override("font_size", _fs(13.5))
@@ -2928,14 +3118,14 @@ func _build_help_modal() -> void:
 		var d_lbl: Label = Label.new()
 		d_lbl.text = str(entry[1])
 		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d_lbl.add_theme_font_size_override("font_size", _fs(12.5))
+		d_lbl.add_theme_font_size_override("font_size", _fs(12.2))
 		d_lbl.add_theme_color_override("font_color", Color("#DAE7DF"))
 		item_vb.add_child(d_lbl)
 		tips_vbox.add_child(item_vb)
 
 	var btn_ok: Button = Button.new()
 	btn_ok.text = "Entendi" if _is_touch_mode else "Entendi [ESC]"
-	_apply_button_theme(btn_ok, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), true, _bh(42.0), _fs(14.0), 14.0, true)
+	_apply_button_theme(btn_ok, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), true, _bh(44.0), _fs(14.5), 14.0, true)
 	btn_ok.pressed.connect(hide_help_modal)
 	vbox.add_child(btn_ok)
 
@@ -2956,7 +3146,7 @@ func _build_trophies_modal() -> void:
 	_trophies_overlay.add_child(center)
 
 	_trophies_card = PanelContainer.new()
-	_trophies_card.custom_minimum_size = Vector2(540.0 if _is_touch_mode else 500.0, 0.0)
+	_trophies_card.custom_minimum_size = Vector2(510.0 if _is_touch_mode else 560.0, 0.0)
 	var card_style: StyleBoxFlat = _make_panel_style("#121B16", "#D4AF37", 18, 2)
 	card_style.shadow_size = 24
 	card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
@@ -2964,10 +3154,10 @@ func _build_trophies_modal() -> void:
 	center.add_child(_trophies_card)
 
 	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 18 if _is_touch_mode else 22)
+	margin.add_theme_constant_override("margin_right", 18 if _is_touch_mode else 22)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 18)
 	_trophies_card.add_child(margin)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -2979,32 +3169,33 @@ func _build_trophies_modal() -> void:
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if _bold_font != null:
 		title_lbl.add_theme_font_override("font", _bold_font)
-	title_lbl.add_theme_font_size_override("font_size", _fs(20.0))
+	title_lbl.add_theme_font_size_override("font_size", _fs(19.0))
 	title_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
-	vbox.add_child(title_lbl)
-
-	_enable_modal_drag(_trophies_card, title_lbl, _trophies_overlay)
+	var tr_banner: PanelContainer = _add_modal_brand_banner(vbox, title_lbl, 58.0)
+	_enable_modal_drag(_trophies_card, tr_banner, _trophies_overlay)
 
 	_trophies_summary_label = Label.new()
 	_trophies_summary_label.text = "0 de 6 troféus conquistados"
 	_trophies_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_trophies_summary_label.add_theme_font_size_override("font_size", _fs(12.5))
-	_trophies_summary_label.add_theme_color_override("font_color", Color("#B9D4C4"))
+	if _bold_font != null:
+		_trophies_summary_label.add_theme_font_override("font", _bold_font)
+	_trophies_summary_label.add_theme_font_size_override("font_size", _fs(13.0))
+	_trophies_summary_label.add_theme_color_override("font_color", Color("#CFE6D8"))
 	vbox.add_child(_trophies_summary_label)
 
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0.0, 320.0 if _is_touch_mode else 280.0)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
+	_trophies_scroll = ScrollContainer.new()
+	_trophies_scroll.custom_minimum_size = Vector2(0.0, 380.0 if _is_touch_mode else 360.0)
+	_trophies_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(_trophies_scroll)
 
 	_trophies_list_box = VBoxContainer.new()
 	_trophies_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trophies_list_box.add_theme_constant_override("separation", 8)
-	scroll.add_child(_trophies_list_box)
+	_trophies_list_box.add_theme_constant_override("separation", 9)
+	_trophies_scroll.add_child(_trophies_list_box)
 
 	var btn_close: Button = Button.new()
 	btn_close.text = "Fechar" if _is_touch_mode else "Fechar [ESC]"
-	_apply_button_theme(btn_close, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), true, _bh(42.0), _fs(14.0), 12.0, true)
+	_apply_button_theme(btn_close, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), true, _bh(44.0), _fs(14.5), 12.0, true)
 	btn_close.pressed.connect(hide_trophies_modal)
 	vbox.add_child(btn_close)
 
@@ -3015,36 +3206,85 @@ func show_trophies_modal(trophies: Array[Dictionary]) -> void:
 		ch.queue_free()
 	var unlocked_cnt: int = 0
 	for item: Dictionary in trophies:
+		var t_id: String = str(item.get("id", ""))
 		var is_unlocked: bool = bool(item.get("unlocked", false))
 		if is_unlocked:
 			unlocked_cnt += 1
 		var card: PanelContainer = PanelContainer.new()
-		var c_sb: StyleBoxFlat = _make_panel_style("#172C20" if is_unlocked else "#121A16", "#D4AF37" if is_unlocked else "#2B3D34", 10, 1)
-		c_sb.content_margin_left = 12.0
+		var c_sb: StyleBoxFlat = _make_panel_style("#182E22" if is_unlocked else "#121A16", "#E9C46A" if is_unlocked else "#2D4036", 12, 2 if is_unlocked else 1)
+		c_sb.content_margin_left = 10.0
 		c_sb.content_margin_right = 12.0
-		c_sb.content_margin_top = 8.0
-		c_sb.content_margin_bottom = 8.0
+		c_sb.content_margin_top = 10.0
+		c_sb.content_margin_bottom = 10.0
 		card.add_theme_stylebox_override("panel", c_sb)
 		_trophies_list_box.add_child(card)
 
+		var row_hb: HBoxContainer = HBoxContainer.new()
+		row_hb.add_theme_constant_override("separation", 12)
+		row_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_child(row_hb)
+
+		var badge_frame: PanelContainer = PanelContainer.new()
+		badge_frame.custom_minimum_size = Vector2(58.0, 58.0)
+		var bf_sb: StyleBoxFlat = _make_panel_style("#0E1813", "#F5D06F" if is_unlocked else "#33473C", 12, 2 if is_unlocked else 1)
+		bf_sb.content_margin_left = 3.0
+		bf_sb.content_margin_right = 3.0
+		bf_sb.content_margin_top = 3.0
+		bf_sb.content_margin_bottom = 3.0
+		badge_frame.add_theme_stylebox_override("panel", bf_sb)
+		row_hb.add_child(badge_frame)
+
+		var t_tex: Texture2D = _trophy_textures.get(t_id, null)
+		if t_tex == null and t_id != "":
+			t_tex = _try_load_tex_path("res://assets/trophies/%s.png" % t_id)
+		var badge_img: TextureRect = TextureRect.new()
+		badge_img.texture = t_tex if t_tex != null else _brand_emblem_tex
+		badge_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		badge_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		badge_img.modulate = Color(1.0, 1.0, 1.0, 1.0) if is_unlocked else Color(0.45, 0.50, 0.47, 0.58)
+		badge_frame.add_child(badge_img)
+
 		var row_vb: VBoxContainer = VBoxContainer.new()
-		row_vb.add_theme_constant_override("separation", 2)
-		card.add_child(row_vb)
+		row_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_vb.add_theme_constant_override("separation", 3)
+		row_hb.add_child(row_vb)
+
+		var title_row: HBoxContainer = HBoxContainer.new()
+		title_row.add_theme_constant_override("separation", 6)
+		row_vb.add_child(title_row)
 
 		var hdr_lbl: Label = Label.new()
-		var badge_prefix: String = "[CONQUISTADO] " if is_unlocked else "[BLOQUEADO] "
-		hdr_lbl.text = badge_prefix + str(item.get("title", "Troféu"))
+		hdr_lbl.text = str(item.get("title", "Troféu"))
+		hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr_lbl.clip_text = true
 		if _bold_font != null:
 			hdr_lbl.add_theme_font_override("font", _bold_font)
-		hdr_lbl.add_theme_font_size_override("font_size", _fs(13.5))
-		hdr_lbl.add_theme_color_override("font_color", Color("#F8D568") if is_unlocked else Color("#7F9588"))
-		row_vb.add_child(hdr_lbl)
+		hdr_lbl.add_theme_font_size_override("font_size", _fs(14.5))
+		hdr_lbl.add_theme_color_override("font_color", Color("#F8D568") if is_unlocked else Color("#8EA597"))
+		title_row.add_child(hdr_lbl)
+
+		var state_pill: PanelContainer = PanelContainer.new()
+		var sp_sb: StyleBoxFlat = _make_panel_style("#265239" if is_unlocked else "#1A251F", "#52B788" if is_unlocked else "#3A4E43", 6, 1)
+		sp_sb.content_margin_left = 7.0
+		sp_sb.content_margin_right = 7.0
+		sp_sb.content_margin_top = 2.0
+		sp_sb.content_margin_bottom = 2.0
+		state_pill.add_theme_stylebox_override("panel", sp_sb)
+		title_row.add_child(state_pill)
+
+		var state_lbl: Label = Label.new()
+		state_lbl.text = "CONQUISTADO" if is_unlocked else "BLOQUEADO"
+		if _bold_font != null:
+			state_lbl.add_theme_font_override("font", _bold_font)
+		state_lbl.add_theme_font_size_override("font_size", _fs(10.0))
+		state_lbl.add_theme_color_override("font_color", Color("#A7F3D0") if is_unlocked else Color("#8FA497"))
+		state_pill.add_child(state_lbl)
 
 		var desc_lbl: Label = Label.new()
 		desc_lbl.text = str(item.get("desc", ""))
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.add_theme_font_size_override("font_size", _fs(12.0))
-		desc_lbl.add_theme_color_override("font_color", Color("#E4F2EA") if is_unlocked else Color("#6C7E73"))
+		desc_lbl.add_theme_font_size_override("font_size", _fs(12.2))
+		desc_lbl.add_theme_color_override("font_color", Color("#E4F2EA") if is_unlocked else Color("#7A8D82"))
 		row_vb.add_child(desc_lbl)
 
 	if _trophies_summary_label != null:
@@ -3245,12 +3485,23 @@ func _build_victory_modal() -> void:
 	card.add_child(card_vbox)
 
 	_victory_banner = PanelContainer.new()
+	_victory_banner.clip_contents = true
 	var banner_style: StyleBoxFlat = StyleBoxFlat.new()
 	banner_style.bg_color = Color("#1F4E3D")
 	banner_style.corner_radius_top_left = 16
 	banner_style.corner_radius_top_right = 16
 	_victory_banner.add_theme_stylebox_override("panel", banner_style)
 	card_vbox.add_child(_victory_banner)
+
+	if _brand_banner_tex != null:
+		var vb_bg: TextureRect = TextureRect.new()
+		vb_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		vb_bg.texture = _brand_banner_tex
+		vb_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		vb_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		vb_bg.modulate = Color(1.0, 1.0, 1.0, 0.36)
+		vb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_victory_banner.add_child(vb_bg)
 
 	var banner_margin: MarginContainer = MarginContainer.new()
 	banner_margin.add_theme_constant_override("margin_left", 24)

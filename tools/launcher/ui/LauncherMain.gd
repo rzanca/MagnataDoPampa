@@ -129,11 +129,41 @@ func _build_ui() -> void:
 	vb.add_theme_constant_override("separation", 14)
 	card_margin.add_child(vb)
 
-	# --- Header com Brasao Oficial ---
+	# --- Header Banner com Brasao Oficial ---
+	var hdr_banner_card: PanelContainer = PanelContainer.new()
+	hdr_banner_card.clip_contents = true
+	hdr_banner_card.custom_minimum_size = Vector2(0.0, 96.0)
+	var hb_style: StyleBoxFlat = _make_panel_style("#112119", "#C9A227", 12, 1)
+	hdr_banner_card.add_theme_stylebox_override("panel", hb_style)
+	vb.add_child(hdr_banner_card)
+
+	if _banner_tex != null:
+		var hdr_bg_tex: TextureRect = TextureRect.new()
+		hdr_bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hdr_bg_tex.texture = _banner_tex
+		hdr_bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		hdr_bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		hdr_bg_tex.modulate = Color(1.0, 1.0, 1.0, 0.58)
+		hdr_bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hdr_banner_card.add_child(hdr_bg_tex)
+
+	var hdr_tint: ColorRect = ColorRect.new()
+	hdr_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hdr_tint.color = Color(0.035, 0.075, 0.052, 0.68)
+	hdr_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr_banner_card.add_child(hdr_tint)
+
+	var hdr_margin: MarginContainer = MarginContainer.new()
+	hdr_margin.add_theme_constant_override("margin_left", 16)
+	hdr_margin.add_theme_constant_override("margin_right", 16)
+	hdr_margin.add_theme_constant_override("margin_top", 12)
+	hdr_margin.add_theme_constant_override("margin_bottom", 12)
+	hdr_banner_card.add_child(hdr_margin)
+
 	var hdr: HBoxContainer = HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 14)
 	hdr.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_child(hdr)
+	hdr_margin.add_child(hdr)
 
 	if _emblem_tex != null:
 		var emb_rect: TextureRect = TextureRect.new()

@@ -6,7 +6,7 @@
 
 **Jogo de tabuleiro estratégico digital com temática regional gaúcha, economia inspirada no Modo Clássico, tabuleiro 3D isométrico com câmera 2D tática de conferência e suporte híbrido para Windows Desktop e Android.**
 
-[![Versão Atual](https://img.shields.io/badge/versão-v0.13.0%20(build%2019)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
+[![Versão Atual](https://img.shields.io/badge/versão-v0.14.0%20(build%2020)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
 [![Godot Engine](https://img.shields.io/badge/Godot-4.7.x%20GDScript-478cbf?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20Desktop%20%2B%20Android-c9a227?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases)
 
@@ -68,7 +68,7 @@ Ao configurar uma partida no Lobby (wizard em 3 etapas: **1. Modo** → **2. Con
 ### Conjuntos de Regras
 | Modo | Características |
 |---|---|
-| **Estância Dinâmica** *(padrão ágil)* | Começa com **draft inicial de 2 escrituras** (valor até `P$ 200`) por jogador, ativa as **Estações do Pampa** a cada `3` rodadas, habilita **Missões Secretas** (`+600 Pilas`) e encerra a partida ao atingir **30 rodadas** (maior patrimônio líquido), **3 monopólios** ou **P$ 12.000 líquidos**, além da vitória por eliminação. |
+| **Estância Dinâmica** *(padrão ágil)* | Modo personalizável pelo Host: escolha livremente **Draft inicial** (2 escrituras até `P$ 200`), **Estações do Pampa**, **Missões Secretas** (`+600 Pilas`) e **condições de vitória opcionais** (Limite de Rodadas `20/30/40/Off`, Meta de Monopólios `2/3/4/Off` e Patrimônio `P$ 8k/12k/15k/Off`), mantendo a vitória por falência sempre ativa. |
 | **Clássico Tradicional** | Mantém a experiência tradicional pura: zero escrituras iniciais, sem estações sazonais e sem limite de rodadas — vence quem quebrar todos os adversários. |
 
 ### Formatos de Equipe (`FFA`, `2x2` e `3x3`)
@@ -176,9 +176,9 @@ A camada de visualização adapta-se automaticamente via `PlatformConfig` (`MAGN
 
 ### Android Mobile-First (`ui/android/`)
 - **Escala lógica nativa em retrato (`540x960` com expansão proporcional):** garante legibilidade nítida (`~2x DPI` em telas `1080x2400`) e zero texto microscópico.
-- **Lobby em 3 etapas em tela cheia:** cartões verticais táteis (`82px`), opções avançadas STUN/TURN recolhidas por padrão e cards de jogador em 1 coluna com controles amplos na zona do polegar.
-- **HUD em 3 zonas sem vazios:** tabuleiro 3D de ponta a ponta no topo (`~43%` da altura) com barra rápida dividida (Câmera à esquerda / Sistema à direita), cartão de status compacto com ticker integrado e abas `Estanceiros`/`Diário` ocupando todo o espaço central, dock fixo inferior para o polegar e modais proporcionais (`<= 520px`).
-- **Tutorial inicial de 4 passos** em toque, reexibível em *Ajustes*.
+- **Lobby em 3 etapas em tela cheia:** topo com banner temático, cartões verticais táteis (`82px`), explicação comparativa dos modos + toggles opcionais da Estância Dinâmica, opções avançadas STUN/TURN recolhidas por padrão e CTAs inferiores amplos (`62px`).
+- **HUD em 3 zonas com Tabuleiro Centralizado:** barra rápida de ícones + informações de turno no **topo**, tabuleiro 3D/2D amplo e **centralizado no meio da tela**, e abas compactas (`Estanceiros`/`Diário`) + dock do polegar fixo **em baixo**, além de modais centralizados proporcionais e Galeria de Troféus com 6 artes exclusivas.
+- **Tutorial inicial de 4 passos** em toque e **Guia Completo rolável**, reexibíveis em *Ajustes* / *Regras*.
 
 ---
 
@@ -229,6 +229,7 @@ magnata-do-pampa/
 │   └── shared/            # UIStyleTokens, PlatformProfileAdapter, MobileIconFactory, ConstructionCartHelper, TradeAndAuctionHelper
 ├── assets/
 │   ├── brand/             # Brasão, ícones (.ico/.png), banner e fundo de cartas
+│   ├── trophies/          # 6 medalhões exclusivos dos Troféus de Carreira (.png)
 │   ├── models/            # 14 modelos 3D (.glb) de peões, dados, casas, estâncias e enfeites
 │   ├── pawns/ & tiles/    # Artes temáticas em alta resolução (6 peões + 35 artes para os 40 espaços)
 │   └── audio/             # Pastas opcionais para trilhas sazonais (ambient/) e efeitos (sfx/)

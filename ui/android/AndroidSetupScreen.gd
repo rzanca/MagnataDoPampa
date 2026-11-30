@@ -40,36 +40,65 @@ func _build_ui() -> void:
 
 	var outer_margin: MarginContainer = MarginContainer.new()
 	outer_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	outer_margin.add_theme_constant_override("margin_left", 14)
-	outer_margin.add_theme_constant_override("margin_right", 14)
-	outer_margin.add_theme_constant_override("margin_top", 14)
+	outer_margin.add_theme_constant_override("margin_left", 12)
+	outer_margin.add_theme_constant_override("margin_right", 12)
+	outer_margin.add_theme_constant_override("margin_top", 12)
 	outer_margin.add_theme_constant_override("margin_bottom", 14)
 	_main_card.add_child(outer_margin)
 
 	var root_vbox: VBoxContainer = VBoxContainer.new()
 	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vbox.add_theme_constant_override("separation", 10)
+	root_vbox.add_theme_constant_override("separation", 12)
 	outer_margin.add_child(root_vbox)
 
-	# --- App Bar Compacta Mobile ---
+	# --- App Bar Mobile com Faixa Banner de Branding (maior e mais legível) ---
+	var top_banner_card: PanelContainer = PanelContainer.new()
+	top_banner_card.clip_contents = true
+	var tb_style: StyleBoxFlat = _make_box("#132119", "#C9A227", 14, 1)
+	top_banner_card.add_theme_stylebox_override("panel", tb_style)
+	root_vbox.add_child(top_banner_card)
+
+	if _brand_banner_tex != null:
+		var top_bg_tex: TextureRect = TextureRect.new()
+		top_bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		top_bg_tex.texture = _brand_banner_tex
+		top_bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		top_bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		top_bg_tex.modulate = Color(1.0, 1.0, 1.0, 0.50)
+		top_bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_banner_card.add_child(top_bg_tex)
+
+	var top_veil: ColorRect = ColorRect.new()
+	top_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	top_veil.color = Color(0.04, 0.08, 0.055, 0.72)
+	top_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_banner_card.add_child(top_veil)
+
+	var top_margin: MarginContainer = MarginContainer.new()
+	top_margin.add_theme_constant_override("margin_left", 10)
+	top_margin.add_theme_constant_override("margin_right", 10)
+	top_margin.add_theme_constant_override("margin_top", 10)
+	top_margin.add_theme_constant_override("margin_bottom", 10)
+	top_banner_card.add_child(top_margin)
+
 	var app_bar: HBoxContainer = HBoxContainer.new()
 	app_bar.add_theme_constant_override("separation", 8)
 	app_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	root_vbox.add_child(app_bar)
+	top_margin.add_child(app_bar)
 
 	var hero_crest_tex: Texture2D = _brand_emblem_tex if _brand_emblem_tex != null else _pawn_textures.get("cuia", null)
 	if hero_crest_tex != null:
 		var brand_crest: TextureRect = TextureRect.new()
 		brand_crest.texture = hero_crest_tex
-		brand_crest.custom_minimum_size = Vector2(38.0, 38.0)
+		brand_crest.custom_minimum_size = Vector2(46.0, 46.0)
 		brand_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		brand_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		app_bar.add_child(brand_crest)
 
 	var title_vb: VBoxContainer = VBoxContainer.new()
 	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_vb.add_theme_constant_override("separation", 1)
+	title_vb.add_theme_constant_override("separation", 2)
 	app_bar.add_child(title_vb)
 
 	var title_lbl: Label = Label.new()
@@ -77,7 +106,7 @@ func _build_ui() -> void:
 	title_lbl.clip_text = true
 	if _bold_font != null:
 		title_lbl.add_theme_font_override("font", _bold_font)
-	title_lbl.add_theme_font_size_override("font_size", 18)
+	title_lbl.add_theme_font_size_override("font_size", 20)
 	title_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
 	title_vb.add_child(title_lbl)
 
@@ -85,8 +114,8 @@ func _build_ui() -> void:
 	_version_badge_label = Label.new()
 	_version_badge_label.text = "P$ 2.558 • %s" % BuildInfoClass.get_display_version(_version_info)
 	_version_badge_label.clip_text = true
-	_version_badge_label.add_theme_font_size_override("font_size", 11)
-	_version_badge_label.add_theme_color_override("font_color", Color("#9EBAA9"))
+	_version_badge_label.add_theme_font_size_override("font_size", 12)
+	_version_badge_label.add_theme_color_override("font_color", Color("#CFE4D8"))
 	title_vb.add_child(_version_badge_label)
 
 	var btn_settings: Button = Button.new()
@@ -94,8 +123,8 @@ func _build_ui() -> void:
 	btn_settings.icon = MobileIconFactory.get_icon("settings", Color("#F8E5A8"))
 	btn_settings.expand_icon = true
 	btn_settings.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	btn_settings.add_theme_constant_override("icon_max_width", 22)
-	_style_button(btn_settings, "#1A2D23", "#254032", "#132119", "#C9A227", Color("#F8E5A8"), 12, Vector2(42.0, 42.0), 10, 1)
+	btn_settings.add_theme_constant_override("icon_max_width", 24)
+	_style_button(btn_settings, "#1A2D23", "#254032", "#132119", "#C9A227", Color("#F8E5A8"), 12, Vector2(46.0, 46.0), 11, 1)
 	btn_settings.pressed.connect(func() -> void: settings_requested.emit())
 	app_bar.add_child(btn_settings)
 
@@ -104,8 +133,8 @@ func _build_ui() -> void:
 	btn_help.icon = MobileIconFactory.get_icon("help", Color("#E9F5EE"))
 	btn_help.expand_icon = true
 	btn_help.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	btn_help.add_theme_constant_override("icon_max_width", 22)
-	_style_button(btn_help, "#1A2D23", "#254032", "#132119", "#4E7863", Color("#E9F5EE"), 12, Vector2(42.0, 42.0), 10, 1)
+	btn_help.add_theme_constant_override("icon_max_width", 24)
+	_style_button(btn_help, "#1A2D23", "#254032", "#132119", "#4E7863", Color("#E9F5EE"), 12, Vector2(46.0, 46.0), 11, 1)
 	btn_help.pressed.connect(func() -> void: help_requested.emit())
 	app_bar.add_child(btn_help)
 
@@ -114,8 +143,8 @@ func _build_ui() -> void:
 	btn_trophies.icon = MobileIconFactory.get_icon("trophies", Color("#FFF2C6"))
 	btn_trophies.expand_icon = true
 	btn_trophies.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	btn_trophies.add_theme_constant_override("icon_max_width", 22)
-	_style_button(btn_trophies, "#242214", "#38331B", "#19170D", "#D4AF37", Color("#FFF2C6"), 12, Vector2(42.0, 42.0), 10, 1)
+	btn_trophies.add_theme_constant_override("icon_max_width", 24)
+	_style_button(btn_trophies, "#242214", "#38331B", "#19170D", "#D4AF37", Color("#FFF2C6"), 12, Vector2(46.0, 46.0), 11, 1)
 	btn_trophies.pressed.connect(func() -> void: trophies_requested.emit())
 	app_bar.add_child(btn_trophies)
 
@@ -201,7 +230,7 @@ func _build_ui() -> void:
 	_btn_step1_next = Button.new()
 	_btn_step1_next.text = "Avançar →"
 	_btn_step1_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_step1_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 17, Vector2(0.0, 56.0), 12, 2)
+	_style_button(_btn_step1_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 18, Vector2(0.0, 62.0), 12, 2)
 	_btn_step1_next.pressed.connect(func() -> void: _set_wizard_step(1))
 	_step1_panel.add_child(_btn_step1_next)
 
@@ -295,10 +324,11 @@ func _build_ui() -> void:
 	rules_row.add_child(_btn_rules_dynamic)
 
 	_btn_rules_classic = Button.new()
-	_btn_rules_classic.text = "Clássico"
+	_btn_rules_classic.text = "Clássico Tradicional"
 	_btn_rules_classic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_rules_classic.pressed.connect(func() -> void: _set_rules_mode("classic"))
 	rules_row.add_child(_btn_rules_classic)
+	_build_rules_details_section(hc_vb, true)
 	_refresh_rules_mode_buttons()
 
 	var count_hdr: Label = Label.new()
@@ -605,7 +635,7 @@ func _build_ui() -> void:
 	_btn_step2_back.text = "← Modo"
 	_btn_step2_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_step2_back.size_flags_stretch_ratio = 0.7
-	_style_button(_btn_step2_back, "#18261F", "#24382E", "#111C16", "#466354", Color("#CFE3D8"), 14, Vector2(0.0, 52.0), 10, 1)
+	_style_button(_btn_step2_back, "#18261F", "#24382E", "#111C16", "#466354", Color("#CFE3D8"), 16, Vector2(0.0, 62.0), 11, 1)
 	_btn_step2_back.pressed.connect(func() -> void: _set_wizard_step(0))
 	s2_nav.add_child(_btn_step2_back)
 
@@ -613,7 +643,7 @@ func _build_ui() -> void:
 	_btn_step2_next.text = "Avançar: Mesa →"
 	_btn_step2_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_step2_next.size_flags_stretch_ratio = 1.3
-	_style_button(_btn_step2_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 16, Vector2(0.0, 52.0), 12, 2)
+	_style_button(_btn_step2_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 18, Vector2(0.0, 62.0), 12, 2)
 	_btn_step2_next.pressed.connect(func() -> void: _set_wizard_step(2))
 	s2_nav.add_child(_btn_step2_next)
 
@@ -706,8 +736,8 @@ func _build_ui() -> void:
 	_summary_pill_label = Label.new()
 	_summary_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_summary_pill_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_summary_pill_label.add_theme_font_size_override("font_size", 12)
-	_summary_pill_label.add_theme_color_override("font_color", Color("#A8C4B4"))
+	_summary_pill_label.add_theme_font_size_override("font_size", 13)
+	_summary_pill_label.add_theme_color_override("font_color", Color("#BFD8CA"))
 	footer_col.add_child(_summary_pill_label)
 
 	var footer_row: HBoxContainer = HBoxContainer.new()
@@ -718,7 +748,7 @@ func _build_ui() -> void:
 	_btn_step3_back.text = "← Config"
 	_btn_step3_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_step3_back.size_flags_stretch_ratio = 0.55
-	_style_button(_btn_step3_back, "#18261F", "#24382E", "#111C16", "#466354", Color("#CFE3D8"), 14, Vector2(0.0, 56.0), 10, 1)
+	_style_button(_btn_step3_back, "#18261F", "#24382E", "#111C16", "#466354", Color("#CFE3D8"), 16, Vector2(0.0, 62.0), 11, 1)
 	_btn_step3_back.pressed.connect(func() -> void: _set_wizard_step(1))
 	footer_row.add_child(_btn_step3_back)
 
@@ -726,7 +756,7 @@ func _build_ui() -> void:
 	_btn_start.text = "Iniciar Partida"
 	_btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_start.size_flags_stretch_ratio = 1.45
-	_style_button(_btn_start, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 18, Vector2(0.0, 56.0), 12, 2)
+	_style_button(_btn_start, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 19, Vector2(0.0, 62.0), 12, 2)
 	_btn_start.pressed.connect(_on_start_pressed)
 	footer_row.add_child(_btn_start)
 
@@ -931,8 +961,8 @@ func _refresh_wizard_ui() -> void:
 	for i: int in range(_step_pill_btns.size()):
 		var sb: Button = _step_pill_btns[i]
 		if sb != null:
-			sb.custom_minimum_size = Vector2(0.0, 40.0)
-			sb.add_theme_font_size_override("font_size", 13)
+			sb.custom_minimum_size = Vector2(0.0, 48.0)
+			sb.add_theme_font_size_override("font_size", 14)
 	if _btn_intent_host != null:
 		_btn_intent_host.custom_minimum_size = Vector2(0.0, 48.0)
 		_btn_intent_host.add_theme_font_size_override("font_size", 14)

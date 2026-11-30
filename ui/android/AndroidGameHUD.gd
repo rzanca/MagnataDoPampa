@@ -7,6 +7,7 @@ var _last_core_state: int = 0
 var _last_core_round: int = 1
 var _mobile_qb_left_row: HBoxContainer = null
 var _mobile_qb_right_row: HBoxContainer = null
+var _mobile_top_panel: PanelContainer = null
 
 func _resolve_platform_profile() -> RefCounted:
 	return AndroidProfileScript.create_android_profile()
@@ -43,29 +44,38 @@ func _build_ui() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hud_root)
 
-	# 1. Barra Flutuante Mobile no Topo (Largura Completa: Câmera à Esquerda | Sistema à Direita)
-	_board_quick_bar = PanelContainer.new()
-	var qb_style: StyleBoxFlat = _make_panel_style("#0E1813", "#C9A227", 12, 1)
-	qb_style.bg_color = Color(0.055, 0.095, 0.075, 0.90)
-	qb_style.content_margin_left = 6.0
-	qb_style.content_margin_right = 6.0
-	qb_style.content_margin_top = 5.0
-	qb_style.content_margin_bottom = 5.0
-	qb_style.shadow_size = 8
-	qb_style.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
-	_board_quick_bar.add_theme_stylebox_override("panel", qb_style)
-	_hud_root.add_child(_board_quick_bar)
+	# 1. Faixa Superior Mobile: Barra Rápida de Ícones + Cartão de Informações do Turno
+	_mobile_top_panel = PanelContainer.new()
+	var top_style: StyleBoxFlat = _make_panel_style("#0E1813", "#D4AF37", 12, 2)
+	top_style.content_margin_left = 7.0
+	top_style.content_margin_right = 7.0
+	top_style.content_margin_top = 6.0
+	top_style.content_margin_bottom = 6.0
+	top_style.shadow_size = 10
+	top_style.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	_mobile_top_panel.add_theme_stylebox_override("panel", top_style)
+	_hud_root.add_child(_mobile_top_panel)
 
-	var qb_shell: VBoxContainer = VBoxContainer.new()
-	qb_shell.add_theme_constant_override("separation", 4)
-	_board_quick_bar.add_child(qb_shell)
+	var top_vbox: VBoxContainer = VBoxContainer.new()
+	top_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_vbox.add_theme_constant_override("separation", 5)
+	_mobile_top_panel.add_child(top_vbox)
+
+	_board_quick_bar = PanelContainer.new()
+	var qb_style: StyleBoxFlat = _make_panel_style("#122119", "#355443", 9, 1)
+	qb_style.content_margin_left = 4.0
+	qb_style.content_margin_right = 4.0
+	qb_style.content_margin_top = 4.0
+	qb_style.content_margin_bottom = 4.0
+	_board_quick_bar.add_theme_stylebox_override("panel", qb_style)
+	top_vbox.add_child(_board_quick_bar)
 
 	var qb_top: HBoxContainer = HBoxContainer.new()
-	qb_top.add_theme_constant_override("separation", 4)
-	qb_shell.add_child(qb_top)
+	qb_top.add_theme_constant_override("separation", 3)
+	_board_quick_bar.add_child(qb_top)
 
 	_mobile_qb_left_row = HBoxContainer.new()
-	_mobile_qb_left_row.add_theme_constant_override("separation", 4)
+	_mobile_qb_left_row.add_theme_constant_override("separation", 3)
 	qb_top.add_child(_mobile_qb_left_row)
 
 	var qb_sp: Control = Control.new()
@@ -73,100 +83,102 @@ func _build_ui() -> void:
 	qb_top.add_child(qb_sp)
 
 	_mobile_qb_right_row = HBoxContainer.new()
-	_mobile_qb_right_row.add_theme_constant_override("separation", 4)
+	_mobile_qb_right_row.add_theme_constant_override("separation", 3)
 	qb_top.add_child(_mobile_qb_right_row)
 
-	var qb_sz: float = 38.0
+	var qb_sz: float = 36.0
 	var qb_fs: int = 13
 
 	_btn_camera = Button.new()
 	_btn_camera.tooltip_text = "Alternar 3D / 2D"
+	_apply_button_theme(_btn_camera, "#183329", "#224A3B", "#12261F", "#2FA378", Color("#ECFFF5"), false, qb_sz, qb_fs, 2.0, true)
 	_btn_camera.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_camera, "#183329", "#224A3B", "#12261F", "#2FA378", Color("#ECFFF5"), false, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_camera, "cam_3d", "", Color("#ECFFF5"), 22)
+	_apply_mobile_icon_button(_btn_camera, "cam_3d", "", Color("#ECFFF5"), 20)
 	_btn_camera.pressed.connect(func() -> void: camera_toggle_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_camera)
 
 	_btn_cam_follow = Button.new()
 	_btn_cam_follow.tooltip_text = "Foco Automático no Peão"
+	_apply_button_theme(_btn_cam_follow, "#1B362E", "#264C40", "#132620", "#52B788", Color("#D8FFE8"), false, qb_sz, qb_fs, 2.0, true)
 	_btn_cam_follow.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_cam_follow, "#1B362E", "#264C40", "#132620", "#52B788", Color("#D8FFE8"), false, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#D8FFE8"), 22)
+	_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#D8FFE8"), 20)
 	_btn_cam_follow.pressed.connect(func() -> void: camera_follow_toggle_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_cam_follow)
 
 	_btn_cam_reset = Button.new()
 	_btn_cam_reset.tooltip_text = "Centralizar Tabuleiro"
+	_apply_button_theme(_btn_cam_reset, "#1A2721", "#253830", "#121C17", "#4D695B", Color("#E6F0EA"), false, qb_sz, qb_fs, 2.0, true)
 	_btn_cam_reset.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_cam_reset, "#1A2721", "#253830", "#121C17", "#4D695B", Color("#E6F0EA"), false, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_cam_reset, "cam_center", "", Color("#E6F0EA"), 20)
+	_apply_mobile_icon_button(_btn_cam_reset, "cam_center", "", Color("#E6F0EA"), 19)
 	_btn_cam_reset.pressed.connect(func() -> void: camera_reset_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_cam_reset)
 
 	_btn_cam_rot_left = Button.new()
-	_btn_cam_rot_left.text = "⟲"
 	_btn_cam_rot_left.tooltip_text = "Girar Tabuleiro -45°"
+	_apply_button_theme(_btn_cam_rot_left, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, 16, 2.0, true)
 	_btn_cam_rot_left.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_cam_rot_left, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, 16, 4.0, true)
+	_btn_cam_rot_left.text = "⟲"
 	_btn_cam_rot_left.pressed.connect(func() -> void: camera_rotate_left_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_cam_rot_left)
 
 	_btn_cam_rot_right = Button.new()
-	_btn_cam_rot_right.text = "⟳"
 	_btn_cam_rot_right.tooltip_text = "Girar Tabuleiro +45°"
+	_apply_button_theme(_btn_cam_rot_right, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, 16, 2.0, true)
 	_btn_cam_rot_right.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_cam_rot_right, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, 16, 4.0, true)
+	_btn_cam_rot_right.text = "⟳"
 	_btn_cam_rot_right.pressed.connect(func() -> void: camera_rotate_right_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_cam_rot_right)
 
 	_btn_zoom_out = Button.new()
 	_btn_zoom_out.tooltip_text = "Afastar Câmera"
+	_apply_button_theme(_btn_zoom_out, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, qb_fs, 2.0, true)
 	_btn_zoom_out.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_zoom_out, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_zoom_out, "zoom_out", "", Color("#E6F0EA"), 20)
+	_apply_mobile_icon_button(_btn_zoom_out, "zoom_out", "", Color("#E6F0EA"), 19)
 	_btn_zoom_out.pressed.connect(func() -> void: camera_zoom_out_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_zoom_out)
 
 	_btn_zoom_in = Button.new()
 	_btn_zoom_in.tooltip_text = "Aproximar Câmera"
+	_apply_button_theme(_btn_zoom_in, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, qb_fs, 2.0, true)
 	_btn_zoom_in.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_zoom_in, "#18251F", "#24372E", "#121B17", "#4D695B", Color("#E6F0EA"), true, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_zoom_in, "zoom_in", "", Color("#E6F0EA"), 20)
+	_apply_mobile_icon_button(_btn_zoom_in, "zoom_in", "", Color("#E6F0EA"), 19)
 	_btn_zoom_in.pressed.connect(func() -> void: camera_zoom_in_requested.emit())
 	_mobile_qb_left_row.add_child(_btn_zoom_in)
 
 	_btn_help = Button.new()
-	_btn_help.tooltip_text = "Regras"
+	_btn_help.tooltip_text = "Guia Rápido"
+	_apply_button_theme(_btn_help, "#1A2721", "#253830", "#121C17", "#4D695B", Color("#E6F0EA"), false, qb_sz, qb_fs, 2.0, true)
 	_btn_help.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_help, "#1A2721", "#253830", "#121C17", "#4D695B", Color("#E6F0EA"), false, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_help, "help", "", Color("#E6F0EA"), 20)
+	_apply_mobile_icon_button(_btn_help, "help", "", Color("#E6F0EA"), 19)
 	_btn_help.pressed.connect(show_help_modal)
 	_mobile_qb_right_row.add_child(_btn_help)
 
 	_btn_settings = Button.new()
 	_btn_settings.tooltip_text = "Ajustes"
+	_apply_button_theme(_btn_settings, "#1A2923", "#253B32", "#121E19", "#C9A227", Color("#F8E5A8"), false, qb_sz, qb_fs, 2.0, true)
 	_btn_settings.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_settings, "#1A2923", "#253B32", "#121E19", "#C9A227", Color("#F8E5A8"), false, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_settings, "settings", "", Color("#F8E5A8"), 20)
+	_apply_mobile_icon_button(_btn_settings, "settings", "", Color("#F8E5A8"), 19)
 	_btn_settings.pressed.connect(show_settings_modal)
 	_mobile_qb_right_row.add_child(_btn_settings)
 
 	_btn_sound = Button.new()
 	_btn_sound.tooltip_text = "Som"
-	_btn_sound.custom_minimum_size = Vector2(qb_sz, qb_sz)
 	_btn_sound.pressed.connect(func() -> void: _set_global_pref("audio_enabled", not bool(_prefs_cache.get("audio_enabled", true))))
 	_mobile_qb_right_row.add_child(_btn_sound)
 	_refresh_sound_button()
 
 	_btn_pause = Button.new()
 	_btn_pause.tooltip_text = "Menu da Partida"
+	_apply_button_theme(_btn_pause, "#1E2A24", "#2C3E35", "#151F1A", "#8B7432", Color("#F8E5A8"), false, qb_sz, qb_fs, 2.0, true)
 	_btn_pause.custom_minimum_size = Vector2(qb_sz, qb_sz)
-	_apply_button_theme(_btn_pause, "#1E2A24", "#2C3E35", "#151F1A", "#8B7432", Color("#F8E5A8"), false, qb_sz, qb_fs, 4.0, true)
-	_apply_mobile_icon_button(_btn_pause, "menu", "", Color("#F8E5A8"), 20)
+	_apply_mobile_icon_button(_btn_pause, "menu", "", Color("#F8E5A8"), 19)
 	_btn_pause.pressed.connect(show_pause_modal)
 	_mobile_qb_right_row.add_child(_btn_pause)
 
-	# 1B. Toast Mobile Compacto sobre o Tabuleiro
+	# Card de Informações do Turno integrado ao Topo!
+	_build_hero_zone(top_vbox)
+
+	# 1B. Toast Mobile Compacto sobre a borda superior do Tabuleiro Central
 	_toast_panel = PanelContainer.new()
 	_toast_panel.visible = false
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -206,7 +218,7 @@ func _build_ui() -> void:
 	_toast_detail_label.add_theme_color_override("font_color", Color("#E8F2EC"))
 	toast_vb.add_child(_toast_detail_label)
 
-	# 2. Painel Inferior Mobile Dedicado (Zero Vácuos: Status -> Abas Cheias -> Dock no Polegar)
+	# 2. Painel Inferior Mobile (Comandos em Baixo: Abas Compactas + Dock do Polegar)
 	_side_panel = PanelContainer.new()
 	var side_style: StyleBoxFlat = _make_panel_style("#0F1813", "#D4AF37", 14, 2)
 	side_style.shadow_size = 12
@@ -217,19 +229,18 @@ func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	margin.add_theme_constant_override("margin_left", 9)
-	margin.add_theme_constant_override("margin_right", 9)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 7)
+	margin.add_theme_constant_override("margin_bottom", 7)
 	_side_panel.add_child(margin)
 
 	var root_vbox: VBoxContainer = VBoxContainer.new()
 	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vbox.add_theme_constant_override("separation", 7)
+	root_vbox.add_theme_constant_override("separation", 6)
 	margin.add_child(root_vbox)
 
-	_build_hero_zone(root_vbox)
 	_build_tabs_zone(root_vbox)
 	_build_action_dock_zone(root_vbox)
 
@@ -670,11 +681,24 @@ func _update_responsive_layout() -> void:
 
 	if is_portrait:
 		var board_w: float = maxf(300.0, vp_size.x - pad * 2.0)
-		var board_h: float = clampf(vp_size.y * 0.43, 280.0, board_w * 0.94)
-		var panel_top: float = pad + board_h + gap
-		var panel_h: float = maxf(260.0, vp_size.y - panel_top - pad)
+		var top_h: float = 166.0
+		if _mobile_top_panel != null:
+			_mobile_top_panel.anchor_left = 0.0
+			_mobile_top_panel.anchor_right = 1.0
+			_mobile_top_panel.anchor_top = 0.0
+			_mobile_top_panel.anchor_bottom = 0.0
+			_mobile_top_panel.offset_left = pad
+			_mobile_top_panel.offset_right = -pad
+			_mobile_top_panel.offset_top = pad
+			top_h = clampf(_mobile_top_panel.get_combined_minimum_size().y, 138.0, vp_size.y * 0.25)
+			_mobile_top_panel.offset_bottom = pad + top_h
+			_mobile_top_panel.custom_minimum_size = Vector2(board_w, 0.0)
+		var board_top: float = pad + top_h + gap
+		var bottom_h: float = clampf(vp_size.y * 0.285, 248.0, 340.0)
+		var board_h: float = maxf(280.0, vp_size.y - board_top - bottom_h - gap - pad)
+		var panel_top: float = board_top + board_h + gap
 
-		_last_board_rect = Rect2(Vector2(pad, pad), Vector2(board_w, board_h))
+		_last_board_rect = Rect2(Vector2(pad, board_top), Vector2(board_w, board_h))
 		_side_panel.anchor_left = 0.0
 		_side_panel.anchor_right = 1.0
 		_side_panel.anchor_top = 0.0
@@ -683,16 +707,16 @@ func _update_responsive_layout() -> void:
 		_side_panel.offset_right = -pad
 		_side_panel.offset_top = panel_top
 		_side_panel.offset_bottom = -pad
-		_side_panel.custom_minimum_size = Vector2(board_w, panel_h)
-
-		if _board_quick_bar != null:
-			_board_quick_bar.position = Vector2(pad + 6.0, pad + 6.0)
-			_board_quick_bar.custom_minimum_size = Vector2(board_w - 12.0, 0.0)
-			_board_quick_bar.size = Vector2(board_w - 12.0, 0.0)
+		_side_panel.custom_minimum_size = Vector2(board_w, bottom_h)
 	else:
 		var panel_w: float = clampf(vp_size.x * 0.34, 300.0, 480.0)
 		var board_w: float = maxf(320.0, vp_size.x - pad * 2.0 - gap - panel_w)
 		_last_board_rect = Rect2(Vector2(pad, pad), Vector2(board_w, usable_h))
+		if _mobile_top_panel != null:
+			_mobile_top_panel.offset_left = pad
+			_mobile_top_panel.offset_right = pad + board_w
+			_mobile_top_panel.offset_top = pad
+			_mobile_top_panel.offset_bottom = pad + 148.0
 		_side_panel.anchor_left = 1.0
 		_side_panel.anchor_right = 1.0
 		_side_panel.anchor_top = 0.0
@@ -702,13 +726,10 @@ func _update_responsive_layout() -> void:
 		_side_panel.offset_top = pad
 		_side_panel.offset_bottom = -pad
 		_side_panel.custom_minimum_size = Vector2(panel_w, 0.0)
-		if _board_quick_bar != null:
-			_board_quick_bar.position = Vector2(pad + 8.0, pad + 8.0)
-			_board_quick_bar.custom_minimum_size = Vector2(0.0, 0.0)
 
-	# Dimensionamento proporcional para todos os modais mobile (sem corte nem caixinhas minúsculas)
-	var modal_w: float = clampf(vp_size.x * 0.94, 300.0, 560.0)
-	var max_scr_h: float = clampf(vp_size.y * 0.56, 220.0, 620.0)
+	# Dimensionamento proporcional para todos os modais mobile (sem corte nem vazamento lateral)
+	var modal_w: float = clampf(vp_size.x * 0.93, 300.0, 514.0 if is_portrait else 560.0)
+	var max_scr_h: float = clampf(vp_size.y * 0.54, 220.0, 600.0)
 	if _settings_card != null:
 		_settings_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _settings_scroll != null:
@@ -716,11 +737,11 @@ func _update_responsive_layout() -> void:
 	if _portfolio_card != null:
 		_portfolio_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _portfolio_scroll != null:
-		_portfolio_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.48, 200.0, 520.0))
+		_portfolio_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.46, 200.0, 500.0))
 	if _cart_card != null:
 		_cart_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _cart_scroll != null:
-		_cart_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.48, 200.0, 520.0))
+		_cart_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.46, 200.0, 500.0))
 	if _deed_card != null:
 		_deed_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _deed_scroll != null:
@@ -729,12 +750,16 @@ func _update_responsive_layout() -> void:
 		_trade_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _help_card != null:
 		_help_card.custom_minimum_size = Vector2(modal_w, 0.0)
+	if _help_scroll != null:
+		_help_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.52, 220.0, 540.0))
 	if _trophies_card != null:
 		_trophies_card.custom_minimum_size = Vector2(modal_w, 0.0)
+	if _trophies_scroll != null:
+		_trophies_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.48, 210.0, 500.0))
 	if _chance_card != null:
 		_chance_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _tutorial_card != null:
-		_tutorial_card.custom_minimum_size = Vector2(clampf(vp_size.x * 0.92, 300.0, 520.0), 0.0)
+		_tutorial_card.custom_minimum_size = Vector2(clampf(vp_size.x * 0.91, 300.0, 508.0), 0.0)
 
 	_layout_event_toast()
 	board_layout_updated.emit(_last_board_rect)
@@ -796,7 +821,7 @@ func _layout_event_toast() -> void:
 	var final_w: float = maxf(toast_w, _toast_panel.size.x)
 	_toast_panel.position = Vector2(
 		_last_board_rect.position.x + (board_w - final_w) * 0.5,
-		_last_board_rect.position.y + 56.0
+		_last_board_rect.position.y + 8.0
 	)
 
 func push_log(msg: String) -> void:
@@ -813,30 +838,35 @@ func push_log(msg: String) -> void:
 func _refresh_cam_follow_button() -> void:
 	if _btn_cam_follow == null:
 		return
-	var qb_sz: float = 38.0
+	var qb_sz: float = 36.0
 	if _cached_is_2d_cam:
 		_btn_cam_follow.disabled = true
-		_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#869E90"), 20)
+		_btn_cam_follow.custom_minimum_size = Vector2(qb_sz, qb_sz)
+		_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#869E90"), 19)
 	else:
 		_btn_cam_follow.disabled = false
 		if _cached_cam_follow:
-			_apply_button_theme(_btn_cam_follow, "#1B362E", "#264C40", "#132620", "#52B788", Color("#D8FFE8"), false, qb_sz, 13, 4.0, true)
-			_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#D8FFE8"), 22)
+			_apply_button_theme(_btn_cam_follow, "#1B362E", "#264C40", "#132620", "#52B788", Color("#D8FFE8"), false, qb_sz, 13, 2.0, true)
+			_btn_cam_follow.custom_minimum_size = Vector2(qb_sz, qb_sz)
+			_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#D8FFE8"), 20)
 		else:
-			_apply_button_theme(_btn_cam_follow, "#202A25", "#2B3A33", "#161E1A", "#5A6F64", Color("#BFD1C7"), false, qb_sz, 13, 4.0, true)
-			_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#94A99D"), 20)
+			_apply_button_theme(_btn_cam_follow, "#202A25", "#2B3A33", "#161E1A", "#5A6F64", Color("#BFD1C7"), false, qb_sz, 13, 2.0, true)
+			_btn_cam_follow.custom_minimum_size = Vector2(qb_sz, qb_sz)
+			_apply_mobile_icon_button(_btn_cam_follow, "cam_follow", "", Color("#94A99D"), 19)
 
 func _refresh_sound_button() -> void:
 	if _btn_sound == null:
 		return
-	var qb_sz: float = 38.0
+	var qb_sz: float = 36.0
 	var audio_on: bool = bool(_prefs_cache.get("audio_enabled", true))
 	if audio_on:
-		_apply_button_theme(_btn_sound, "#1B362E", "#264C40", "#132620", "#52B788", Color("#D8FFE8"), false, qb_sz, 13, 4.0, true)
-		_apply_mobile_icon_button(_btn_sound, "sound_on", "", Color("#D8FFE8"), 20)
+		_apply_button_theme(_btn_sound, "#1B362E", "#264C40", "#132620", "#52B788", Color("#D8FFE8"), false, qb_sz, 13, 2.0, true)
+		_btn_sound.custom_minimum_size = Vector2(qb_sz, qb_sz)
+		_apply_mobile_icon_button(_btn_sound, "sound_on", "", Color("#D8FFE8"), 19)
 	else:
-		_apply_button_theme(_btn_sound, "#2B1E1E", "#3B2828", "#1E1414", "#A44A4A", Color("#F5C2C2"), false, qb_sz, 13, 4.0, true)
-		_apply_mobile_icon_button(_btn_sound, "sound_off", "", Color("#F5C2C2"), 20)
+		_apply_button_theme(_btn_sound, "#2B1E1E", "#3B2828", "#1E1414", "#A44A4A", Color("#F5C2C2"), false, qb_sz, 13, 2.0, true)
+		_btn_sound.custom_minimum_size = Vector2(qb_sz, qb_sz)
+		_apply_mobile_icon_button(_btn_sound, "sound_off", "", Color("#F5C2C2"), 19)
 
 func _switch_tab(tab_idx: int) -> void:
 	_active_tab = clampi(tab_idx, 0, _tab_panels.size() - 1)
