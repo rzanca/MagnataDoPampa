@@ -5,8 +5,8 @@ const VERSION_FILE_PATH: String = "res://data/version.json"
 static func load_version_info(path: String = VERSION_FILE_PATH) -> Dictionary:
 	var fallback: Dictionary = {
 		"product_name": "Magnata do Pampa",
-		"version": "0.8.0",
-		"build_number": 8,
+		"version": "0.14.0",
+		"build_number": 20,
 		"channel": "stable",
 		"github_repo": "",
 		"release_notes": "",
@@ -71,9 +71,9 @@ static func is_remote_newer(local_ver: String, local_build: int, remote_ver: Str
 
 static func get_display_version(info: Dictionary = {}) -> String:
 	var data: Dictionary = info if not info.is_empty() else load_version_info()
-	var ver_str: String = normalize_version_tag(str(data.get("version", "0.8.0")))
+	var ver_str: String = normalize_version_tag(str(data.get("version", "0.14.0")))
 	if ver_str == "":
-		ver_str = "0.8.0"
+		ver_str = "0.14.0"
 	var b_num: int = int(data.get("build_number", 0))
 	if b_num > 0:
 		return "v%s (build %d)" % [ver_str, b_num]
@@ -118,7 +118,8 @@ static func parse_github_release_payload(payload: Dictionary, current_ver: Strin
 			elif a_low.ends_with(".apk"):
 				apk_asset = a_info
 
-	var has_update: bool = remote_ver != "" and is_remote_newer(current_ver, current_build, remote_ver, 0)
+	var remote_build: int = int(payload.get("build_number", 0))
+	var has_update: bool = remote_ver != "" and is_remote_newer(current_ver, current_build, remote_ver, remote_build)
 	return {
 		"tag_name": tag_name,
 		"version": remote_ver,

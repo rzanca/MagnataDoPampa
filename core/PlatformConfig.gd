@@ -5,6 +5,7 @@ const ENV_FORCE_MOBILE: String = "MAGNATA_FORCE_MOBILE"
 @export var force_mobile_ui: bool = false
 
 var _is_mobile_cached: bool = false
+var _flags_initialized: bool = false
 
 
 func _ready() -> void:
@@ -16,7 +17,8 @@ func is_android_runtime() -> bool:
 
 
 func is_mobile_ui_active() -> bool:
-	_recompute_platform_flags()
+	if not _flags_initialized:
+		_recompute_platform_flags()
 	return _is_mobile_cached
 
 
@@ -39,3 +41,4 @@ func _recompute_platform_flags() -> void:
 	var env_value: String = OS.get_environment(ENV_FORCE_MOBILE).strip_edges().to_lower()
 	var env_forces_mobile: bool = env_value in ["1", "true", "yes", "android", "mobile"]
 	_is_mobile_cached = is_android_runtime() or force_mobile_ui or env_forces_mobile
+	_flags_initialized = true

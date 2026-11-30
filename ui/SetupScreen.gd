@@ -14,6 +14,8 @@ signal lobby_config_changed
 signal lobby_slot_pref_requested(pawn_idx: int, color_idx: int, player_name: String)
 signal rules_mode_changed(mode_id: String)
 signal dynamic_options_changed(opts: Dictionary)
+signal house_rules_changed(opts: Dictionary)
+signal resume_autosave_requested
 signal web_tab_opened(signaling_url: String)
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
@@ -54,24 +56,27 @@ const COLOR_OPTIONS: Array[Dictionary] = [
 ]
 const TEAM_PRESETS: Array[Dictionary] = [
 	{
-		"label": "Maragatos vs Chimangos",
+		"label": "Tradições do Sul",
 		"teams": [
-			{ "id": 0, "name": "Maragatos", "hex": "#C82838", "code": "MAR" },
-			{ "id": 1, "name": "Chimangos", "hex": "#2EA8E0", "code": "CHI" }
+			{ "id": 0, "name": "Maragatos", "hex": "#D62839", "code": "MAR" },
+			{ "id": 1, "name": "Chimangos", "hex": "#2EA8E0", "code": "CHI" },
+			{ "id": 2, "name": "Farrapos", "hex": "#22C55E", "code": "FAR" }
 		]
 	},
 	{
-		"label": "Fronteira vs Serra",
+		"label": "Regiões Gaúchas",
 		"teams": [
 			{ "id": 0, "name": "Fronteira", "hex": "#22C55E", "code": "FRN" },
-			{ "id": 1, "name": "Serra", "hex": "#F5CA5C", "code": "SER" }
+			{ "id": 1, "name": "Serra", "hex": "#A855F7", "code": "SER" },
+			{ "id": 2, "name": "Campanha", "hex": "#F97316", "code": "CAM" }
 		]
 	},
 	{
-		"label": "Verde vs Ouro Campeiro",
+		"label": "Cores do Pampa",
 		"teams": [
 			{ "id": 0, "name": "Pampa Verde", "hex": "#16A34A", "code": "VER" },
-			{ "id": 1, "name": "Ouro Campeiro", "hex": "#E5A93C", "code": "OUR" }
+			{ "id": 1, "name": "Céu Azul", "hex": "#2563EB", "code": "AZU" },
+			{ "id": 2, "name": "Terra Roxa", "hex": "#C026D3", "code": "ROX" }
 		]
 	}
 ]
@@ -105,11 +110,12 @@ var _slot_swatch_rows: Array[HBoxContainer] = []
 var _slot_team_color_pills: Array[Label] = []
 var _slot_up_btns: Array[Button] = []
 var _slot_down_btns: Array[Button] = []
-var _team_mode: String = "ffa" # "ffa" | "2v2" | "3v3"
+var _team_mode: String = "ffa" # "ffa" | "2v2" | "3v3" | "2v2v2"
 var _team_preset_idx: int = 0
 var _btn_team_ffa: Button
 var _btn_team_2v2: Button
 var _btn_team_3v3: Button
+var _btn_team_2v2v2: Button
 var _btn_team_theme: Button
 var _updating_slots: bool = false
 
@@ -139,7 +145,9 @@ var _p2p_mode_badge: Label
 # Controles de Modo Local vs P2P LAN (ENet) vs Multiplayer Web
 var _active_mode_tab: int = MODE_TAB_LOCAL
 var _net_mode: int = 0 # 0=LOCAL, 1=HOST, 2=CLIENT
-var _net_transport: int = 0 # 0=NONE, 1=ENET, 2=WEBRTC
+var _net_transport: int = 0 # 0=NONE, 1=ENET, 2=WEBRTC (WSS Relay)
+var _net_session_ready: bool = true
+var _lan_endpoint: String = ""
 var _local_peer_id: int = 1
 var _web_room_code: String = ""
 var _connected_peers: Array[Dictionary] = []
@@ -173,7 +181,9 @@ var _web_status_label: Label
 
 var _btn_start: Button
 var _btn_quit: Button
+var _btn_resume_autosave: Button = null
 var _btn_rules_dynamic: Button
+var _btn_rules_express: Button = null
 var _btn_rules_classic: Button
 var _rules_mode: String = "dynamic"
 var _rules_desc_card: PanelContainer = null
@@ -192,6 +202,15 @@ var _dynamic_options: Dictionary = {
 	"round_limit": 30,
 	"monopoly_goal": 3,
 	"net_worth_goal": 12000
+}
+var _house_rules_box: PanelContainer = null
+var _hr_btn_auction: Button = null
+var _hr_btn_cash: Button = null
+var _hr_btn_jail_rent: Button = null
+var _house_rules: Dictionary = {
+	"auction_on_decline": false,
+	"starting_cash": 2558,
+	"rent_in_jail": true
 }
 var _summary_pill_label: Label
 var _quick_buttons: Array[Button] = []
@@ -592,21 +611,29 @@ func _build_ui() -> void:
 	_btn_mode_p2p.text = "P2P LAN (ENet)\nRede Local / IP Direto"
 	_btn_mode_p2p.disabled = OS.has_feature("web")
 	if OS.has_feature("web"):
-		_btn_mode_p2p.tooltip_text = "ENet (UDP) disponível apenas no executável Desktop; no navegador use Servidor Web (WebRTC)."
+		_btn_mode_p2p.tooltip_text = "ENet (UDP) disponível apenas no executável Desktop; no navegador use Servidor Web (Online)."
 	else:
 		_btn_mode_p2p.tooltip_text = "Conexão direta em rede local ou VPN por IP e Porta."
 	_btn_mode_p2p.pressed.connect(func() -> void: _set_mode_tab(MODE_TAB_ENET))
 	mode_row.add_child(_btn_mode_p2p)
 
 	_btn_mode_web = Button.new()
-	_btn_mode_web.text = "SERVIDOR WEB (WebRTC)\nSala por Código • Multiplataforma"
+	_btn_mode_web.text = "SERVIDOR WEB (Online)\nSala por Código • Multiplataforma"
 	_btn_mode_web.tooltip_text = "Crie uma sala com código curto ou entre na sala do Host (PC, Web e Android)."
 	_btn_mode_web.pressed.connect(func() -> void: _set_mode_tab(MODE_TAB_WEBRTC))
 	mode_row.add_child(_btn_mode_web)
 
 	var s1_cta_row: HBoxContainer = HBoxContainer.new()
 	s1_cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	s1_cta_row.add_theme_constant_override("separation", 12)
 	_step1_panel.add_child(s1_cta_row)
+
+	_btn_resume_autosave = Button.new()
+	_btn_resume_autosave.visible = false
+	_btn_resume_autosave.text = "Retomar Partida Salva"
+	_style_button(_btn_resume_autosave, "#1D4A38", "#27664C", "#133325", "#7BF1A8", Color("#E8FFF2"), roundi(14.0 * f_scale), Vector2(300.0, 52.0 if not _is_touch_mode else 58.0), 12, 2)
+	_btn_resume_autosave.pressed.connect(func() -> void: resume_autosave_requested.emit())
+	s1_cta_row.add_child(_btn_resume_autosave)
 
 	_btn_step1_next = Button.new()
 	_btn_step1_next.text = "Avançar: Configurar Partida →"
@@ -699,6 +726,12 @@ func _build_ui() -> void:
 	_btn_rules_dynamic.pressed.connect(func() -> void: _set_rules_mode("dynamic"))
 	rules_row.add_child(_btn_rules_dynamic)
 
+	_btn_rules_express = Button.new()
+	_btn_rules_express.text = "Tropeiro Express"
+	_btn_rules_express.tooltip_text = "Partida rápida (~15 min): draft de 3 lotes, leilão ao recusar e limite de 18 rodadas."
+	_btn_rules_express.pressed.connect(func() -> void: _set_rules_mode("express"))
+	rules_row.add_child(_btn_rules_express)
+
 	_btn_rules_classic = Button.new()
 	_btn_rules_classic.text = "Clássico Tradicional"
 	_btn_rules_classic.tooltip_text = "Regras tradicionais completas sem draft inicial nem limite de rodadas."
@@ -737,7 +770,7 @@ func _build_ui() -> void:
 	p2p_row.add_child(n_lbl)
 
 	_p2p_name_edit = LineEdit.new()
-	_p2p_name_edit.text = "Jogador 1"
+	_p2p_name_edit.text = _load_saved_player_name()
 	_p2p_name_edit.max_length = 20
 	_p2p_name_edit.custom_minimum_size = Vector2(150.0, p2p_h)
 	_p2p_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -829,7 +862,7 @@ func _build_ui() -> void:
 	web_row_a.add_child(wn_lbl)
 
 	_web_name_edit = LineEdit.new()
-	_web_name_edit.text = "Jogador 1"
+	_web_name_edit.text = _load_saved_player_name()
 	_web_name_edit.max_length = 20
 	_web_name_edit.custom_minimum_size = Vector2(145.0, p2p_h)
 	_web_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -844,9 +877,15 @@ func _build_ui() -> void:
 
 	_web_code_edit = LineEdit.new()
 	_web_code_edit.placeholder_text = "Ex.: P7K4M2"
-	_web_code_edit.max_length = 12
+	_web_code_edit.max_length = 6
 	_web_code_edit.custom_minimum_size = Vector2(126.0, p2p_h)
 	_web_code_edit.add_theme_font_size_override("font_size", p2p_fs)
+	_web_code_edit.text_changed.connect(func(new_txt: String) -> void:
+		var clean_c: String = _sanitize_room_code_input(new_txt)
+		if clean_c != new_txt:
+			_web_code_edit.text = clean_c
+			_web_code_edit.caret_column = clean_c.length()
+	)
 	web_row_a.add_child(_web_code_edit)
 
 	_btn_web_host = Button.new()
@@ -901,7 +940,7 @@ func _build_ui() -> void:
 
 	_btn_turn_toggle = Button.new()
 	_btn_turn_toggle.text = "STUN / TURN ▾"
-	_btn_turn_toggle.tooltip_text = "STUN público já está ativo por padrão; expanda para configurar servidor TURN opcional (CGNAT/NAT restrito)."
+	_btn_turn_toggle.visible = false
 	_style_button(_btn_turn_toggle, "#1A2C38", "#243E4F", "#121F28", "#4B7A96", Color("#D3ECF9"), roundi(12.0 * f_scale), Vector2(132.0, p2p_h - 4.0), 8, 1)
 	_btn_turn_toggle.pressed.connect(_on_turn_toggle_pressed)
 	web_row_b.add_child(_btn_turn_toggle)
@@ -1004,6 +1043,12 @@ func _build_ui() -> void:
 	_btn_team_3v3.tooltip_text = "Equipes 3 contra 3 (caixa e escrituras compartilhadas)"
 	_btn_team_3v3.pressed.connect(func() -> void: set_team_mode("3v3"))
 	toolbar.add_child(_btn_team_3v3)
+
+	_btn_team_2v2v2 = Button.new()
+	_btn_team_2v2v2.text = "2x2x2"
+	_btn_team_2v2v2.tooltip_text = "3 duplas frente a frente (caixa e escrituras compartilhadas por dupla)"
+	_btn_team_2v2v2.pressed.connect(func() -> void: set_team_mode("2v2v2"))
+	toolbar.add_child(_btn_team_2v2v2)
 
 	_btn_team_theme = Button.new()
 	_btn_team_theme.text = "Maragatos x Chimangos"
@@ -1277,7 +1322,7 @@ func _build_slot_card(slot_idx: int, f_scale: float, ctrl_h: float) -> PanelCont
 	if slot_idx > 0:
 		name_edit.text = GENERIC_BOT_NAMES[slot_idx % GENERIC_BOT_NAMES.size()]
 	else:
-		name_edit.text = "Jogador 1"
+		name_edit.text = _load_saved_player_name()
 	name_edit.max_length = 20
 	name_edit.text_submitted.connect(func(_new_txt: String) -> void:
 		_on_slot_name_committed(slot_idx)
@@ -1375,6 +1420,8 @@ func _on_viewport_size_changed() -> void:
 	if _cards_grid != null:
 		if is_portrait_mobile:
 			_cards_grid.columns = 1
+		elif _team_mode == "2v2v2" and vp_size.x >= 1200.0:
+			_cards_grid.columns = 3
 		elif _profile_adapter != null:
 			_cards_grid.columns = int(_profile_adapter.call("compute_setup_columns", vp_size.x))
 		else:
@@ -1385,7 +1432,7 @@ func _set_player_count(new_count: int) -> void:
 		return
 	if _team_mode == "2v2" and new_count != 4:
 		_team_mode = "ffa"
-	elif _team_mode == "3v3" and new_count != 6:
+	elif (_team_mode == "3v3" or _team_mode == "2v2v2") and new_count != 6:
 		_team_mode = "ffa"
 	var min_allowed: int = maxi(MIN_PLAYERS, _connected_peers.size() if _net_mode == 1 else MIN_PLAYERS)
 	_player_count = clampi(new_count, min_allowed, MAX_PLAYERS)
@@ -1394,6 +1441,7 @@ func _set_player_count(new_count: int) -> void:
 	_refresh_visible_slots()
 	_deduplicate_active_slot_choices()
 	_refresh_exclusive_choices()
+	_on_viewport_size_changed()
 	if _net_mode == 1:
 		lobby_config_changed.emit()
 
@@ -1406,18 +1454,22 @@ func get_team_preset_index() -> int:
 func set_team_mode(mode_id: String, preset_idx: int = -1) -> void:
 	if _net_mode == 2:
 		return
-	_team_mode = mode_id if (mode_id == "2v2" or mode_id == "3v3") else "ffa"
+	if mode_id == "2v2" or mode_id == "3v3" or mode_id == "2v2v2":
+		_team_mode = mode_id
+	else:
+		_team_mode = "ffa"
 	if preset_idx >= 0:
 		_team_preset_idx = posmod(preset_idx, TEAM_PRESETS.size())
 	if _team_mode == "2v2":
 		_player_count = 4
-	elif _team_mode == "3v3":
+	elif _team_mode == "3v3" or _team_mode == "2v2v2":
 		_player_count = 6
 	_refresh_team_controls()
 	_refresh_count_buttons()
 	_refresh_visible_slots()
 	_deduplicate_active_slot_choices()
 	_refresh_exclusive_choices()
+	_on_viewport_size_changed()
 	if _net_mode == 1:
 		lobby_config_changed.emit()
 
@@ -1435,10 +1487,13 @@ func _get_slot_team_info(slot_idx: int) -> Dictionary:
 		return {}
 	var preset: Dictionary = TEAM_PRESETS[clampi(_team_preset_idx, 0, TEAM_PRESETS.size() - 1)]
 	var teams: Array = preset.get("teams", [])
+	if _team_mode == "2v2v2":
+		if teams.size() < 3:
+			return {}
+		return (teams[slot_idx % 3] as Dictionary).duplicate()
 	if teams.size() < 2:
 		return {}
-	var team_slot: int = slot_idx % 2
-	return (teams[team_slot] as Dictionary).duplicate()
+	return (teams[slot_idx % 2] as Dictionary).duplicate()
 
 func _refresh_team_controls() -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
@@ -1459,6 +1514,11 @@ func _refresh_team_controls() -> void:
 			_style_button(_btn_team_3v3, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(54.0, b_h), 8, 2)
 		else:
 			_style_button(_btn_team_3v3, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#9FB8AA"), b_fs, Vector2(54.0, b_h), 8, 1)
+	if _btn_team_2v2v2 != null:
+		if _team_mode == "2v2v2":
+			_style_button(_btn_team_2v2v2, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(66.0, b_h), 8, 2)
+		else:
+			_style_button(_btn_team_2v2v2, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#9FB8AA"), b_fs, Vector2(66.0, b_h), 8, 1)
 	if _btn_team_theme != null:
 		_btn_team_theme.visible = (_team_mode != "ffa")
 		var preset_lbl: String = str(TEAM_PRESETS[clampi(_team_preset_idx, 0, TEAM_PRESETS.size() - 1)].get("label", "Equipes"))
@@ -1524,8 +1584,8 @@ func _refresh_table_summary() -> void:
 			humans += 1
 	var mode_txt: String = "Local"
 	if _net_mode != 0:
-		mode_txt = "Web (WebRTC)" if _net_transport == 2 else "P2P LAN (ENet)"
-	var rules_txt: String = "Estância Dinâmica (Estações)" if _rules_mode == "dynamic" else "Clássico Tradicional"
+		mode_txt = "Online (Relay WSS)" if _net_transport == 2 else "P2P LAN (ENet)"
+	var rules_txt: String = "Tropeiro Express (Rápido)" if _rules_mode == "express" else ("Estância Dinâmica (Estações)" if _rules_mode == "dynamic" else "Clássico Tradicional")
 	var team_txt: String = ""
 	if _team_mode != "ffa":
 		var preset_lbl: String = str(TEAM_PRESETS[clampi(_team_preset_idx, 0, TEAM_PRESETS.size() - 1)].get("label", "Equipes"))
@@ -1647,6 +1707,60 @@ func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) 
 
 	_refresh_dynamic_options_ui()
 
+	_house_rules_box = PanelContainer.new()
+	var hr_sb: StyleBoxFlat = _make_box("#0E1914", "#2F4E3E", 10, 1)
+	hr_sb.content_margin_left = 10.0
+	hr_sb.content_margin_right = 10.0
+	hr_sb.content_margin_top = 8.0
+	hr_sb.content_margin_bottom = 8.0
+	_house_rules_box.add_theme_stylebox_override("panel", hr_sb)
+	parent_vb.add_child(_house_rules_box)
+
+	var hr_vb: VBoxContainer = VBoxContainer.new()
+	hr_vb.add_theme_constant_override("separation", 6)
+	_house_rules_box.add_child(hr_vb)
+
+	var hr_hdr: Label = Label.new()
+	hr_hdr.text = "Regras da Casa (Modificadores Rápidos)"
+	if _bold_font != null:
+		hr_hdr.add_theme_font_override("font", _bold_font)
+	hr_hdr.add_theme_font_size_override("font_size", 13 if is_mobile_ui else 12)
+	hr_hdr.add_theme_color_override("font_color", Color("#9ED9BA"))
+	hr_vb.add_child(hr_hdr)
+
+	var hr_grid: GridContainer = GridContainer.new()
+	hr_grid.columns = 1 if is_mobile_ui else 3
+	hr_grid.add_theme_constant_override("h_separation", 6)
+	hr_grid.add_theme_constant_override("v_separation", 6)
+	hr_vb.add_child(hr_grid)
+
+	_hr_btn_auction = Button.new()
+	_hr_btn_auction.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hr_btn_auction.pressed.connect(func() -> void:
+		if _rules_mode == "express":
+			return
+		_house_rules["auction_on_decline"] = not bool(_house_rules.get("auction_on_decline", false))
+		_notify_house_rules_changed()
+	)
+	hr_grid.add_child(_hr_btn_auction)
+
+	_hr_btn_cash = Button.new()
+	_hr_btn_cash.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hr_btn_cash.pressed.connect(func() -> void:
+		_house_rules["starting_cash"] = _cycle_int_option(int(_house_rules.get("starting_cash", 2558)), [2558, 3500, 1800])
+		_notify_house_rules_changed()
+	)
+	hr_grid.add_child(_hr_btn_cash)
+
+	_hr_btn_jail_rent = Button.new()
+	_hr_btn_jail_rent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hr_btn_jail_rent.pressed.connect(func() -> void:
+		_house_rules["rent_in_jail"] = not bool(_house_rules.get("rent_in_jail", true))
+		_notify_house_rules_changed()
+	)
+	hr_grid.add_child(_hr_btn_jail_rent)
+	_refresh_house_rules_ui()
+
 func _cycle_int_option(current_val: int, choices: Array[int]) -> int:
 	var idx: int = choices.find(current_val)
 	if idx < 0:
@@ -1679,12 +1793,15 @@ func set_dynamic_options(opts: Dictionary, should_emit: bool = false) -> void:
 
 func _refresh_dynamic_options_ui() -> void:
 	if _rules_desc_label != null:
-		if _rules_mode == "dynamic":
+		if _rules_mode == "express":
+			_rules_desc_label.text = "Tropeiro Express (~15 min): todos já largam com 3 lotes (até P$ 220), leilão automático ao recusar compra, Estações ativas, Missões Secretas e metas ágeis (18 rodadas / 2 monopólios / P$ 9.000)."
+		elif _rules_mode == "dynamic":
 			_rules_desc_label.text = "Estância Dinâmica: partidas mais rápidas e variadas. Escolha abaixo se quer Draft inicial de 2 escrituras, Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de vitória (falência sempre ativa)."
 		else:
-			_rules_desc_label.text = "Clássico Tradicional: todos começam sem escrituras (apenas P$ 2.558), sem estações sazonais, sem missões e sem limite de rodadas — vence quem quebrar todos os adversários."
+			_rules_desc_label.text = "Clássico Tradicional: todos começam sem escrituras, sem estações sazonais, sem missões e sem limite de rodadas — vence quem quebrar todos os adversários."
 	if _dynamic_opts_box != null:
 		_dynamic_opts_box.visible = (_rules_mode == "dynamic")
+	_refresh_house_rules_ui()
 	var btn_h: float = 40.0 if _is_touch_mode else 32.0
 	var btn_fs: int = 13 if _is_touch_mode else 12
 	var draft_on: bool = bool(_dynamic_options.get("initial_draft", true))
@@ -1712,11 +1829,64 @@ func _refresh_dynamic_options_ui() -> void:
 		_dyn_btn_worth.text = ("Meta: %s" % UIStyleTokens.format_pila(w_goal)) if w_goal > 0 else "Meta Patrimônio: Desligada"
 		_style_button(_dyn_btn_worth, "#263D31" if w_goal > 0 else "#15211B", "#314F3F", "#1B2C23", "#E9C46A" if w_goal > 0 else "#33473C", Color("#FFF3D1") if w_goal > 0 else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
 
+func _notify_house_rules_changed() -> void:
+	_refresh_house_rules_ui()
+	_refresh_table_summary()
+	house_rules_changed.emit(get_house_rules())
+	if _net_mode == 1 and not _updating_slots:
+		lobby_config_changed.emit()
+
+func get_house_rules() -> Dictionary:
+	return _house_rules.duplicate(true)
+
+func set_house_rules(opts: Dictionary, should_emit: bool = false) -> void:
+	_house_rules = {
+		"auction_on_decline": bool(opts.get("auction_on_decline", _house_rules.get("auction_on_decline", false))),
+		"starting_cash": clampi(int(opts.get("starting_cash", _house_rules.get("starting_cash", 2558))), 1000, 10000),
+		"rent_in_jail": bool(opts.get("rent_in_jail", _house_rules.get("rent_in_jail", true)))
+	}
+	_refresh_house_rules_ui()
+	_refresh_table_summary()
+	if should_emit:
+		house_rules_changed.emit(get_house_rules())
+
+func _refresh_house_rules_ui() -> void:
+	var btn_h: float = 40.0 if _is_touch_mode else 32.0
+	var btn_fs: int = 13 if _is_touch_mode else 12
+	var auc_on: bool = (_rules_mode == "express") or bool(_house_rules.get("auction_on_decline", false))
+	var start_cash: int = int(_house_rules.get("starting_cash", 2558))
+	var jail_rent: bool = bool(_house_rules.get("rent_in_jail", true))
+	if _hr_btn_auction != null:
+		_hr_btn_auction.disabled = (_rules_mode == "express")
+		_hr_btn_auction.text = "Leilão ao Recusar: Sempre" if _rules_mode == "express" else ("✓ Leilão ao Recusar" if auc_on else "✗ Leilão ao Recusar")
+		_style_button(_hr_btn_auction, "#1E4635" if auc_on else "#15211B", "#295C46" if auc_on else "#1E2E26", "#132E22", "#52B788" if auc_on else "#33473C", Color("#E9FFF3") if auc_on else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _hr_btn_cash != null:
+		_hr_btn_cash.text = "Caixa Inicial: %s" % UIStyleTokens.format_pila(start_cash)
+		_style_button(_hr_btn_cash, "#263D31", "#314F3F", "#1B2C23", "#E9C46A", Color("#FFF3D1"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _hr_btn_jail_rent != null:
+		_hr_btn_jail_rent.text = "✓ Aluguel no Xadrez" if jail_rent else "✗ Sem Aluguel Preso"
+		_style_button(_hr_btn_jail_rent, "#1E4635" if jail_rent else "#332218", "#295C46" if jail_rent else "#473022", "#132E22", "#52B788" if jail_rent else "#F59E0B", Color("#E9FFF3") if jail_rent else Color("#FDE68A"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+
+func refresh_autosave_banner(summary: Dictionary) -> void:
+	if _btn_resume_autosave == null:
+		return
+	var exists: bool = bool(summary.get("exists", false)) and (_net_mode == 0)
+	_btn_resume_autosave.visible = exists
+	if exists:
+		var r_num: int = int(summary.get("round", 1))
+		var p_cnt: int = int(summary.get("players_count", 2))
+		_btn_resume_autosave.text = "Retomar Partida Salva (Rod. %d • %d estanceiros)" % [r_num, p_cnt]
+
 func get_rules_mode() -> String:
 	return _rules_mode
 
 func set_rules_mode(mode_id: String, should_emit: bool = false) -> void:
-	_rules_mode = "classic" if mode_id == "classic" else "dynamic"
+	if mode_id == "express":
+		_rules_mode = "express"
+	elif mode_id == "classic":
+		_rules_mode = "classic"
+	else:
+		_rules_mode = "dynamic"
 	_refresh_rules_mode_buttons()
 	_refresh_dynamic_options_ui()
 	_refresh_table_summary()
@@ -1734,13 +1904,19 @@ func _refresh_rules_mode_buttons() -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
 	var b_h: float = 40.0 if _is_touch_mode else 34.0
 	var b_fs: int = roundi(12.5 * f_scale)
-	var dyn_active: bool = (_rules_mode == "dynamic")
-	if dyn_active:
+	if _rules_mode == "dynamic":
 		_style_button(_btn_rules_dynamic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(166.0, b_h), 9, 2)
-		_style_button(_btn_rules_classic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(158.0, b_h), 9, 1)
 	else:
 		_style_button(_btn_rules_dynamic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(166.0, b_h), 9, 1)
+	if _btn_rules_express != null:
+		if _rules_mode == "express":
+			_style_button(_btn_rules_express, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(158.0, b_h), 9, 2)
+		else:
+			_style_button(_btn_rules_express, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(158.0, b_h), 9, 1)
+	if _rules_mode == "classic":
 		_style_button(_btn_rules_classic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(158.0, b_h), 9, 2)
+	else:
+		_style_button(_btn_rules_classic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(158.0, b_h), 9, 1)
 
 func _refresh_slot_type_button(slot_idx: int) -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
@@ -1918,9 +2094,21 @@ func _is_pawn_taken_by_other_active(slot_idx: int, pawn_idx: int) -> bool:
 			return true
 	return false
 
+func _is_pawn_taken_by_other_human(slot_idx: int, pawn_idx: int) -> bool:
+	for j: int in range(_player_count):
+		if j != slot_idx and not _slot_is_bot[j] and j < _slot_pawn_indices.size() and _slot_pawn_indices[j] == pawn_idx:
+			return true
+	return false
+
 func _is_color_taken_by_other_active(slot_idx: int, color_idx: int) -> bool:
 	for j: int in range(_player_count):
 		if j != slot_idx and j < _slot_color_indices.size() and _slot_color_indices[j] == color_idx:
+			return true
+	return false
+
+func _is_color_taken_by_other_human(slot_idx: int, color_idx: int) -> bool:
+	for j: int in range(_player_count):
+		if j != slot_idx and not _slot_is_bot[j] and j < _slot_color_indices.size() and _slot_color_indices[j] == color_idx:
 			return true
 	return false
 
@@ -1975,7 +2163,7 @@ func _refresh_exclusive_choices() -> void:
 		pawn_sel.disabled = not can_edit
 		for p_i: int in range(PAWN_OPTIONS.size()):
 			var base_name: String = str(PAWN_OPTIONS[p_i]["name"])
-			var taken: bool = online and _is_pawn_taken_by_other_active(i, p_i)
+			var taken: bool = online and _is_pawn_taken_by_other_human(i, p_i)
 			pawn_sel.set_item_disabled(p_i, taken)
 			pawn_sel.set_item_text(p_i, ("%s (em uso)" % base_name) if taken else base_name)
 
@@ -1983,7 +2171,7 @@ func _refresh_exclusive_choices() -> void:
 		for c_i: int in range(swatches.size()):
 			var sw_btn: Button = swatches[c_i] as Button
 			var c_name: String = str(COLOR_OPTIONS[c_i]["name"])
-			var taken_c: bool = online and _is_color_taken_by_other_active(i, c_i)
+			var taken_c: bool = online and _is_color_taken_by_other_human(i, c_i)
 			sw_btn.disabled = (not can_edit) or taken_c
 			sw_btn.modulate = Color(0.45, 0.45, 0.45, 0.48) if taken_c else Color.WHITE
 			sw_btn.tooltip_text = ("%s (em uso)" % c_name) if taken_c else c_name
@@ -1993,11 +2181,46 @@ func _cycle_slot_pawn(slot_idx: int) -> void:
 		return
 	for step: int in range(1, PAWN_OPTIONS.size() + 1):
 		var candidate: int = (_slot_pawn_indices[slot_idx] + step) % PAWN_OPTIONS.size()
-		if _net_mode != 0 and _is_pawn_taken_by_other_active(slot_idx, candidate):
+		if _net_mode != 0 and _is_pawn_taken_by_other_human(slot_idx, candidate):
 			continue
 		_slot_pawn_selects[slot_idx].select(candidate)
 		_on_slot_pawn_changed(slot_idx, candidate)
 		return
+
+func _load_saved_player_name() -> String:
+	var cfg: ConfigFile = ConfigFile.new()
+	if cfg.load("user://preferences.cfg") == OK:
+		var saved: String = str(cfg.get_value("lobby", "player_name", "")).strip_edges()
+		if saved != "":
+			if saved.length() > 20:
+				saved = saved.substr(0, 20)
+			return saved
+	return "Jogador 1"
+
+func _save_player_name(raw_name: String) -> void:
+	var clean: String = raw_name.strip_edges()
+	if clean == "":
+		return
+	if clean.length() > 20:
+		clean = clean.substr(0, 20)
+	var cfg: ConfigFile = ConfigFile.new()
+	var _err: Error = cfg.load("user://preferences.cfg")
+	cfg.set_value("lobby", "player_name", clean)
+	cfg.save("user://preferences.cfg")
+
+func _sanitize_room_code_input(raw: String) -> String:
+	var up: String = raw.strip_edges().to_upper()
+	var out: String = ""
+	for i: int in range(up.length()):
+		var ch: String = up.substr(i, 1)
+		var code_pt: int = ch.unicode_at(0)
+		var is_alpha: bool = (code_pt >= 65 and code_pt <= 90)
+		var is_num: bool = (code_pt >= 48 and code_pt <= 57)
+		if is_alpha or is_num:
+			out += ch
+			if out.length() >= 6:
+				break
+	return out
 
 func _sanitize_lobby_name(raw_name: String, fallback: String) -> String:
 	var clean: String = raw_name.strip_edges()
@@ -2013,6 +2236,8 @@ func _on_slot_name_committed(slot_idx: int) -> void:
 	var fallback: String = _pick_unused_generic_bot_name(slot_idx) if _slot_is_bot[slot_idx] else ("Jogador %d" % (slot_idx + 1))
 	var clean: String = _sanitize_lobby_name(_slot_name_edits[slot_idx].text, fallback)
 	_slot_name_edits[slot_idx].text = clean
+	if not _slot_is_bot[slot_idx] and (slot_idx == 0 or _slot_peer_ids[slot_idx] == _local_peer_id):
+		_save_player_name(clean)
 	if _net_mode == 2:
 		if not _can_edit_slot_choices(slot_idx):
 			return
@@ -2029,7 +2254,7 @@ func _on_slot_pawn_changed(slot_idx: int, new_pawn_idx: int) -> void:
 		return
 	var clamped_p: int = clampi(new_pawn_idx, 0, PAWN_OPTIONS.size() - 1)
 	if _net_mode == 2:
-		if not _can_edit_slot_choices(slot_idx) or _is_pawn_taken_by_other_active(slot_idx, clamped_p):
+		if not _can_edit_slot_choices(slot_idx) or _is_pawn_taken_by_other_human(slot_idx, clamped_p):
 			_updating_slots = true
 			_slot_pawn_selects[slot_idx].select(_slot_pawn_indices[slot_idx])
 			_updating_slots = false
@@ -2043,7 +2268,7 @@ func _on_slot_pawn_changed(slot_idx: int, new_pawn_idx: int) -> void:
 		lobby_slot_pref_requested.emit(clamped_p, _slot_color_indices[slot_idx], cur_n)
 		return
 
-	if _net_mode == 1 and _is_pawn_taken_by_other_active(slot_idx, clamped_p):
+	if _net_mode == 1 and _is_pawn_taken_by_other_human(slot_idx, clamped_p):
 		_updating_slots = true
 		_slot_pawn_selects[slot_idx].select(_slot_pawn_indices[slot_idx])
 		_updating_slots = false
@@ -2072,7 +2297,7 @@ func _on_slot_color_changed(slot_idx: int, new_color_idx: int) -> void:
 		return
 	var clamped_c: int = clampi(new_color_idx, 0, COLOR_OPTIONS.size() - 1)
 	if _net_mode == 2:
-		if not _can_edit_slot_choices(slot_idx) or _is_color_taken_by_other_active(slot_idx, clamped_c):
+		if not _can_edit_slot_choices(slot_idx) or _is_color_taken_by_other_human(slot_idx, clamped_c):
 			return
 		_updating_slots = true
 		_slot_color_indices[slot_idx] = clamped_c
@@ -2083,7 +2308,7 @@ func _on_slot_color_changed(slot_idx: int, new_color_idx: int) -> void:
 		lobby_slot_pref_requested.emit(_slot_pawn_indices[slot_idx], clamped_c, cur_nc)
 		return
 
-	if _net_mode == 1 and _is_color_taken_by_other_active(slot_idx, clamped_c):
+	if _net_mode == 1 and _is_color_taken_by_other_human(slot_idx, clamped_c):
 		return
 
 	var old_color_idx: int = _slot_color_indices[slot_idx]
@@ -2118,15 +2343,16 @@ func apply_remote_peer_selection(sender_peer_id: int, pawn_idx: int, color_idx: 
 	var safe_p: int = clampi(pawn_idx, 0, PAWN_OPTIONS.size() - 1)
 	var safe_c: int = clampi(color_idx, 0, COLOR_OPTIONS.size() - 1)
 	_updating_slots = true
-	if safe_p != _slot_pawn_indices[target_slot] and not _is_pawn_taken_by_other_active(target_slot, safe_p):
+	if safe_p != _slot_pawn_indices[target_slot] and not _is_pawn_taken_by_other_human(target_slot, safe_p):
 		_assign_unique_slot_value(_slot_pawn_indices, target_slot, safe_p)
-		_slot_pawn_selects[target_slot].select(safe_p)
+		_slot_pawn_selects[target_slot].select(_slot_pawn_indices[target_slot])
 		_refresh_slot_pawn_visual(target_slot)
 		changed = true
-	if safe_c != _slot_color_indices[target_slot] and not _is_color_taken_by_other_active(target_slot, safe_c):
+	if safe_c != _slot_color_indices[target_slot] and not _is_color_taken_by_other_human(target_slot, safe_c):
 		_assign_unique_slot_value(_slot_color_indices, target_slot, safe_c)
 		_refresh_slot_color_visuals(target_slot)
 		changed = true
+	_deduplicate_active_slot_choices()
 	var clean_name: String = player_name.strip_edges()
 	if clean_name != "":
 		if clean_name.length() > 20:
@@ -2185,7 +2411,7 @@ func _on_start_pressed() -> void:
 	if _net_mode == 1:
 		for i: int in range(_player_count):
 			if not _slot_is_bot[i] and i < _slot_peer_statuses.size() and _slot_peer_statuses[i] == "connecting":
-				_error_label.text = "Aguarde os convidados concluírem a conexão WebRTC antes de iniciar."
+				_error_label.text = "Aguarde os convidados concluírem a conexão online antes de iniciar."
 				return
 
 	_error_label.text = ""
@@ -2284,7 +2510,7 @@ func _refresh_wizard_ui() -> void:
 		_btn_web_join.visible = (not is_online) and (_net_intent == "join")
 
 	if _btn_step2_next != null:
-		var can_step3: bool = is_local_tab or is_online
+		var can_step3: bool = is_local_tab or (is_online and _net_session_ready)
 		_btn_step2_next.visible = can_step3
 
 	if _btn_step3_back != null:
@@ -2292,12 +2518,19 @@ func _refresh_wizard_ui() -> void:
 	if _step3_room_banner != null:
 		_step3_room_banner.visible = is_online
 		if is_online and _step3_room_label != null:
-			var t_lbl: String = "Servidor Web (WebRTC)" if _net_transport == 2 else "P2P LAN (ENet)"
+			var t_lbl: String = "Servidor Web (Relay WSS)" if _net_transport == 2 else "P2P LAN (ENet)"
 			var r_lbl: String = "HOST • Configure a ordem dos estanceiros e inicie!" if _net_mode == 1 else "CONVIDADO • Escolha seu peão e aguarde o Host iniciar..."
-			var code_seg: String = ("  •  Sala: %s" % _web_room_code) if _web_room_code != "" else ""
+			var code_seg: String = ""
+			if _web_room_code != "":
+				code_seg = "  •  Sala: %s" % _web_room_code
+			elif _net_transport == 1 and _lan_endpoint != "":
+				code_seg = "  •  LAN: %s" % _lan_endpoint
 			_step3_room_label.text = "%s%s  •  %s" % [t_lbl, code_seg, r_lbl]
 	if _btn_step3_copy != null:
-		_btn_step3_copy.visible = is_online and (_web_room_code != "")
+		var can_copy: bool = is_online and (_web_room_code != "" or (_net_transport == 1 and _net_mode == 1 and _lan_endpoint != ""))
+		_btn_step3_copy.visible = can_copy
+		if _web_room_code == "" and _net_transport == 1 and _btn_step3_copy.text != "Copiado!":
+			_btn_step3_copy.text = "Copiar IP"
 	if _btn_step3_leave != null:
 		_btn_step3_leave.visible = is_online
 
@@ -2346,11 +2579,7 @@ func _parse_p2p_port() -> int:
 	return clampi(int(raw), 1024, 65535)
 
 func _collect_turn_config() -> Dictionary:
-	return {
-		"url": _web_turn_url_edit.text.strip_edges() if _web_turn_url_edit != null else "",
-		"username": _web_turn_user_edit.text.strip_edges() if _web_turn_user_edit != null else "",
-		"credential": _web_turn_pass_edit.text.strip_edges() if _web_turn_pass_edit != null else ""
-	}
+	return {}
 
 func _on_host_pressed() -> void:
 	_error_label.text = ""
@@ -2359,6 +2588,7 @@ func _on_host_pressed() -> void:
 		pname = "Anfitrião"
 		if _p2p_name_edit != null:
 			_p2p_name_edit.text = pname
+	_save_player_name(pname)
 	var port: int = _parse_p2p_port()
 	if _p2p_port_edit != null:
 		_p2p_port_edit.text = str(port)
@@ -2371,6 +2601,7 @@ func _on_join_pressed() -> void:
 		pname = "Estanceiro"
 		if _p2p_name_edit != null:
 			_p2p_name_edit.text = pname
+	_save_player_name(pname)
 	var ip_str: String = _p2p_ip_edit.text.strip_edges() if _p2p_ip_edit != null else "127.0.0.1"
 	if ip_str == "":
 		ip_str = "127.0.0.1"
@@ -2388,6 +2619,7 @@ func _on_web_host_pressed() -> void:
 		pname = "Anfitrião"
 		if _web_name_edit != null:
 			_web_name_edit.text = pname
+	_save_player_name(pname)
 	var sig_url: String = _web_sig_url_edit.text.strip_edges() if _web_sig_url_edit != null else "wss://magnata-do-pampa-signaling.onrender.com"
 	if sig_url == "":
 		sig_url = "wss://magnata-do-pampa-signaling.onrender.com"
@@ -2402,7 +2634,8 @@ func _on_web_join_pressed() -> void:
 		pname = "Estanceiro"
 		if _web_name_edit != null:
 			_web_name_edit.text = pname
-	var code: String = _web_code_edit.text.strip_edges().to_upper() if _web_code_edit != null else ""
+	_save_player_name(pname)
+	var code: String = _sanitize_room_code_input(_web_code_edit.text if _web_code_edit != null else "")
 	if _web_code_edit != null:
 		_web_code_edit.text = code
 	if code.length() < 4:
@@ -2416,33 +2649,52 @@ func _on_web_join_pressed() -> void:
 	join_web_room_requested.emit(sig_url, code, pname, _collect_turn_config())
 
 func _on_web_copy_code_pressed() -> void:
-	if _web_room_code == "":
+	var copy_payload: String = _web_room_code if _web_room_code != "" else (_lan_endpoint if _net_transport == 1 else "")
+	if copy_payload == "":
 		return
-	DisplayServer.clipboard_set(_web_room_code)
+	DisplayServer.clipboard_set(copy_payload)
 	if _btn_web_copy != null:
 		_btn_web_copy.text = "Copiado!"
-	if _web_status_label != null:
+	if _btn_step3_copy != null:
+		_btn_step3_copy.text = "Copiado!"
+	if _web_room_code != "" and _web_status_label != null:
 		_web_status_label.text = "Código %s copiado! Envie para até 5 convidados entrarem na mesa." % _web_room_code
 		_web_status_label.add_theme_color_override("font_color", Color("#F5D06F"))
+	elif _lan_endpoint != "" and _p2p_status_label != null:
+		_p2p_status_label.text = "Endereço LAN %s copiado para a área de transferência!" % _lan_endpoint
+		_p2p_status_label.add_theme_color_override("font_color", Color("#F5D06F"))
 
 func _on_turn_toggle_pressed() -> void:
 	if _web_turn_row == null:
 		return
-	_web_turn_row.visible = not _web_turn_row.visible
-	if _btn_turn_toggle != null:
-		_btn_turn_toggle.text = "STUN / TURN ▴" if _web_turn_row.visible else "STUN / TURN ▾"
+	_web_turn_row.visible = false
 
 func _on_disconnect_pressed() -> void:
 	_error_label.text = ""
 	disconnect_network_requested.emit()
 
 func set_web_room_code(room_code: String) -> void:
-	_web_room_code = room_code.strip_edges().to_upper()
+	_web_room_code = _sanitize_room_code_input(room_code)
 	if _web_code_edit != null and _web_room_code != "":
 		_web_code_edit.text = _web_room_code
 	if _btn_web_copy != null:
 		_btn_web_copy.visible = (_web_room_code != "")
 		_btn_web_copy.text = "Copiar Código"
+	if _btn_step3_copy != null:
+		_btn_step3_copy.text = "Copiar Código" if _web_room_code != "" else "Copiar IP"
+
+func set_prewarm_status(state: String, detail: String) -> void:
+	if _net_mode != 0 or _web_status_label == null:
+		return
+	_web_status_label.text = detail
+	if state == "ready":
+		_web_status_label.add_theme_color_override("font_color", Color("#7BF1A8"))
+	elif state == "warming":
+		_web_status_label.add_theme_color_override("font_color", Color("#F5D06F"))
+	elif state == "error":
+		_web_status_label.add_theme_color_override("font_color", Color("#FF9999"))
+	else:
+		_web_status_label.add_theme_color_override("font_color", Color("#9ED8F5"))
 
 func show_network_error(message: String) -> void:
 	if _error_label != null:
@@ -2454,10 +2706,13 @@ func show_network_error(message: String) -> void:
 		_web_status_label.text = message
 		_web_status_label.add_theme_color_override("font_color", Color("#FF9999"))
 
-func set_network_status(mode: int, status_text: String, connected_peers: Array[Dictionary], local_peer_id: int, transport_mode: int = 0) -> void:
+func set_network_status(mode: int, status_text: String, connected_peers: Array[Dictionary], local_peer_id: int, transport_mode: int = 0, session_ready: bool = true, lan_endpoint: String = "") -> void:
 	var prev_mode: int = _net_mode
+	var prev_ready: bool = _net_session_ready
 	_net_mode = mode
 	_net_transport = transport_mode
+	_net_session_ready = true if mode == 0 else session_ready
+	_lan_endpoint = lan_endpoint if mode != 0 else ""
 	_local_peer_id = local_peer_id
 	_connected_peers = connected_peers.duplicate(true)
 	if mode != 0:
@@ -2467,18 +2722,20 @@ func set_network_status(mode: int, status_text: String, connected_peers: Array[D
 			_active_mode_tab = MODE_TAB_ENET
 		if mode == 2:
 			_net_intent = "join"
-			_wizard_step = 2
-		elif mode == 1 and prev_mode == 0:
+			if _net_session_ready:
+				_wizard_step = 2
+		elif mode == 1:
 			_net_intent = "host"
-			_wizard_step = 2
+			if _net_session_ready and (prev_mode == 0 or not prev_ready):
+				_wizard_step = 2
 	_refresh_mode_tabs()
 	_refresh_wizard_ui()
 
 	var st_col: Color = Color("#9FD9BE")
 	if mode == 1:
-		st_col = Color("#7BF1A8")
+		st_col = Color("#7BF1A8") if _net_session_ready else Color("#F5D06F")
 	elif mode == 2:
-		st_col = Color("#8CE0FF")
+		st_col = Color("#8CE0FF") if _net_session_ready else Color("#F5D06F")
 
 	if _p2p_status_label != null and (_active_mode_tab == MODE_TAB_ENET or mode == 0):
 		_p2p_status_label.text = status_text
@@ -2488,8 +2745,13 @@ func set_network_status(mode: int, status_text: String, connected_peers: Array[D
 		_web_status_label.add_theme_color_override("font_color", st_col)
 
 	var is_online: bool = (mode != 0)
+	if _btn_host != null:
+		_btn_host.disabled = is_online
+	if _btn_join != null:
+		_btn_join.disabled = is_online
 	if _btn_disconnect != null:
 		_btn_disconnect.visible = is_online
+		_btn_disconnect.text = "Desconectar" if _net_session_ready else "Cancelar"
 	if _p2p_name_edit != null:
 		_p2p_name_edit.editable = not is_online
 	if _p2p_ip_edit != null:
@@ -2497,10 +2759,17 @@ func set_network_status(mode: int, status_text: String, connected_peers: Array[D
 	if _p2p_port_edit != null:
 		_p2p_port_edit.editable = not is_online
 
+	if _btn_web_host != null:
+		_btn_web_host.disabled = is_online
+	if _btn_web_join != null:
+		_btn_web_join.disabled = is_online
 	if _btn_web_disconnect != null:
 		_btn_web_disconnect.visible = is_online
+		_btn_web_disconnect.text = "Desconectar" if _net_session_ready else "Cancelar"
 	if _btn_web_copy != null:
 		_btn_web_copy.visible = is_online and _web_room_code != ""
+	if _btn_step3_copy != null:
+		_btn_step3_copy.text = "Copiar Código" if _web_room_code != "" else "Copiar IP"
 	if _web_name_edit != null:
 		_web_name_edit.editable = not is_online
 	if _web_code_edit != null:
@@ -2521,8 +2790,11 @@ func set_network_status(mode: int, status_text: String, connected_peers: Array[D
 		_sync_host_slots_with_peers()
 	elif mode == 0:
 		_web_room_code = ""
+		_lan_endpoint = ""
 		if _btn_web_copy != null:
 			_btn_web_copy.visible = false
+		if _btn_step3_copy != null:
+			_btn_step3_copy.visible = false
 		for i: int in range(MAX_PLAYERS):
 			_slot_peer_ids[i] = 0 if _slot_is_bot[i] else 1
 			if i < _slot_peer_statuses.size():
@@ -2546,16 +2818,26 @@ func _sync_host_slots_with_peers() -> void:
 	_refresh_count_buttons()
 	_refresh_visible_slots()
 
-	for i: int in range(MAX_PLAYERS):
-		if i < peer_count:
-			var pd: Dictionary = _connected_peers[i]
-			_slot_is_bot[i] = false
-			_slot_peer_ids[i] = int(pd.get("peer_id", 1))
+	var peer_map: Dictionary[int, Dictionary] = {}
+	var peer_order_ids: Array[int] = []
+	for pd: Dictionary in _connected_peers:
+		var pid: int = int(pd.get("peer_id", 0))
+		if pid <= 0 or peer_map.has(pid):
+			continue
+		peer_map[pid] = pd
+		peer_order_ids.append(pid)
+
+	var assigned_peers: Dictionary[int, bool] = {}
+	for i: int in range(_player_count):
+		var cur_pid: int = _slot_peer_ids[i]
+		if not _slot_is_bot[i] and cur_pid > 0 and peer_map.has(cur_pid) and not assigned_peers.has(cur_pid):
+			assigned_peers[cur_pid] = true
+			var pd_keep: Dictionary = peer_map[cur_pid]
 			if i < _slot_peer_statuses.size():
-				_slot_peer_statuses[i] = str(pd.get("status", "connected"))
+				_slot_peer_statuses[i] = str(pd_keep.get("status", "connected"))
 			if not _slot_name_edits[i].has_focus():
-				_slot_name_edits[i].text = str(pd.get("name", "Jogador %d" % (i + 1)))
-			_slot_name_edits[i].editable = (i == 0)
+				_slot_name_edits[i].text = str(pd_keep.get("name", "Jogador %d" % (i + 1)))
+			_slot_name_edits[i].editable = (cur_pid == 1)
 		else:
 			_slot_is_bot[i] = true
 			_slot_peer_ids[i] = 0
@@ -2565,6 +2847,30 @@ func _sync_host_slots_with_peers() -> void:
 			if cur_n == "" or _is_default_human_name(cur_n):
 				_slot_name_edits[i].text = _pick_unused_generic_bot_name(i)
 			_slot_name_edits[i].editable = true
+
+	for j: int in range(_player_count, MAX_PLAYERS):
+		_slot_is_bot[j] = true
+		_slot_peer_ids[j] = 0
+		if j < _slot_peer_statuses.size():
+			_slot_peer_statuses[j] = "connected"
+		_slot_name_edits[j].editable = true
+
+	for pid_new: int in peer_order_ids:
+		if assigned_peers.has(pid_new):
+			continue
+		for slot_i: int in range(_player_count):
+			if _slot_is_bot[slot_i]:
+				var pd_new: Dictionary = peer_map[pid_new]
+				_slot_is_bot[slot_i] = false
+				_slot_peer_ids[slot_i] = pid_new
+				if slot_i < _slot_peer_statuses.size():
+					_slot_peer_statuses[slot_i] = str(pd_new.get("status", "connected"))
+				_slot_name_edits[slot_i].text = str(pd_new.get("name", "Jogador %d" % (slot_i + 1)))
+				_slot_name_edits[slot_i].editable = (pid_new == 1)
+				assigned_peers[pid_new] = true
+				break
+
+	for i: int in range(MAX_PLAYERS):
 		_refresh_slot_type_button(i)
 
 	_deduplicate_active_slot_choices()
@@ -2590,13 +2896,17 @@ func _refresh_start_cta_for_network() -> void:
 func get_lobby_snapshot_for_network() -> Dictionary:
 	var slots: Array[Dictionary] = []
 	for i: int in range(_player_count):
+		var t_info: Dictionary = _get_slot_team_info(i)
 		slots.append({
 			"name": _slot_name_edits[i].text.strip_edges(),
 			"is_bot": _slot_is_bot[i],
 			"peer_id": _slot_peer_ids[i],
 			"status": _slot_peer_statuses[i] if i < _slot_peer_statuses.size() else "connected",
 			"pawn_idx": _slot_pawn_indices[i],
-			"color_idx": _slot_color_indices[i]
+			"color_idx": _slot_color_indices[i],
+			"team_id": int(t_info.get("id", -1)),
+			"team_name": str(t_info.get("name", "")),
+			"team_color_hex": str(t_info.get("hex", ""))
 		})
 	return {
 		"player_count": _player_count,
@@ -2604,6 +2914,7 @@ func get_lobby_snapshot_for_network() -> Dictionary:
 		"team_preset_idx": _team_preset_idx,
 		"rules_mode": _rules_mode,
 		"dynamic_options": get_dynamic_options(),
+		"house_rules": get_house_rules(),
 		"room_code": _web_room_code,
 		"slots": slots
 	}
@@ -2615,12 +2926,16 @@ func apply_remote_lobby_snapshot(lobby_data: Dictionary, local_peer_id: int) -> 
 	if synced_code != "":
 		set_web_room_code(synced_code)
 	if lobby_data.has("rules_mode"):
-		_rules_mode = "classic" if str(lobby_data.get("rules_mode", "dynamic")) == "classic" else "dynamic"
+		var rm: String = str(lobby_data.get("rules_mode", "dynamic"))
+		_rules_mode = rm if (rm == "classic" or rm == "express" or rm == "dynamic") else "dynamic"
 	if lobby_data.has("dynamic_options") and lobby_data["dynamic_options"] is Dictionary:
 		set_dynamic_options(lobby_data["dynamic_options"] as Dictionary, false)
+	if lobby_data.has("house_rules") and lobby_data["house_rules"] is Dictionary:
+		set_house_rules(lobby_data["house_rules"] as Dictionary, false)
 	_refresh_rules_mode_buttons()
 	_refresh_dynamic_options_ui()
-	_team_mode = str(lobby_data.get("team_mode", "ffa"))
+	var tm: String = str(lobby_data.get("team_mode", "ffa"))
+	_team_mode = tm if (tm == "2v2" or tm == "3v3" or tm == "2v2v2") else "ffa"
 	_team_preset_idx = posmod(int(lobby_data.get("team_preset_idx", 0)), TEAM_PRESETS.size())
 	_player_count = clampi(int(lobby_data.get("player_count", 2)), MIN_PLAYERS, MAX_PLAYERS)
 	_refresh_team_controls()

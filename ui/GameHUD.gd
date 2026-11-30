@@ -34,6 +34,7 @@ signal player_inspected(player_id: int)
 signal board_layout_updated(board_rect: Rect2)
 signal settings_updated(settings_data: Dictionary)
 signal chance_card_dismissed
+signal reaction_selected(reaction_id: String)
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.gd")
@@ -113,6 +114,7 @@ var _log_entries: Array[Dictionary] = []
 var _log_filter: String = "all"
 var _log_filter_btns: Dictionary[String, Button] = {}
 var _cached_active_pid: int = -1
+var _cached_season_info: Dictionary = {}
 
 # Dock Contextual Inferior
 var _dock_card: PanelContainer
@@ -249,6 +251,10 @@ var _net_room_code: String = ""
 var _net_identity_bar: PanelContainer
 var _net_identity_style: StyleBoxFlat
 var _net_identity_label: Label
+var _net_ping_ms: int = -1
+var _net_ping_label: Label = null
+var _btn_reaction_toggle: Button = null
+var _reaction_strip_panel: PanelContainer = null
 
 var _chance_overlay: Control
 var _chance_card: PanelContainer
@@ -993,25 +999,8 @@ func _build_hero_zone(parent: VBoxContainer) -> void:
 	hero_vbox.add_theme_constant_override("separation", 6)
 	hero_shell.add_child(hero_vbox)
 
-	# Faixa compacta de identidade P2P (visível apenas em partidas online ENet)
-	_net_identity_bar = PanelContainer.new()
-	_net_identity_bar.visible = false
-	_net_identity_style = _make_panel_style("#14332C", "#4EA8DE", 7, 1)
-	_net_identity_style.content_margin_left = 8.0
-	_net_identity_style.content_margin_right = 8.0
-	_net_identity_style.content_margin_top = 3.0
-	_net_identity_style.content_margin_bottom = 3.0
-	_net_identity_bar.add_theme_stylebox_override("panel", _net_identity_style)
-	hero_vbox.add_child(_net_identity_bar)
-
-	_net_identity_label = Label.new()
-	_net_identity_label.text = "ONLINE • P2P"
-	_net_identity_label.clip_text = true
-	if _bold_font != null:
-		_net_identity_label.add_theme_font_override("font", _bold_font)
-	_net_identity_label.add_theme_font_size_override("font_size", _fs(10.5))
-	_net_identity_label.add_theme_color_override("font_color", Color("#C9F2FF"))
-	_net_identity_bar.add_child(_net_identity_label)
+	# Faixa compacta de identidade Online (LAN ENet / Servidor Web WSS)
+	_build_net_identity_bar_contents(hero_vbox)
 
 	# Linha Superior: Avatar do Peão + Nome + Saldo
 	var top_row: HBoxContainer = HBoxContainer.new()
@@ -1979,7 +1968,11 @@ func show_deed_modal(info: Dictionary) -> void:
 			_add_deed_kv_row("Com Hotel", _format_brl(int(rent_list[5])), is_owned and not is_mortgaged and building_lvl >= 5)
 
 		_deed_body_box.add_child(HSeparator.new())
-		_add_deed_kv_row("Custo de Construção (Casa/Hotel)", _format_brl(house_cost))
+		var eff_house_cost: int = int(info.get("effective_house_cost", maxi(10, roundi(float(house_cost) * _get_house_cost_multiplier()))))
+		var cost_lbl_text: String = _format_brl(eff_house_cost)
+		if eff_house_cost < house_cost:
+			cost_lbl_text = "%s (Outono -20%%; base %s)" % [_format_brl(eff_house_cost), _format_brl(house_cost)]
+		_add_deed_kv_row("Custo de Construção (Casa/Hotel)", cost_lbl_text)
 		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [_format_brl(mortgage_val), _format_brl(redeem_cost)])
 		_deed_body_box.add_child(HSeparator.new())
 		_add_deed_ownership_rows(info)
@@ -2385,6 +2378,9 @@ func _refresh_trade_targets(pre_target_id: int = -1, pre_request_tile: int = -1,
 	var wanted_target_id: int = pre_target_id if pre_target_id >= 0 else (int(prev_target_meta) if prev_target_meta != null else -1)
 	_trade_target_select.clear()
 	var selected_idx: int = 0
+	var cur_team_id: int = -1
+	if _cached_current_idx >= 0 and _cached_current_idx < _cached_players.size():
+		cur_team_id = int(_cached_players[_cached_current_idx].get("team_id", -1))
 
 	for i: int in range(_cached_players.size()):
 		if i == _cached_current_idx:
@@ -2392,9 +2388,13 @@ func _refresh_trade_targets(pre_target_id: int = -1, pre_request_tile: int = -1,
 		var p: Dictionary = _cached_players[i]
 		if bool(p.get("bankrupt", false)):
 			continue
+		var p_team_id: int = int(p.get("team_id", -1))
+		if cur_team_id >= 0 and p_team_id == cur_team_id:
+			continue
 		var pid: int = int(p["id"])
 		var bot_tag: String = " [BOT]" if bool(p.get("is_bot", false)) else ""
-		_trade_target_select.add_item("%s%s (%s)" % [str(p["name"]), bot_tag, _format_brl(int(p["money"]))])
+		var team_tag: String = (" [%s]" % str(p.get("team_name", "EQUIPE")).to_upper()) if p_team_id >= 0 else ""
+		_trade_target_select.add_item("%s%s%s (%s)" % [str(p["name"]), bot_tag, team_tag, _format_brl(int(p["money"]))])
 		var item_idx: int = _trade_target_select.item_count - 1
 		_trade_target_select.set_item_metadata(item_idx, pid)
 		if wanted_target_id >= 0 and wanted_target_id == pid:
@@ -2430,6 +2430,26 @@ func _is_tile_tradable_in_cache(tile_idx: int) -> bool:
 						return false
 	return true
 
+func _collect_side_properties_for_player(ref_player: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	var seen: Dictionary[int, bool] = {}
+	var tid: int = int(ref_player.get("team_id", -1))
+	if tid >= 0:
+		for p: Dictionary in _cached_players:
+			if int(p.get("team_id", -1)) == tid:
+				for t_v: Variant in (p.get("properties", []) as Array):
+					var idx_i: int = int(t_v)
+					if not seen.has(idx_i):
+						seen[idx_i] = true
+						out.append(idx_i)
+	else:
+		for t_v: Variant in (ref_player.get("properties", []) as Array):
+			var idx_i: int = int(t_v)
+			if not seen.has(idx_i):
+				seen[idx_i] = true
+				out.append(idx_i)
+	return out
+
 func _refresh_trade_dropdowns(pre_request_tile: int = -1, pre_offer_tile: int = -1) -> void:
 	_trade_offer_select.clear()
 	_trade_offer_select.add_item("Nenhuma escritura")
@@ -2437,9 +2457,8 @@ func _refresh_trade_dropdowns(pre_request_tile: int = -1, pre_offer_tile: int = 
 
 	var offer_pre_idx: int = 0
 	if _cached_current_idx >= 0 and _cached_current_idx < _cached_players.size():
-		var current_props: Array = _cached_players[_cached_current_idx].get("properties", [])
-		for t_idx: Variant in current_props:
-			var idx_int: int = int(t_idx)
+		var current_props: Array[int] = _collect_side_properties_for_player(_cached_players[_cached_current_idx])
+		for idx_int: int in current_props:
 			if idx_int >= 0 and idx_int < _cached_tiles.size() and _is_tile_tradable_in_cache(idx_int):
 				_trade_offer_select.add_item(str(_cached_tiles[idx_int]["name"]))
 				var added_off_idx: int = _trade_offer_select.item_count - 1
@@ -2459,9 +2478,8 @@ func _refresh_trade_dropdowns(pre_request_tile: int = -1, pre_offer_tile: int = 
 		var target_id_int: int = int(target_id)
 		for p: Dictionary in _cached_players:
 			if int(p["id"]) == target_id_int:
-				var target_props: Array = p.get("properties", [])
-				for t_idx: Variant in target_props:
-					var idx_int: int = int(t_idx)
+				var target_props: Array[int] = _collect_side_properties_for_player(p)
+				for idx_int: int in target_props:
 					if idx_int >= 0 and idx_int < _cached_tiles.size() and _is_tile_tradable_in_cache(idx_int):
 						_trade_request_select.add_item(str(_cached_tiles[idx_int]["name"]))
 						var added_idx: int = _trade_request_select.item_count - 1
@@ -2880,8 +2898,6 @@ func refresh_auction_modal(auction_data: Dictionary, local_player_id: int, is_on
 func hide_auction_modal() -> void:
 	if _auction_overlay != null:
 		_auction_overlay.visible = false
-	_trade_cash_value = 0
-	hide_trade_modal()
 
 # 3. Modal de Pausa / Menu da Partida
 func _build_pause_modal() -> void:
@@ -3696,6 +3712,29 @@ func show_victory_modal(info: Dictionary) -> void:
 	_add_victory_stat_row("Estanceiros na Partida", "%d jogadores" % total_players, Color("#B7C9BE"), false)
 	if team_name != "" and team_members != "":
 		_add_victory_stat_row("Integrantes (%s)" % team_name, team_members, Color(str(info.get("team_color_hex", "#F8D568"))), false)
+
+	var raw_rankings: Variant = info.get("team_rankings", [])
+	if raw_rankings is Array and not (raw_rankings as Array).is_empty():
+		var pos_idx: int = 1
+		for tr_v: Variant in (raw_rankings as Array):
+			if not (tr_v is Dictionary):
+				continue
+			var tr: Dictionary = tr_v
+			var tr_name: String = str(tr.get("team_name", "Equipe"))
+			var tr_nw: int = int(tr.get("net_worth", 0))
+			var tr_alive: bool = bool(tr.get("alive", false))
+			var tr_col: Color = Color(str(tr.get("team_color_hex", "#F8D568")))
+			var tr_val: String = "%s • %s" % [_format_brl(tr_nw), "Ativa" if tr_alive else "Falida"]
+			_add_victory_stat_row("Pódio %dº • %s" % [pos_idx, tr_name], tr_val, tr_col.lightened(0.20), false)
+			pos_idx += 1
+
+	var raw_awards: Variant = info.get("match_awards", [])
+	if raw_awards is Array and not (raw_awards as Array).is_empty():
+		for aw_v: Variant in (raw_awards as Array):
+			if not (aw_v is Dictionary):
+				continue
+			var aw: Dictionary = aw_v
+			_add_victory_stat_row("Destaque • %s" % str(aw.get("title", "")), "%s (%s)" % [str(aw.get("player_name", "")), str(aw.get("value_text", ""))], Color("#F5CA5C"), false)
 
 	_victory_overlay.visible = true
 
@@ -4990,7 +5029,9 @@ func _render_portfolio_modal_contents() -> void:
 	var text_col: Color = Color("#101713") if b_style.bg_color.get_luminance() > 0.52 else Color("#FFFDF5")
 	var sub_col: Color = Color("#203028") if b_style.bg_color.get_luminance() > 0.52 else Color("#E4F2EA")
 	_portfolio_avatar_tex.texture = _try_load_pawn_art(pawn_id)
-	_portfolio_name_label.text = "%s [BOT]" % p_name if is_bot else p_name
+	var team_name: String = str(info.get("team_name", ""))
+	var base_disp: String = "%s [BOT]" % p_name if is_bot else p_name
+	_portfolio_name_label.text = "%s • %s" % [base_disp, team_name] if team_name != "" else base_disp
 	_portfolio_name_label.add_theme_color_override("font_color", text_col)
 	_portfolio_money_label.text = "FALIDO" if is_bankrupt else _format_brl(money)
 	_portfolio_money_label.add_theme_color_override("font_color", text_col)
@@ -5443,8 +5484,9 @@ func _rebuild_construction_cart_ui() -> void:
 		_cart_confirm_btn.disabled = true
 		return
 
+	var house_mult: float = _get_house_cost_multiplier()
 	var eval: Dictionary = ConstructionCartHelper.evaluate_cart_state(
-		monos, _cached_tiles, _cached_buildings_map, _cart_draft_levels, _cached_houses_left, _cached_hotels_left, active_money
+		monos, _cached_tiles, _cached_buildings_map, _cart_draft_levels, _cached_houses_left, _cached_hotels_left, active_money, house_mult
 	)
 	var proj_houses: int = int(eval.get("projected_houses_left", _cached_houses_left))
 	var proj_hotels: int = int(eval.get("projected_hotels_left", _cached_hotels_left))
@@ -5506,6 +5548,7 @@ func _rebuild_construction_cart_ui() -> void:
 			var base_l: int = clampi(int(_cached_buildings_map.get(tid, 0)), 0, 5)
 			var draft_l: int = clampi(int(_cart_draft_levels.get(tid, base_l)), 0, 5)
 			var house_cost: int = int(tile.get("house_cost", 50))
+			var eff_house_cost: int = maxi(10, roundi(float(house_cost) * house_mult))
 			var sell_unit: int = floori(float(house_cost) * 0.5)
 
 			var row_hb: HBoxContainer = HBoxContainer.new()
@@ -5530,7 +5573,8 @@ func _rebuild_construction_cart_ui() -> void:
 			var lvl_now_str: String = "Hotel" if base_l >= 5 else ("%dc" % base_l)
 			var lvl_new_str: String = "Hotel" if draft_l >= 5 else ("%dc" % draft_l)
 			var t_sub: Label = Label.new()
-			t_sub.text = "Atual: %s -> Plano: %s • Obra %s | Venda +%s" % [lvl_now_str, lvl_new_str, _format_brl(house_cost), _format_brl(sell_unit)]
+			var disc_tag: String = " (-20%)" if eff_house_cost < house_cost else ""
+			t_sub.text = "Atual: %s -> Plano: %s • Obra %s%s | Venda +%s" % [lvl_now_str, lvl_new_str, _format_brl(eff_house_cost), disc_tag, _format_brl(sell_unit)]
 			t_sub.add_theme_font_size_override("font_size", _fs(11.0))
 			t_sub.add_theme_color_override("font_color", Color("#9CF6B8") if draft_l != base_l else Color("#9BB5A6"))
 			t_vb.add_child(t_sub)
@@ -5687,7 +5731,13 @@ func show_event_toast(title: String, detail: String, tone: String = "positive") 
 			_toast_panel.visible = false
 	)
 
+func _get_house_cost_multiplier() -> float:
+	if str(_cached_season_info.get("id", "")) == "OUTONO":
+		return 0.8
+	return 1.0
+
 func set_round_info(round_num: int, is_market_cycle: bool, season_info: Dictionary = {}) -> void:
+	_cached_season_info = season_info.duplicate(true)
 	if _round_label == null or _round_badge_style == null:
 		return
 	var safe_round: int = maxi(1, round_num)
@@ -6131,6 +6181,120 @@ func set_network_identity(is_online: bool, is_host: bool, local_peer_id: int, lo
 	if _victory_replay_btn != null:
 		_victory_replay_btn.visible = (not _net_is_online) or _net_is_host
 		_victory_replay_btn.disabled = _net_is_online and not _net_is_host
+	if not _net_is_online:
+		_net_ping_ms = -1
+		if _net_ping_label != null:
+			_net_ping_label.visible = false
+		if _reaction_strip_panel != null:
+			_reaction_strip_panel.visible = false
+
+func _build_net_identity_bar_contents(hero_vbox: VBoxContainer) -> void:
+	_net_identity_bar = PanelContainer.new()
+	_net_identity_bar.visible = false
+	_net_identity_style = _make_panel_style("#14332C", "#4EA8DE", 7, 1)
+	_net_identity_style.content_margin_left = 8.0
+	_net_identity_style.content_margin_right = 8.0
+	_net_identity_style.content_margin_top = 3.0
+	_net_identity_style.content_margin_bottom = 3.0
+	_net_identity_bar.add_theme_stylebox_override("panel", _net_identity_style)
+	hero_vbox.add_child(_net_identity_bar)
+
+	var net_row: HBoxContainer = HBoxContainer.new()
+	net_row.add_theme_constant_override("separation", 6)
+	net_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_net_identity_bar.add_child(net_row)
+
+	_net_identity_label = Label.new()
+	_net_identity_label.text = "ONLINE • P2P"
+	_net_identity_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_net_identity_label.clip_text = true
+	if _bold_font != null:
+		_net_identity_label.add_theme_font_override("font", _bold_font)
+	_net_identity_label.add_theme_font_size_override("font_size", _fs(10.5))
+	_net_identity_label.add_theme_color_override("font_color", Color("#C9F2FF"))
+	net_row.add_child(_net_identity_label)
+
+	_net_ping_label = Label.new()
+	_net_ping_label.visible = false
+	_net_ping_label.text = "-- ms"
+	if _bold_font != null:
+		_net_ping_label.add_theme_font_override("font", _bold_font)
+	_net_ping_label.add_theme_font_size_override("font_size", _fs(10.0))
+	_net_ping_label.add_theme_color_override("font_color", Color("#7BF1A8"))
+	net_row.add_child(_net_ping_label)
+
+	_btn_reaction_toggle = Button.new()
+	_btn_reaction_toggle.text = "Reagir"
+	_apply_button_theme(_btn_reaction_toggle, "#1B3B4D", "#25526B", "#132936", "#4EA8DE", Color("#E4F6FF"), false, 24.0 if not _is_touch_mode else 30.0, _fs(10.0), 6.0, true)
+	_btn_reaction_toggle.pressed.connect(func() -> void:
+		if _reaction_strip_panel != null:
+			_reaction_strip_panel.visible = not _reaction_strip_panel.visible
+	)
+	net_row.add_child(_btn_reaction_toggle)
+
+	_reaction_strip_panel = PanelContainer.new()
+	_reaction_strip_panel.visible = false
+	var r_sb: StyleBoxFlat = _make_panel_style("#0F2029", "#4EA8DE", 8, 1)
+	r_sb.content_margin_left = 6.0
+	r_sb.content_margin_right = 6.0
+	r_sb.content_margin_top = 4.0
+	r_sb.content_margin_bottom = 4.0
+	_reaction_strip_panel.add_theme_stylebox_override("panel", r_sb)
+	hero_vbox.add_child(_reaction_strip_panel)
+
+	var r_grid: GridContainer = GridContainer.new()
+	r_grid.columns = 3
+	r_grid.add_theme_constant_override("h_separation", 4)
+	r_grid.add_theme_constant_override("v_separation", 4)
+	_reaction_strip_panel.add_child(r_grid)
+
+	var rx_items: Array[Array] = [
+		["bah", "Bah!"],
+		["capaz", "Capaz!"],
+		["barbaridade", "Barbaridade!"],
+		["boa", "Boa!"],
+		["tri", "Tri!"],
+		["socorro", "Apuro!"]
+	]
+	for item: Array in rx_items:
+		var rid: String = str(item[0])
+		var rbtn: Button = Button.new()
+		rbtn.text = str(item[1])
+		rbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_apply_button_theme(rbtn, "#183342", "#22485E", "#11242E", "#5BB5E8", Color("#E8F8FF"), false, 26.0 if not _is_touch_mode else 34.0, _fs(10.5), 6.0, true)
+		rbtn.pressed.connect(func() -> void:
+			_reaction_strip_panel.visible = false
+			reaction_selected.emit(rid)
+		)
+		r_grid.add_child(rbtn)
+
+func set_network_ping(rtt_ms: int) -> void:
+	_net_ping_ms = rtt_ms
+	if _net_ping_label == null:
+		return
+	if not _net_is_online or _net_ping_ms <= 0:
+		_net_ping_label.visible = false
+		return
+	_net_ping_label.visible = true
+	_net_ping_label.text = "%dms" % _net_ping_ms
+	if _net_ping_ms < 90:
+		_net_ping_label.add_theme_color_override("font_color", Color("#7BF1A8"))
+	elif _net_ping_ms < 200:
+		_net_ping_label.add_theme_color_override("font_color", Color("#F5D06F"))
+	else:
+		_net_ping_label.add_theme_color_override("font_color", Color("#FF758F"))
+
+func show_player_reaction(_player_id: int, player_name: String, reaction_id: String) -> void:
+	var phrases: Dictionary[String, String] = {
+		"bah": "Bah, tchê!",
+		"capaz": "Capaz!",
+		"barbaridade": "Barbaridade!",
+		"boa": "Boa jogada!",
+		"tri": "Tri legal!",
+		"socorro": "Que apuro!"
+	}
+	var phrase: String = str(phrases.get(reaction_id, reaction_id))
+	show_event_toast("Reação • %s" % player_name, phrase, "chance")
 
 func _refresh_net_identity_banner(players: Array[Dictionary], active_pid: int) -> void:
 	if _net_identity_bar == null or _net_identity_label == null or _net_identity_style == null:

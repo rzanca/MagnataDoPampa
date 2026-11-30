@@ -62,7 +62,8 @@ static func evaluate_cart_state(
 	draft_buildings: Dictionary[int, int],
 	bank_houses_left: int,
 	bank_hotels_left: int,
-	player_money: int
+	player_money: int,
+	house_cost_multiplier: float = 1.0
 ) -> Dictionary:
 	var houses_delta: int = 0
 	var hotels_delta: int = 0
@@ -87,10 +88,11 @@ static func evaluate_cart_state(
 				balance_msg = "Desipoteque todos os lotes do grupo antes de construir."
 			if draft_l != base_l:
 				changed_count += 1
-				var house_cost: int = int(tiles[tid].get("house_cost", 50)) if (tid >= 0 and tid < tiles.size()) else 50
-				var sell_unit: int = floori(float(house_cost) * 0.5)
+				var raw_house_cost: int = int(tiles[tid].get("house_cost", 50)) if (tid >= 0 and tid < tiles.size()) else 50
+				var eff_house_cost: int = maxi(10, roundi(float(raw_house_cost) * house_cost_multiplier))
+				var sell_unit: int = floori(float(raw_house_cost) * 0.5)
 				if draft_l > base_l:
-					net_cost += (draft_l - base_l) * house_cost
+					net_cost += (draft_l - base_l) * eff_house_cost
 				else:
 					net_cost -= (base_l - draft_l) * sell_unit
 
@@ -110,13 +112,14 @@ static func evaluate_cart_state(
 	var proj_hotels_left: int = bank_hotels_left - hotels_delta
 	var proj_money: int = player_money - net_cost
 
-	var valid: bool = (changed_count > 0) and balance_ok and (proj_houses_left >= 0) and (proj_hotels_left >= 0) and (proj_money >= 0)
+	var money_ok: bool = (net_cost <= 0) or (proj_money >= 0)
+	var valid: bool = (changed_count > 0) and balance_ok and (proj_houses_left >= 0) and (proj_hotels_left >= 0) and money_ok
 	var reason: String = balance_msg
 	if reason == "" and proj_houses_left < 0:
 		reason = "Estoque insuficiente de casas no Banco (faltam %d)." % absi(proj_houses_left)
 	elif reason == "" and proj_hotels_left < 0:
 		reason = "Estoque insuficiente de hotéis no Banco (faltam %d)." % absi(proj_hotels_left)
-	elif reason == "" and proj_money < 0:
+	elif reason == "" and not money_ok:
 		reason = "Saldo insuficiente para confirmar este carrinho."
 
 	return {

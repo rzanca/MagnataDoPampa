@@ -26,16 +26,31 @@ const SEASON_CYCLE_ROUNDS: int = 3
 const DYNAMIC_ROUND_LIMIT: int = 30
 const DYNAMIC_NET_WORTH_GOAL: int = 12000
 const DYNAMIC_MONOPOLY_GOAL: int = 3
+const EXPRESS_ROUND_LIMIT: int = 18
+const EXPRESS_NET_WORTH_GOAL: int = 9000
+const EXPRESS_MONOPOLY_GOAL: int = 2
 const SEASON_ORDER: Array[String] = ["PRIMAVERA", "VERAO", "OUTONO", "INVERNO"]
 const PREFS_FILE_PATH: String = "user://preferences.cfg"
 const ACHIEVEMENTS_FILE_PATH: String = "user://achievements.cfg"
+const AUTOSAVE_FILE_PATH: String = "user://autosave_match.json"
+const GAUDERIO_REACTIONS: Dictionary[String, String] = {
+	"bah": "Bah, tchê!",
+	"capaz": "Capaz!",
+	"barbaridade": "Barbaridade!",
+	"boa": "Boa jogada!",
+	"tri": "Tri legal!",
+	"socorro": "Que apuro!"
+}
 const SECRET_MISSION_REWARD: int = 600
 const SECRET_MISSIONS: Array[Dictionary] = [
 	{"id": "CONSTRUCTOR", "title": "Mestre de Obras", "desc": "Ergue 4 construções (casas/estâncias).", "reward": 600},
 	{"id": "MAGNATE", "title": "Cofre Cheio", "desc": "Acumule P$ 4.000 ou mais em caixa vivo.", "reward": 600},
 	{"id": "BARON", "title": "Barão do Pampa", "desc": "Domine 6 ou mais escrituras simultâneas.", "reward": 600},
 	{"id": "UTILITY_KING", "title": "Senhor das Rotas", "desc": "Controle 2 ou mais Companhias/Estações.", "reward": 600},
-	{"id": "LANDLORD", "title": "Monopolista Nativo", "desc": "Complete 1 monopólio inteiro de cor.", "reward": 600}
+	{"id": "LANDLORD", "title": "Monopolista Nativo", "desc": "Complete 1 monopólio inteiro de cor.", "reward": 600},
+	{"id": "ESTANCIA_REAL", "title": "Estância Real", "desc": "Erga pelo menos 1 Estância (Hotel).", "reward": 600},
+	{"id": "TERRAS_DIVERSAS", "title": "Desbravador", "desc": "Possua escrituras em 4 grupos de cor distintos.", "reward": 600},
+	{"id": "SETE_ESCRITURAS", "title": "Fazenda Quitada", "desc": "Possua 5 escrituras sem nenhuma hipoteca ativa.", "reward": 600}
 ]
 const CAREER_TROPHIES: Array[Dictionary] = [
 	{"id": "primeiro_galpao", "title": "Primeiro Galpão", "desc": "Vença uma partida completa no Magnata do Pampa."},
@@ -63,6 +78,7 @@ const BOT_SPEED_DELAYS: Dictionary[String, float] = {
 
 var board_config: Dictionary = {}
 var tiles: Array[Dictionary] = []
+var _group_tile_cache: Dictionary[String, Array] = {}
 var _all_chance_cards: Array[Dictionary] = []
 var chance_cards: Array[Dictionary] = []
 var _held_jail_cards: Array[Dictionary] = []
@@ -97,8 +113,17 @@ var _dynamic_options: Dictionary = {
 	"monopoly_goal": DYNAMIC_MONOPOLY_GOAL,
 	"net_worth_goal": DYNAMIC_NET_WORTH_GOAL
 }
-var _team_mode: String = "ffa" # "ffa" | "2v2" | "3v3"
+var _team_mode: String = "ffa" # "ffa" | "2v2" | "3v3" | "2v2v2"
 var _team_wallets: Dictionary[int, int] = {}
+var _house_rules: Dictionary = {
+	"auction_on_decline": false,
+	"starting_cash": 2558,
+	"rent_in_jail": true
+}
+var autosave_file_path: String = AUTOSAVE_FILE_PATH
+var _match_stats: Dictionary[int, Dictionary] = {}
+var _net_worth_history: Array[Dictionary] = []
+var _last_reaction_sent_msec: int = 0
 
 var board_view: Board3DClass = null
 var hud: GameHUDClass = null
@@ -109,6 +134,12 @@ var sound_manager: SoundManagerClass = null
 
 var _active_net_session_id: int = 0
 var _applying_remote_state: bool = false
+var _pending_initial_logs: Array[String] = []
+var _collecting_initial_logs: bool = false
+var _pending_bot_after_move: bool = false
+var _client_move_anim_until_msec: int = 0
+var _client_action_lock_until_msec: int = 0
+var _victory_modal_shown: bool = false
 var _last_victory_info: Dictionary = {}
 const DEFAULT_RENT_WAIVER_ROUNDS: int = 3
 
@@ -281,9 +312,18 @@ func load_board_data() -> void:
 
 	board_config = raw_config
 	tiles.clear()
+	_group_tile_cache.clear()
 	for entry: Variant in raw_tiles:
 		if entry is Dictionary:
-			tiles.append(entry)
+			var tile_dict: Dictionary = entry
+			var t_idx: int = tiles.size()
+			tiles.append(tile_dict)
+			if str(tile_dict.get("type", "")) == "PROPERTY":
+				var g_name: String = str(tile_dict.get("group", ""))
+				if g_name != "":
+					if not _group_tile_cache.has(g_name):
+						_group_tile_cache[g_name] = []
+					(_group_tile_cache[g_name] as Array).append(t_idx)
 
 	bank_houses_left = int(board_config.get("max_houses_bank", 32))
 	bank_hotels_left = int(board_config.get("max_hotels_bank", 12))
@@ -318,6 +358,9 @@ func _reset_chance_deck() -> void:
 	chance_cards.clear()
 	_held_jail_cards.clear()
 	for card: Dictionary in _all_chance_cards:
+		var ctype: String = str(card.get("type", ""))
+		if not _seasons_enabled and (ctype == "SEASONAL_PAY" or ctype == "SEASONAL_GAIN"):
+			continue
 		chance_cards.append(card.duplicate(true))
 	chance_cards.shuffle()
 
@@ -386,6 +429,8 @@ func _setup_visuals() -> void:
 	hud.player_inspected.connect(_on_player_inspected)
 	hud.board_layout_updated.connect(_on_board_layout_updated)
 	hud.settings_updated.connect(_on_settings_updated)
+	if hud.has_signal("reaction_selected"):
+		hud.connect("reaction_selected", Callable(self, "send_local_reaction"))
 
 	var cam_follow_pref: bool = bool(_preferences.get("camera_follow", true))
 	board_view.set_camera_follow_enabled(cam_follow_pref)
@@ -400,6 +445,10 @@ func _setup_visuals() -> void:
 	network.lobby_synced.connect(_on_network_lobby_synced)
 	network.peer_joined_room.connect(_on_network_peer_joined)
 	network.peer_left_room.connect(_on_network_peer_left)
+	network.peer_rejoined.connect(_on_network_peer_rejoined)
+	network.ping_updated.connect(_on_network_ping_updated)
+	network.prewarm_status_changed.connect(_on_network_prewarm_status_changed)
+	network.reaction_received.connect(_on_network_reaction_received)
 	network.connection_failed_error.connect(_on_network_error)
 	network.host_disconnected.connect(_on_network_host_disconnected)
 	network.client_action_received.connect(_on_network_client_action)
@@ -430,10 +479,16 @@ func _setup_visuals() -> void:
 	setup_screen.rules_mode_changed.connect(set_rules_mode)
 	if setup_screen.has_signal("dynamic_options_changed"):
 		setup_screen.connect("dynamic_options_changed", Callable(self, "set_dynamic_options"))
+	if setup_screen.has_signal("house_rules_changed"):
+		setup_screen.connect("house_rules_changed", Callable(self, "set_house_rules"))
+	if setup_screen.has_signal("resume_autosave_requested"):
+		setup_screen.connect("resume_autosave_requested", Callable(self, "resume_local_autosave"))
 	setup_screen.web_tab_opened.connect(_on_setup_web_tab_opened)
 	set_rules_mode(setup_screen.get_rules_mode())
 	if setup_screen.has_method("get_dynamic_options"):
 		set_dynamic_options(setup_screen.get_dynamic_options())
+	if setup_screen.has_method("get_house_rules"):
+		set_house_rules(setup_screen.get_house_rules())
 
 func _on_board_layout_updated(board_rect: Rect2) -> void:
 	if board_view != null:
@@ -513,7 +568,7 @@ func _on_quit_game_requested() -> void:
 	_bot_turn_token += 1
 	_save_preferences()
 	if network != null:
-		network.disconnect_all()
+		network.disconnect_network("Jogo encerrado.")
 	var tree: SceneTree = get_tree()
 	if tree != null and not OS.has_feature("web"):
 		tree.quit()
@@ -609,6 +664,8 @@ func _on_settings_updated(new_prefs: Dictionary) -> void:
 func _play_sfx(event_name: String) -> void:
 	if sound_manager != null:
 		sound_manager.play_sfx(event_name)
+	if event_name != "hop" and _is_network_host() and _match_active and not _applying_remote_state and _active_net_session_id > 0:
+		network.broadcast_match_event(_active_net_session_id, "SFX", { "event": event_name })
 
 func _on_board_hop_step_played() -> void:
 	_play_sfx("hop")
@@ -705,6 +762,7 @@ func _reset_match_state() -> void:
 	current_state = TurnState.WAITING_ROLL
 	doubles_count = 0
 	current_round = 1
+	_current_season_index = 0
 	_acted_in_current_round.clear()
 	_team_mode = "ffa"
 	_team_wallets.clear()
@@ -721,8 +779,18 @@ func _reset_match_state() -> void:
 	_pending_periodic_auction = false
 	_player_auctioned_this_turn = false
 	_last_victory_info.clear()
+	_match_stats.clear()
+	_net_worth_history.clear()
+	_victory_modal_shown = false
+	_pending_initial_logs.clear()
+	_collecting_initial_logs = false
+	_pending_bot_after_move = false
+	_client_move_anim_until_msec = 0
+	_client_action_lock_until_msec = 0
 	_last_tile_summary = "Configure a partida para começar"
 	_reset_chance_deck()
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.screen_set_keep_on(false)
 	if board_view != null:
 		board_view.reset_board_state()
 	if sound_manager != null:
@@ -735,6 +803,7 @@ func open_setup_screen() -> void:
 	var was_match_active: bool = _match_active
 	if network != null:
 		if network.is_host() and was_match_active:
+			network.lock_room(false)
 			network.broadcast_match_event(_active_net_session_id, "RETURN_TO_LOBBY", {
 				"reason": "O Host encerrou a partida e voltou à sala."
 			})
@@ -744,6 +813,8 @@ func open_setup_screen() -> void:
 	_reset_match_state()
 	if setup_screen != null:
 		setup_screen.open_screen()
+		if setup_screen.has_method("refresh_autosave_banner"):
+			setup_screen.call("refresh_autosave_banner", get_autosave_summary())
 		if network != null and network.is_host():
 			_broadcast_current_lobby()
 	_sync_hud()
@@ -756,9 +827,39 @@ func _on_restart_match_requested() -> void:
 		return
 	start_match_from_setup(_last_player_configs)
 
+func _is_accelerated_rules_mode() -> bool:
+	return _game_rules_mode == "dynamic" or _game_rules_mode == "express"
+
+func _is_auction_on_decline_active() -> bool:
+	return _game_rules_mode == "express" or bool(_house_rules.get("auction_on_decline", false))
+
+func set_house_rules(opts: Dictionary) -> void:
+	_house_rules = {
+		"auction_on_decline": bool(opts.get("auction_on_decline", _house_rules.get("auction_on_decline", false))),
+		"starting_cash": clampi(int(opts.get("starting_cash", _house_rules.get("starting_cash", 2558))), 1000, 10000),
+		"rent_in_jail": bool(opts.get("rent_in_jail", _house_rules.get("rent_in_jail", true)))
+	}
+	if setup_screen != null and setup_screen.has_method("set_house_rules"):
+		setup_screen.call("set_house_rules", _house_rules, false)
+
+func get_house_rules() -> Dictionary:
+	return _house_rules.duplicate(true)
+
 func set_rules_mode(mode_id: String) -> void:
-	_game_rules_mode = "dynamic" if mode_id == "dynamic" else "classic"
-	if _game_rules_mode == "dynamic":
+	if mode_id == "express":
+		_game_rules_mode = "express"
+	elif mode_id == "dynamic":
+		_game_rules_mode = "dynamic"
+	else:
+		_game_rules_mode = "classic"
+	if _game_rules_mode == "express":
+		_seasons_enabled = true
+		_round_limit = EXPRESS_ROUND_LIMIT
+		_net_worth_goal = EXPRESS_NET_WORTH_GOAL
+		_monopoly_goal = EXPRESS_MONOPOLY_GOAL
+		_dynamic_initial_draft = true
+		_dynamic_secret_missions = true
+	elif _game_rules_mode == "dynamic":
 		_seasons_enabled = bool(_dynamic_options.get("seasons_enabled", true))
 		_round_limit = maxi(0, int(_dynamic_options.get("round_limit", DYNAMIC_ROUND_LIMIT)))
 		_net_worth_goal = maxi(0, int(_dynamic_options.get("net_worth_goal", DYNAMIC_NET_WORTH_GOAL)))
@@ -798,7 +899,7 @@ func get_current_season_id() -> String:
 	return SEASON_ORDER[clampi(_current_season_index, 0, SEASON_ORDER.size() - 1)]
 
 func is_team_mode() -> bool:
-	return _team_mode == "2v2" or _team_mode == "3v3"
+	return _team_mode == "2v2" or _team_mode == "3v3" or _team_mode == "2v2v2"
 
 func get_team_mode() -> String:
 	return _team_mode
@@ -844,7 +945,11 @@ func _register_rent_waiver_pact(pid_a: int, pid_b: int, duration_rounds: int) ->
 	var lo: int = mini(pid_a, pid_b)
 	var hi: int = maxi(pid_a, pid_b)
 	for pact: Dictionary in _rent_waiver_pacts:
-		if int(pact.get("a", -1)) == lo and int(pact.get("b", -1)) == hi:
+		var pa: int = int(pact.get("a", -1))
+		var pb: int = int(pact.get("b", -1))
+		var same_pair: bool = (pa == lo and pb == hi)
+		var same_team_pair: bool = is_team_mode() and ((are_allied_players(pa, pid_a) and are_allied_players(pb, pid_b)) or (are_allied_players(pa, pid_b) and are_allied_players(pb, pid_a)))
+		if same_pair or same_team_pair:
 			pact["rounds_left"] = maxi(int(pact.get("rounds_left", 0)), safe_rounds)
 			return
 	_rent_waiver_pacts.append({
@@ -950,14 +1055,18 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 	if setup_screen != null and setup_screen.visible:
 		if setup_screen.has_method("get_dynamic_options"):
 			set_dynamic_options(setup_screen.get_dynamic_options())
+		if setup_screen.has_method("get_house_rules"):
+			set_house_rules(setup_screen.get_house_rules())
 		set_rules_mode(setup_screen.get_rules_mode())
 	var saved_configs: Array[Dictionary] = []
 	for cfg: Dictionary in player_configs:
 		saved_configs.append(cfg.duplicate(true))
 	_last_player_configs = saved_configs
+	if not _is_online_match():
+		clear_local_autosave()
 
 	if hud != null and hud.has_method("show_transition_banner") and DisplayServer.get_name() != "headless":
-		var mode_title: String = "ESTÂNCIA DINÂMICA" if _game_rules_mode == "dynamic" else "CLÁSSICO TRADICIONAL"
+		var mode_title: String = "TROPEIRO EXPRESS" if _game_rules_mode == "express" else ("ESTÂNCIA DINÂMICA" if _game_rules_mode == "dynamic" else "CLÁSSICO TRADICIONAL")
 		hud.call("show_transition_banner", mode_title, "Preparando estância e distribuindo escrituras...")
 
 	if board_view != null:
@@ -973,22 +1082,32 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 		hud.set_match_ui_visible(true)
 	if network != null and network.is_host():
 		_active_net_session_id = network.begin_new_match_session()
+		network.lock_room(true)
 	else:
 		_active_net_session_id = 0
+	if DisplayServer.get_name() != "headless" and _is_online_match():
+		DisplayServer.screen_set_keep_on(true)
+	_victory_modal_shown = false
+	_pending_initial_logs.clear()
+	_collecting_initial_logs = true
 	setup_match(player_configs)
+	_collecting_initial_logs = false
 	if board_view != null:
 		if hud != null:
 			board_view.set_viewport_rect(hud.get_board_viewport_rect())
 		board_view.setup_tokens(players)
 		_sync_board_visuals()
 	if network != null and network.is_host():
-		network.broadcast_match_started(_active_net_session_id, _build_network_snapshot())
-		if _game_rules_mode == "dynamic" and _dynamic_secret_missions:
+		var start_snapshot: Dictionary = _build_network_snapshot()
+		start_snapshot["initial_logs"] = _pending_initial_logs.duplicate()
+		network.broadcast_match_started(_active_net_session_id, start_snapshot)
+		if _is_accelerated_rules_mode() and _dynamic_secret_missions:
 			for pm: Dictionary in players:
 				var p_peer_id: int = int(pm.get("peer_id", 1))
 				var pm_id: int = int(pm.get("id", -1))
 				if not bool(pm.get("is_bot", false)) and p_peer_id > 1 and _secret_missions.has(pm_id):
 					network.send_match_event_to_peer(p_peer_id, _active_net_session_id, "SECRET_MISSION", (_secret_missions[pm_id] as Dictionary).duplicate(true))
+	_pending_initial_logs.clear()
 	_sync_hud()
 	if hud != null and hud.has_method("hide_transition_banner") and DisplayServer.get_name() != "headless":
 		_fade_out_transition_banner()
@@ -1007,7 +1126,8 @@ func _fade_out_transition_banner() -> void:
 		hud.call("hide_transition_banner")
 
 func setup_match(player_configs: Array[Dictionary]) -> void:
-	var start_money: int = int(board_config.get("starting_money", 2558))
+	var default_start: int = int(board_config.get("starting_money", 2558))
+	var start_money: int = clampi(int(_house_rules.get("starting_cash", default_start)), 1000, 10000)
 	bank_houses_left = int(board_config.get("max_houses_bank", 32))
 	bank_hotels_left = int(board_config.get("max_hotels_bank", 12))
 
@@ -1066,7 +1186,14 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 		var max_per_team: int = 0
 		for tc: int in team_counts.values():
 			max_per_team = maxi(max_per_team, tc)
-		_team_mode = "3v3" if max_per_team >= 3 else ("2v2" if max_per_team >= 2 else "ffa")
+		if max_per_team >= 3:
+			_team_mode = "3v3"
+		elif team_counts.size() >= 3 and max_per_team >= 2:
+			_team_mode = "2v2v2"
+		elif max_per_team >= 2:
+			_team_mode = "2v2"
+		else:
+			_team_mode = "ffa"
 	else:
 		_team_mode = "ffa"
 	if is_team_mode():
@@ -1112,15 +1239,20 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 	_match_active = true
 	_last_tile_summary = "Ponto de Partida — Galpão Central"
 
+	_init_match_stats()
 	_reset_chance_deck()
-	if _game_rules_mode == "dynamic":
+	if _is_accelerated_rules_mode():
 		if _dynamic_initial_draft:
 			_apply_dynamic_initial_draft()
 		if _dynamic_secret_missions:
 			_assign_secret_missions()
-	var mode_badge_txt: String = "Estância Dinâmica" if _game_rules_mode == "dynamic" else "Clássico"
+	var mode_badge_txt: String = "Tropeiro Express" if _game_rules_mode == "express" else ("Estância Dinâmica" if _game_rules_mode == "dynamic" else "Clássico")
 	var team_badge_txt: String = " • Times %s" % _team_mode.replace("v", "x") if is_team_mode() else ""
 	_log_both("Partida (%s%s) iniciada com %d estanceiros! Saldo inicial: %d Pilas." % [mode_badge_txt, team_badge_txt, players.size(), start_money])
+	if _is_auction_on_decline_active():
+		_log_both("Regra ativa: Leilão ao Recusar — lotes recusados entram imediatamente em disputa!")
+	if not bool(_house_rules.get("rent_in_jail", true)):
+		_log_both("Regra da Casa: Dono no Xadrez não cobra aluguel.")
 	if _seasons_enabled:
 		var s_info: Dictionary = get_current_season_info()
 		_log_both("Estação inicial: %s — %s" % [str(s_info.get("label", "")), str(s_info.get("effect_desc", ""))])
@@ -1145,11 +1277,13 @@ func _would_complete_monopoly(player_id: int, tile_idx: int) -> bool:
 	return true
 
 func _apply_dynamic_initial_draft() -> void:
+	var max_price: int = 220 if _game_rules_mode == "express" else 200
+	var draft_target: int = 3 if _game_rules_mode == "express" else 2
 	var candidates: Array[int] = []
 	for i: int in range(tiles.size()):
 		var t: Dictionary = tiles[i]
 		var tt: String = str(t.get("type", ""))
-		if (tt == "PROPERTY" or tt == "COMPANY") and int(t.get("price", 999)) <= 200 and not property_owners.has(i):
+		if (tt == "PROPERTY" or tt == "COMPANY") and int(t.get("price", 999)) <= max_price and not property_owners.has(i):
 			candidates.append(i)
 	candidates.shuffle()
 	for p: Dictionary in players:
@@ -1167,7 +1301,7 @@ func _apply_dynamic_initial_draft() -> void:
 			p_props.append(tid)
 			picked_names.append(str(tiles[tid].get("name", "Lote")))
 			picked_count += 1
-			if picked_count >= 2:
+			if picked_count >= draft_target:
 				break
 		if not picked_names.is_empty():
 			_log_both("Draft Inicial: %s recebeu %s." % [str(p.get("name", "Estanceiro")), " e ".join(picked_names)])
@@ -1175,19 +1309,53 @@ func _apply_dynamic_initial_draft() -> void:
 func _assign_secret_missions() -> void:
 	_secret_missions.clear()
 	_local_secret_mission.clear()
-	if _game_rules_mode != "dynamic" or players.is_empty():
+	if _game_rules_mode == "classic" or not _dynamic_secret_missions or players.is_empty():
 		return
 	var pool: Array[Dictionary] = []
 	for m_def: Dictionary in SECRET_MISSIONS:
 		pool.append(m_def.duplicate(true))
 	pool.shuffle()
-	for i: int in range(players.size()):
-		var pid: int = int(players[i].get("id", -1))
+
+	if is_team_mode():
+		var team_missions: Dictionary[int, Dictionary] = {}
+		var team_idx_cursor: int = 0
+		for p: Dictionary in players:
+			var pid: int = int(p.get("id", -1))
+			var tid: int = get_player_team_id(pid)
+			if pid < 0 or tid < 0:
+				continue
+			if not team_missions.has(tid):
+				var chosen_t: Dictionary = {}
+				for offset: int in range(pool.size()):
+					var cand: Dictionary = pool[(team_idx_cursor + offset) % pool.size()]
+					if not _check_secret_mission_condition(p, str(cand.get("id", ""))):
+						chosen_t = cand.duplicate(true)
+						break
+				if chosen_t.is_empty():
+					chosen_t = pool[team_idx_cursor % pool.size()].duplicate(true)
+				chosen_t["completed"] = false
+				chosen_t["team_id"] = tid
+				team_missions[tid] = chosen_t
+				team_idx_cursor += 1
+			_secret_missions[pid] = (team_missions[tid] as Dictionary).duplicate(true)
+		return
+
+	var cursor: int = 0
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
 		if pid < 0:
 			continue
-		var template: Dictionary = pool[i % pool.size()].duplicate(true)
-		template["completed"] = false
-		_secret_missions[pid] = template
+		var chosen: Dictionary = {}
+		for offset: int in range(pool.size()):
+			var cand: Dictionary = pool[(cursor + offset) % pool.size()]
+			if not _check_secret_mission_condition(p, str(cand.get("id", ""))):
+				chosen = cand.duplicate(true)
+				break
+		if chosen.is_empty():
+			chosen = pool[cursor % pool.size()].duplicate(true)
+		chosen["completed"] = false
+		_secret_missions[pid] = chosen
+		cursor += 1
 
 func get_secret_mission_for_player(player_id: int) -> Dictionary:
 	if _secret_missions.has(player_id):
@@ -1195,7 +1363,7 @@ func get_secret_mission_for_player(player_id: int) -> Dictionary:
 	return {}
 
 func get_local_secret_mission() -> Dictionary:
-	if _game_rules_mode != "dynamic" or not _match_active:
+	if _game_rules_mode == "classic" or not _dynamic_secret_missions or not _match_active:
 		return {}
 	if _is_network_client():
 		return _local_secret_mission.duplicate(true)
@@ -1205,10 +1373,14 @@ func get_local_secret_mission() -> Dictionary:
 		if not bool(active_p.get("is_bot", false)):
 			local_pid = int(active_p.get("id", -1))
 		else:
+			var human_count: int = 0
+			var sole_human_pid: int = -1
 			for p: Dictionary in players:
 				if not bool(p.get("is_bot", false)) and not bool(p.get("bankrupt", false)):
-					local_pid = int(p.get("id", -1))
-					break
+					human_count += 1
+					sole_human_pid = int(p.get("id", -1))
+			if human_count == 1:
+				local_pid = sole_human_pid
 	if local_pid >= 0:
 		return get_secret_mission_for_player(local_pid)
 	return {}
@@ -1236,14 +1408,40 @@ func _check_secret_mission_condition(player: Dictionary, mission_id: String) -> 
 			return comp_cnt >= 2
 		"LANDLORD":
 			return _count_player_monopolies(pid) >= 1
+		"ESTANCIA_REAL":
+			for tid: int in owned_props:
+				if property_buildings.get(tid, 0) >= 5:
+					return true
+			return false
+		"TERRAS_DIVERSAS":
+			var groups_owned: Dictionary[String, bool] = {}
+			for tid: int in owned_props:
+				if tid >= 0 and tid < tiles.size():
+					var t_d: Dictionary = tiles[tid]
+					if str(t_d.get("type", "")) == "PROPERTY":
+						var g_n: String = str(t_d.get("group", ""))
+						if g_n != "":
+							groups_owned[g_n] = true
+			return groups_owned.size() >= 4
+		"SETE_ESCRITURAS":
+			if owned_props.size() < 5:
+				return false
+			for tid: int in owned_props:
+				if mortgaged_tiles.get(tid, false):
+					return false
+			return true
 	return false
 
 func _evaluate_secret_missions() -> void:
-	if _game_rules_mode != "dynamic" or not _match_active or _is_network_client():
+	if _game_rules_mode == "classic" or not _dynamic_secret_missions or not _match_active or _is_network_client():
 		return
+	var completed_teams: Dictionary[int, bool] = {}
 	for p: Dictionary in players:
 		var pid: int = int(p.get("id", -1))
 		if pid < 0 or bool(p.get("bankrupt", false)) or not _secret_missions.has(pid):
+			continue
+		var p_tid: int = get_player_team_id(pid)
+		if is_team_mode() and p_tid >= 0 and completed_teams.has(p_tid):
 			continue
 		var m: Dictionary = _secret_missions[pid]
 		if bool(m.get("completed", false)):
@@ -1251,13 +1449,25 @@ func _evaluate_secret_missions() -> void:
 		var mid: String = str(m.get("id", ""))
 		if _check_secret_mission_condition(p, mid):
 			m["completed"] = true
+			if is_team_mode() and p_tid >= 0:
+				completed_teams[p_tid] = true
+				for ally: Dictionary in players:
+					var ally_id: int = int(ally.get("id", -1))
+					if get_player_team_id(ally_id) == p_tid and _secret_missions.has(ally_id):
+						(_secret_missions[ally_id] as Dictionary)["completed"] = true
 			var reward: int = int(m.get("reward", SECRET_MISSION_REWARD))
 			_adjust_player_money(p, reward)
 			var m_title: String = str(m.get("title", "Missão Secreta"))
-			_log_both("Missão Secreta cumprida! %s concluiu '%s' e recebeu +%d Pilas!" % [str(p.get("name", "Estanceiro")), m_title, reward])
+			var actor_lbl: String = ("Equipe %s" % str(p.get("team_name", ""))) if is_team_mode() else str(p.get("name", "Estanceiro"))
+			_log_both("Missão Secreta cumprida! %s concluiu '%s' e recebeu +%d Pilas!" % [actor_lbl, m_title, reward])
 			_play_sfx("victory")
-			if not bool(p.get("is_bot", false)):
-				var p_peer: int = int(p.get("peer_id", 1))
+			for target_p: Dictionary in players:
+				var tp_id: int = int(target_p.get("id", -1))
+				if tp_id != pid and not (is_team_mode() and are_allied_players(tp_id, pid)):
+					continue
+				if bool(target_p.get("is_bot", false)):
+					continue
+				var p_peer: int = int(target_p.get("peer_id", 1))
 				if _is_network_host() and p_peer > 1:
 					network.send_match_event_to_peer(p_peer, _active_net_session_id, "SECRET_MISSION", m.duplicate(true))
 					network.send_match_event_to_peer(p_peer, _active_net_session_id, "TOAST", {
@@ -1346,6 +1556,7 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 	return {
 		"tile_index": tile_idx,
 		"tile": tile,
+		"effective_house_cost": _get_effective_house_cost(tile),
 		"mortgage_value": _get_mortgage_value(tile),
 		"redeem_cost": _get_redeem_cost(tile),
 		"is_owned": is_owned,
@@ -1431,13 +1642,10 @@ func _build_portfolio_inspection_info(player_id: int) -> Dictionary:
 			rent_text = "Sem aluguel (hipotecada)"
 		elif tile_type == "COMPANY":
 			var mult: int = int(tile.get("multiplier", 50))
-			rent_text = "Aluguel: dados × P$ %d" % mult
+			var spring_tag: String = " (+20% Primavera)" if (_seasons_enabled and get_current_season_id() == "PRIMAVERA") else ""
+			rent_text = "Aluguel: dados × P$ %d%s" % [mult, spring_tag]
 		elif tile_type == "PROPERTY":
-			var rents: Array = tile.get("rent", [0])
-			var safe_lvl: int = clampi(b_lvl, 0, maxi(0, rents.size() - 1))
-			var rent_val: int = int(rents[safe_lvl]) if not rents.is_empty() else 0
-			if b_lvl == 0 and has_mono:
-				rent_val *= 2
+			var rent_val: int = _calculate_rent(tile, tid, player_id, 7)
 			rent_text = "Aluguel atual: P$ %d" % rent_val
 
 		var m_val: int = _get_mortgage_value(tile)
@@ -1479,6 +1687,7 @@ func _build_portfolio_inspection_info(player_id: int) -> Dictionary:
 		"can_manage_owner": can_manage_owner,
 		"pawn_id": str(target.get("pawn_id", "cuia")),
 		"pawn_name": str(target.get("pawn_name", "")),
+		"team_name": str(target.get("team_name", "")) if is_team_mode() else "",
 		"color": p_color,
 		"houses_total": houses_total,
 		"hotels_total": hotels_total,
@@ -1543,9 +1752,15 @@ func _is_human_input_blocked() -> bool:
 		return true
 	if _is_auction_active():
 		return true
-	if _is_online_match() and not _is_local_players_turn():
-		return true
+	if _is_online_match():
+		if not _is_local_players_turn():
+			return true
+		if _is_network_client() and Time.get_ticks_msec() < _client_action_lock_until_msec:
+			return true
 	return false
+
+func _lock_client_action(duration_ms: int = 650) -> void:
+	_client_action_lock_until_msec = Time.get_ticks_msec() + maxi(150, duration_ms)
 
 func _is_auction_active() -> bool:
 	return bool(_auction_state.get("active", false))
@@ -1554,6 +1769,7 @@ func _on_human_trade_offer_responded(offer_id: int, accepted: bool) -> void:
 	if not _match_active:
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("TRADE_RESPOND", {
 			"offer_id": offer_id,
 			"accept": accepted
@@ -1565,6 +1781,9 @@ func _on_human_auction_bid_submitted(bid_amount: int) -> void:
 	if not _match_active or not _is_auction_active():
 		return
 	if _is_network_client():
+		if Time.get_ticks_msec() < _client_action_lock_until_msec:
+			return
+		_lock_client_action()
 		network.send_action_to_host("AUCTION_BID", { "amount": bid_amount })
 		return
 	var bidder_id: int = _get_auction_current_bidder_id()
@@ -1574,6 +1793,9 @@ func _on_human_auction_pass_submitted() -> void:
 	if not _match_active or not _is_auction_active():
 		return
 	if _is_network_client():
+		if Time.get_ticks_msec() < _client_action_lock_until_msec:
+			return
+		_lock_client_action()
 		network.send_action_to_host("AUCTION_PASS", {})
 		return
 	var bidder_id: int = _get_auction_current_bidder_id()
@@ -1583,6 +1805,7 @@ func _on_human_roll_pressed() -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("ROLL", {})
 		return
 	roll_dice()
@@ -1591,6 +1814,7 @@ func _on_human_buy_pressed() -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("BUY", {})
 		return
 	buy_current_property()
@@ -1599,6 +1823,7 @@ func _on_human_decline_pressed() -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("DECLINE", {})
 		return
 	decline_buy_property()
@@ -1607,6 +1832,7 @@ func _on_human_bail_pressed() -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("BAIL", {})
 		return
 	pay_bail()
@@ -1615,6 +1841,7 @@ func _on_human_use_jail_card_pressed() -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("JAIL_CARD", {})
 		return
 	use_jail_free_card()
@@ -1623,12 +1850,13 @@ func _on_human_property_selected(tile_idx: int) -> void:
 	if _is_human_input_blocked():
 		return
 	_selected_property_tile = tile_idx
-	_sync_hud()
+	_sync_hud(false)
 
 func _on_human_build_pressed(tile_idx: int) -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("BUILD", { "tile_index": tile_idx })
 		return
 	build_on_property(tile_idx)
@@ -1637,6 +1865,7 @@ func _on_human_sell_building_pressed(tile_idx: int) -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("SELL_BUILDING", { "tile_index": tile_idx })
 		return
 	sell_building_on_property(tile_idx)
@@ -1645,6 +1874,7 @@ func _on_human_build_cart_applied(target_levels: Dictionary) -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("BUILD_CART", { "levels": target_levels.duplicate(true) })
 		return
 	apply_construction_cart(target_levels)
@@ -1653,6 +1883,7 @@ func _on_human_mortgage_pressed(tile_idx: int) -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("MORTGAGE", { "tile_index": tile_idx })
 		return
 	toggle_mortgage(tile_idx)
@@ -1661,6 +1892,7 @@ func _on_human_auction_owned_requested(tile_idx: int) -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("AUCTION_OWNED", { "tile_index": tile_idx })
 		return
 	start_owned_property_auction(tile_idx)
@@ -1670,7 +1902,10 @@ func _on_human_leave_to_bot_requested() -> void:
 		return
 	if _is_network_client():
 		network.send_action_to_host("RESIGN_TO_BOT", {})
-		network.disconnect_network("Você passou sua vaga para um [BOT] e saiu da sala.")
+		if network.has_method("flush_and_disconnect"):
+			await network.flush_and_disconnect("Você passou sua vaga para um [BOT] e saiu da sala.")
+		else:
+			network.disconnect_network("Você passou sua vaga para um [BOT] e saiu da sala.")
 		_reset_match_state()
 		if setup_screen != null:
 			setup_screen.open_screen()
@@ -1680,18 +1915,33 @@ func _on_human_leave_to_bot_requested() -> void:
 		resign_to_bot(target_pid)
 
 func _on_human_forfeit_requested() -> void:
-	if not _match_active or current_state == TurnState.GAME_OVER:
+	if not _match_active or current_state == TurnState.GAME_OVER or _is_animating:
+		return
+	var target_pid: int = _get_local_leave_candidate_id()
+	if is_team_mode() and target_pid >= 0 and _has_active_human_ally(target_pid):
+		_on_human_leave_to_bot_requested()
 		return
 	if _is_network_client():
 		network.send_action_to_host("FORFEIT", {})
-		network.disconnect_network("Você declarou desistência e saiu da sala.")
+		if network.has_method("flush_and_disconnect"):
+			await network.flush_and_disconnect("Você declarou desistência e saiu da sala.")
+		else:
+			network.disconnect_network("Você declarou desistência e saiu da sala.")
 		_reset_match_state()
 		if setup_screen != null:
 			setup_screen.open_screen()
 		return
-	var target_pid: int = _get_local_leave_candidate_id()
 	if target_pid >= 0:
 		forfeit_player(target_pid)
+
+func _has_active_human_ally(player_id: int) -> bool:
+	if not is_team_mode() or player_id < 0:
+		return false
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
+		if pid != player_id and are_allied_players(pid, player_id) and not bool(p.get("bankrupt", false)) and not bool(p.get("is_bot", false)):
+			return true
+	return false
 
 func _get_local_leave_candidate_id() -> int:
 	if players.is_empty():
@@ -1726,33 +1976,36 @@ func resign_to_bot(player_id: int) -> bool:
 	_log_both("%s saiu e passou a vaga para [BOT]." % p_name)
 	_last_tile_summary = "%s passou a vaga para [BOT]." % p_name
 	_broadcast_toast_event("Assumido por [BOT]", "%s deixou a mesa e agora joga como [BOT]." % p_name, "turn")
+	_resolve_pending_trade_for_new_bot(player_id)
 	_sync_hud()
 
 	var cur_pid: int = int(players[current_player_index].get("id", -1)) if (current_player_index >= 0 and current_player_index < players.size()) else -1
 	if _is_auction_active():
 		_maybe_step_auction_bot()
-	elif cur_pid == player_id:
+	elif cur_pid == player_id and current_state != TurnState.MOVING:
 		call_deferred("_maybe_start_bot_turn")
 	return true
 
 func forfeit_player(player_id: int) -> bool:
-	if not _match_active or current_state == TurnState.GAME_OVER or _is_network_client():
+	if not _match_active or current_state == TurnState.GAME_OVER or _is_network_client() or _is_animating:
 		return false
 	var target: Dictionary = _get_player_by_id(player_id)
 	if target.is_empty() or bool(target.get("bankrupt", false)):
 		return false
 
+	if is_team_mode() and _has_active_human_ally(player_id):
+		return resign_to_bot(player_id)
+
 	var p_name: String = str(target.get("name", "Estanceiro"))
-	var was_active: bool = (
-		current_player_index >= 0
-		and current_player_index < players.size()
-		and int(players[current_player_index].get("id", -1)) == player_id
-	)
+	var active_pid: int = int(players[current_player_index].get("id", -1)) if (current_player_index >= 0 and current_player_index < players.size()) else -1
+	var was_active: bool = (active_pid == player_id) or (is_team_mode() and are_allied_players(active_pid, player_id))
 	_log_both("%s declarou desistência da partida!" % p_name)
 	_last_creditor_id = -1
 	_check_bankruptcy(target, true, -1)
+	if _is_auction_active() and current_state != TurnState.GAME_OVER:
+		_remove_from_active_auction(player_id)
 	if current_state != TurnState.GAME_OVER and was_active:
-		_advance_turn_after_bankruptcy(player_id)
+		_advance_turn_after_bankruptcy(active_pid)
 	else:
 		_sync_hud()
 	return true
@@ -1761,6 +2014,7 @@ func _on_human_end_turn_pressed() -> void:
 	if _is_human_input_blocked():
 		return
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("END_TURN", {})
 		return
 	end_turn()
@@ -1770,6 +2024,7 @@ func _on_human_trade_executed(target_id: int, offer_tile: int, request_tile: int
 		return
 	var safe_waiver: int = clampi(rent_waiver_rounds, 0, DEFAULT_RENT_WAIVER_ROUNDS)
 	if _is_network_client():
+		_lock_client_action()
 		network.send_action_to_host("TRADE", {
 			"target_id": target_id,
 			"offer_tile": offer_tile,
@@ -1782,10 +2037,12 @@ func _on_human_trade_executed(target_id: int, offer_tile: int, request_tile: int
 
 func _log_both(msg: String) -> void:
 	print(msg)
+	if _collecting_initial_logs:
+		_pending_initial_logs.append(msg)
 	if hud != null:
 		hud.push_log(msg)
 	match_event_logged.emit(msg)
-	if _is_network_host() and _match_active and not _applying_remote_state:
+	if _is_network_host() and _match_active and not _applying_remote_state and not _collecting_initial_logs:
 		network.broadcast_match_event(_active_net_session_id, "LOG", { "msg": msg })
 
 func _broadcast_toast_event(title: String, detail: String, tone: String) -> void:
@@ -1855,12 +2112,13 @@ func _sync_active_player_highlight() -> void:
 	if current_player_index >= 0 and current_player_index < players.size():
 		board_view.set_active_player(int(players[current_player_index]["id"]))
 
-func _sync_board_visuals() -> void:
+func _sync_board_visuals(skip_tokens: bool = false) -> void:
 	if board_view == null:
 		return
 	board_view.update_ownership(property_owners, mortgaged_tiles)
 	board_view.update_buildings(property_buildings)
-	board_view.update_token_positions(players)
+	if not skip_tokens:
+		board_view.update_token_positions(players)
 	_sync_active_player_highlight()
 
 func _count_active_players() -> int:
@@ -1904,10 +2162,16 @@ func _get_building_sell_value(tile: Dictionary) -> int:
 	var house_cost: int = int(tile.get("house_cost", 50))
 	return floori(float(house_cost) * 0.5)
 
+func _get_effective_house_cost_multiplier() -> float:
+	if _seasons_enabled and get_current_season_id() == "OUTONO":
+		return 0.8
+	return 1.0
+
 func _get_effective_house_cost(tile: Dictionary) -> int:
 	var base_cost: int = int(tile.get("house_cost", 50))
-	if _seasons_enabled and get_current_season_id() == "OUTONO":
-		return maxi(20, roundi(float(base_cost) * 0.8))
+	var mult: float = _get_effective_house_cost_multiplier()
+	if mult < 1.0:
+		return maxi(20, roundi(float(base_cost) * mult))
 	return base_cost
 
 func _get_effective_pass_go_bonus() -> int:
@@ -1943,7 +2207,7 @@ func _can_open_trade() -> bool:
 	return valid_phase and _count_active_players() > 1
 
 func _can_roll_dice() -> bool:
-	if not _match_active or _is_animating or _is_auction_active() or players.is_empty() or tiles.is_empty():
+	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or players.is_empty() or tiles.is_empty():
 		return false
 	var player: Dictionary = players[current_player_index]
 	if bool(player.get("bankrupt", false)) or int(player.get("money", 0)) < 0:
@@ -1982,7 +2246,7 @@ func _get_max_liquidatable_cash(player_id: int) -> int:
 	return total
 
 func _can_end_turn() -> bool:
-	if not _match_active or _is_animating or _is_auction_active() or players.is_empty():
+	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or players.is_empty():
 		return false
 	if current_state == TurnState.GAME_OVER:
 		return false
@@ -2042,6 +2306,10 @@ func _get_group_tile_indices(group_name: String) -> Array[int]:
 	var list: Array[int] = []
 	if group_name == "":
 		return list
+	if _group_tile_cache.has(group_name):
+		for idx_var: Variant in (_group_tile_cache[group_name] as Array):
+			list.append(int(idx_var))
+		return list
 	for i: int in range(tiles.size()):
 		var t: Dictionary = tiles[i]
 		if str(t.get("type", "")) == "PROPERTY" and str(t.get("group", "")) == group_name:
@@ -2069,7 +2337,7 @@ func _group_has_buildings(tile_idx: int) -> bool:
 	return false
 
 func _can_build_on(player_id: int, tile_idx: int) -> bool:
-	if not _match_active or _is_animating or _is_auction_active() or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
+	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
 		return false
 	if tile_idx < 0 or tile_idx >= tiles.size():
 		return false
@@ -2139,7 +2407,7 @@ func _can_sell_building_on(player_id: int, tile_idx: int) -> bool:
 	return true
 
 func _can_toggle_mortgage(player_id: int, tile_idx: int) -> bool:
-	if not _match_active or _is_animating or _is_auction_active() or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
+	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
 		return false
 	if tile_idx < 0 or tile_idx >= tiles.size():
 		return false
@@ -2221,6 +2489,7 @@ func _advance_round_if_complete(finished_player_id: int) -> void:
 		return
 	current_round += 1
 	_acted_in_current_round.clear()
+	_record_net_worth_snapshot()
 	if not _rent_waiver_pacts.is_empty():
 		var surviving_pacts: Array[Dictionary] = []
 		for pact: Dictionary in _rent_waiver_pacts:
@@ -2253,7 +2522,7 @@ func _advance_round_if_complete(finished_player_id: int) -> void:
 	else:
 		_log_both("=== Rodada %d iniciada ===" % current_round)
 
-func _sync_hud() -> void:
+func _sync_hud(broadcast_net: bool = true) -> void:
 	if hud == null:
 		return
 	hud.set_round_info(current_round, is_market_push_round(), get_current_season_info())
@@ -2435,7 +2704,8 @@ func _sync_hud() -> void:
 				var p_info: Dictionary = _build_portfolio_inspection_info(open_port_pid)
 				if not p_info.is_empty():
 					hud.show_player_portfolio_modal(p_info)
-	_broadcast_state_if_host()
+	if broadcast_net:
+		_broadcast_state_if_host()
 
 func _maybe_start_bot_turn() -> void:
 	if _is_network_client():
@@ -2580,14 +2850,15 @@ func _run_bot_turn(expected_token: int) -> void:
 					tiles,
 					property_buildings,
 					current_round,
-					is_market_push_round()
+					is_market_push_round(),
+					_get_effective_house_cost_multiplier()
 				)
 				if build_tile >= 0:
 					_log_both(bot_ai.get_flavor_message("BUILD", bot_name))
 					build_on_property(build_tile)
 					continue
 
-			if bot_ai.should_end_turn(_can_end_turn(), false):
+			if _can_end_turn():
 				_log_both(bot_ai.get_flavor_message("END_TURN", bot_name))
 				end_turn()
 			break
@@ -2605,8 +2876,17 @@ func _run_bot_turn(expected_token: int) -> void:
 		elif _can_end_turn():
 			end_turn()
 		else:
+			var cur_bot: Dictionary = players[current_player_index]
+			var cur_bot_id: int = int(cur_bot.get("id", -1))
 			_is_bot_thinking = false
-			_sync_hud()
+			if int(cur_bot.get("money", 0)) < 0 and _has_liquidatable_assets(cur_bot_id) and actions_taken >= BOT_MAX_ACTIONS_PER_TURN:
+				call_deferred("_maybe_start_bot_turn")
+			elif int(cur_bot.get("money", 0)) < 0:
+				_check_bankruptcy(cur_bot, true)
+				if current_state != TurnState.GAME_OVER:
+					_advance_turn_after_bankruptcy(cur_bot_id)
+			else:
+				_sync_hud()
 	elif expected_token == _bot_turn_token:
 		_is_bot_thinking = false
 		_sync_hud()
@@ -2630,13 +2910,19 @@ func decline_buy_property() -> void:
 		return
 	var player: Dictionary = players[current_player_index]
 	var pos: int = int(player["position"])
+	var tile_name: String = str(tiles[pos]["name"]) if (pos >= 0 and pos < tiles.size()) else "Lote"
 	if pos >= 0 and pos < tiles.size():
-		_last_tile_summary = "%s recusou a compra de %s." % [str(player["name"]), str(tiles[pos]["name"])]
+		_last_tile_summary = "%s recusou a compra de %s." % [str(player["name"]), tile_name]
 	else:
 		_last_tile_summary = "%s recusou a compra." % str(player["name"])
 	_log_both(_last_tile_summary)
 	_finish_post_move_step(player)
 	_evaluate_secret_missions()
+	if _is_auction_on_decline_active() and pos >= 0 and pos < tiles.size() and not property_owners.has(pos):
+		var t_type: String = str(tiles[pos].get("type", ""))
+		if t_type == "PROPERTY" or t_type == "COMPANY":
+			if start_periodic_land_auction(pos, "Leilão Imediato!", "%s recusou %s — lote aberto em leilão!" % [str(player["name"]), tile_name]):
+				return
 	_sync_hud()
 	if hud != null:
 		hud.flash_action_feedback("warning")
@@ -2665,6 +2951,7 @@ func build_on_property(tile_idx: int) -> void:
 	if board_view != null:
 		board_view.update_buildings(property_buildings)
 		_broadcast_tile_pulse(tile_idx, Color("#FFD166"), "HOTEL!" if current_lvl == 4 else "+1 CASA")
+	_inc_match_stat(pid, "builds_made", 1)
 	_play_sfx("build")
 	_evaluate_secret_missions()
 	_sync_hud()
@@ -2684,17 +2971,46 @@ func sell_building_on_property(tile_idx: int) -> void:
 	var current_lvl: int = property_buildings.get(tile_idx, 0)
 
 	if current_lvl >= 5:
-		var houses_to_place: int = mini(4, bank_houses_left)
-		var levels_liquidated: int = 5 - houses_to_place
-		var refund: int = half_cost * levels_liquidated
-		bank_hotels_left += 1
-		bank_houses_left -= houses_to_place
-		property_buildings[tile_idx] = houses_to_place
-		_adjust_player_money(player, refund)
-		if houses_to_place == 4:
-			_log_both("%s vendeu o HOTEL de %s por %d Pilas (voltou para 4 casas)." % [str(player["name"]), str(tile["name"]), refund])
+		if bank_houses_left >= 4:
+			bank_hotels_left += 1
+			bank_houses_left -= 4
+			property_buildings[tile_idx] = 4
+			_adjust_player_money(player, half_cost)
+			_log_both("%s vendeu o HOTEL de %s por %d Pilas (voltou para 4 casas)." % [str(player["name"]), str(tile["name"]), half_cost])
 		else:
-			_log_both("Banco sem 4 casas em estoque! %s demoliu o HOTEL de %s para %d casa(s) e recebeu %d Pilas." % [str(player["name"]), str(tile["name"]), houses_to_place, refund])
+			# Sem 4 casas no Banco: reequilibra o grupo inteiro preservando diferenca <= 1 nivel
+			var group_name: String = str(tile.get("group", ""))
+			var g_indices: Array[int] = _get_group_tile_indices(group_name)
+			var existing_houses: int = 0
+			var hotels_in_group: int = 0
+			var cur_sum_levels: int = 0
+			for g_idx: int in g_indices:
+				var gl: int = clampi(property_buildings.get(g_idx, 0), 0, 5)
+				cur_sum_levels += gl
+				if gl >= 5:
+					hotels_in_group += 1
+				else:
+					existing_houses += gl
+			var total_houses_pool: int = mini(existing_houses + bank_houses_left, 4 * g_indices.size())
+			var n_lots: int = maxi(1, g_indices.size())
+			var base_lvl: int = floori(float(total_houses_pool) / float(n_lots))
+			var rem_houses: int = total_houses_pool - (base_lvl * n_lots)
+			var new_sum_levels: int = 0
+			for i_g: int in range(g_indices.size()):
+				var g_idx: int = g_indices[i_g]
+				var target_l: int = base_lvl + (1 if i_g < rem_houses else 0)
+				target_l = mini(target_l, clampi(property_buildings.get(g_idx, 0), 0, 4))
+				if target_l <= 0:
+					property_buildings.erase(g_idx)
+				else:
+					property_buildings[g_idx] = target_l
+				new_sum_levels += target_l
+			bank_hotels_left += hotels_in_group
+			bank_houses_left = existing_houses + bank_houses_left - new_sum_levels
+			var total_sold_levels: int = maxi(1, cur_sum_levels - new_sum_levels)
+			var total_refund: int = half_cost * total_sold_levels
+			_adjust_player_money(player, total_refund)
+			_log_both("Banco sem 4 casas: %s liquidou equilibradamente o grupo %s (+%d Pilas)." % [str(player["name"]), group_name, total_refund])
 	else:
 		var next_lvl: int = current_lvl - 1
 		bank_houses_left += 1
@@ -2704,11 +3020,13 @@ func sell_building_on_property(tile_idx: int) -> void:
 
 	if int(player["money"]) >= 0:
 		_last_creditor_id = -1
+		player["debt_creditor_id"] = -1
 
 	if board_view != null:
 		board_view.update_buildings(property_buildings)
 	_play_sfx("mortgage")
 	_check_post_liquidation_bankruptcy(player)
+	_evaluate_secret_missions()
 	if current_state != TurnState.GAME_OVER:
 		_sync_hud()
 	if hud != null:
@@ -2796,7 +3114,7 @@ func apply_construction_cart(raw_target_levels: Dictionary) -> bool:
 	if bank_houses_left - houses_delta < 0 or bank_hotels_left - hotels_delta < 0:
 		_log_both("Carrinho recusado: estoque insuficiente de casas/hotéis no Banco (32C / 12H).")
 		return false
-	if int(player["money"]) - net_cost < 0:
+	if net_cost > 0 and int(player["money"]) - net_cost < 0:
 		_log_both("Carrinho recusado: saldo insuficiente para confirmar as obras.")
 		return false
 
@@ -2806,14 +3124,16 @@ func apply_construction_cart(raw_target_levels: Dictionary) -> bool:
 	_adjust_player_money(player, -net_cost)
 	if int(player["money"]) >= 0:
 		_last_creditor_id = -1
+		player["debt_creditor_id"] = -1
 
 	for tid: int in target_levels.keys():
+		var old_lvl_t: int = property_buildings.get(tid, 0)
 		var new_lvl: int = target_levels[tid]
 		if new_lvl <= 0:
 			property_buildings.erase(tid)
 		else:
 			property_buildings[tid] = new_lvl
-		if board_view != null:
+		if board_view != null and new_lvl != old_lvl_t:
 			_broadcast_tile_pulse(tid, Color("#FFD166") if new_lvl >= 5 else Color("#52B788"), "HOTEL!" if new_lvl >= 5 else "OBRAS!")
 
 	if board_view != null:
@@ -2854,11 +3174,13 @@ func toggle_mortgage(tile_idx: int) -> void:
 
 	if int(player["money"]) >= 0:
 		_last_creditor_id = -1
+		player["debt_creditor_id"] = -1
 
 	if board_view != null:
 		board_view.update_ownership(property_owners, mortgaged_tiles)
 	_play_sfx("build" if was_mortgaged else "mortgage")
 	_check_post_liquidation_bankruptcy(player)
+	_evaluate_secret_missions()
 	if current_state != TurnState.GAME_OVER:
 		_sync_hud()
 	if hud != null:
@@ -2990,6 +3312,9 @@ func roll_dice() -> void:
 				current_state = TurnState.MANAGEMENT
 		_is_animating = false
 		_sync_hud()
+		if _pending_bot_after_move or (_is_current_player_bot() and not _is_bot_thinking):
+			_pending_bot_after_move = false
+			call_deferred("_maybe_start_bot_turn")
 		return
 
 	if is_double:
@@ -3018,6 +3343,9 @@ func roll_dice() -> void:
 		_finish_post_move_step(player)
 
 	_sync_hud()
+	if _pending_bot_after_move or (_is_current_player_bot() and not _is_bot_thinking):
+		_pending_bot_after_move = false
+		call_deferred("_maybe_start_bot_turn")
 
 func move_player(player: Dictionary, steps: int, allow_pass_go: bool = true, dice_sum: int = 0) -> void:
 	if tiles.is_empty():
@@ -3046,15 +3374,62 @@ func move_player(player: Dictionary, steps: int, allow_pass_go: bool = true, dic
 		_adjust_player_money(player, bonus)
 		if int(player["money"]) >= 0:
 			_last_creditor_id = -1
+			player["debt_creditor_id"] = -1
 		_log_both("Cruzou o Galpão Central! Ganhou %d Pilas." % bonus)
 		if board_view != null:
-			board_view.play_tile_pulse(0, Color("#52B788"), "+P$ %d" % bonus)
-		if hud != null:
-			hud.show_event_toast("Galpão Central!", "%s recebeu +%d Pilas pela volta." % [str(player["name"]), bonus], "positive")
+			_broadcast_tile_pulse(0, Color("#52B788"), "+P$ %d" % bonus)
+		_broadcast_toast_event("Galpão Central!", "%s recebeu +%d Pilas pela volta." % [str(player["name"]), bonus], "positive")
+		_evaluate_secret_missions()
 
 	var landed_tile: Dictionary = tiles[new_pos]
 	_log_both("%s parou em [%d] %s." % [str(player["name"]), new_pos, str(landed_tile["name"])])
 	await evaluate_tile(player, landed_tile, new_pos, dice_sum)
+
+func _get_rival_representatives(actor_id: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var seen_teams: Dictionary[int, bool] = {}
+	for other: Dictionary in players:
+		var other_id: int = int(other.get("id", -1))
+		if other_id < 0 or are_allied_players(other_id, actor_id) or bool(other.get("bankrupt", false)):
+			continue
+		if is_team_mode():
+			var tid: int = get_player_team_id(other_id)
+			if tid >= 0:
+				if seen_teams.has(tid):
+					continue
+				seen_teams[tid] = true
+		result.append(other)
+	return result
+
+func _pay_player_or_bankrupt(payer: Dictionary, creditor: Dictionary, amount: int) -> int:
+	if amount <= 0 or payer.is_empty():
+		return 0
+	var payer_id: int = int(payer.get("id", -1))
+	var creditor_id: int = int(creditor.get("id", -1)) if not creditor.is_empty() else -1
+	var cash_before: int = int(payer.get("money", 0))
+	var max_liq: int = _get_max_liquidatable_cash(payer_id)
+	var will_bankrupt_immediately: bool = (cash_before - amount + max_liq) < 0
+
+	if will_bankrupt_immediately:
+		# Nunca cria dinheiro do nada: credor recebe apenas o caixa real disponível do devedor
+		var real_paid: int = maxi(0, cash_before)
+		_adjust_player_money(payer, -amount)
+		if real_paid > 0 and not creditor.is_empty():
+			_adjust_player_money(creditor, real_paid)
+		if creditor_id >= 0:
+			_last_creditor_id = creditor_id
+			payer["debt_creditor_id"] = creditor_id
+		_check_bankruptcy(payer, true, creditor_id)
+		return real_paid
+
+	_adjust_player_money(payer, -amount)
+	if not creditor.is_empty():
+		_adjust_player_money(creditor, amount)
+	if int(payer.get("money", 0)) < 0 and creditor_id >= 0:
+		_last_creditor_id = creditor_id
+		payer["debt_creditor_id"] = creditor_id
+	_check_bankruptcy(payer, false, creditor_id)
+	return amount
 
 func _calculate_rent(tile: Dictionary, pos: int, owner_id: int, dice_sum: int) -> int:
 	if mortgaged_tiles.get(pos, false):
@@ -3119,30 +3494,33 @@ func evaluate_tile(player: Dictionary, tile: Dictionary, pos: int, dice_sum: int
 					var partner_name: String = str(_get_player_by_id(owner_id).get("name", "Parceiro"))
 					_last_tile_summary = "Parceria Campeira (%s • %d rod.): %s sem aluguel!" % [partner_name, rounds_rem, str(tile["name"])]
 					_log_both("Contrato de Parceria ativo (%s x %s, %d rod. restante(s)): isenção de aluguel em %s!" % [str(player["name"]), partner_name, rounds_rem, str(tile["name"])])
-					if hud != null:
-						hud.show_event_toast("Parceria Campeira!", "Isenção temporária de aluguel em %s (%d rod.)." % [str(tile["name"]), rounds_rem], "turn")
+					_broadcast_toast_event("Parceria Campeira!", "Isenção temporária de aluguel em %s (%d rod.)." % [str(tile["name"]), rounds_rem], "turn")
 					current_state = TurnState.MANAGEMENT
 				else:
 					var owner: Dictionary = _get_player_by_id(owner_id)
-					var rent_amount: int = _calculate_rent(tile, pos, owner_id, dice_sum)
-					if rent_amount <= 0:
-						_last_tile_summary = "%s está hipotecada! Nenhum aluguel cobrado." % str(tile["name"])
+					var rent_suspended_in_jail: bool = false
+					if not bool(_house_rules.get("rent_in_jail", true)):
+						rent_suspended_in_jail = _is_owner_side_in_jail(owner_id)
+					if rent_suspended_in_jail:
+						_last_tile_summary = "Dono no Xadrez — %s sem aluguel pela Regra da Casa!" % str(tile["name"])
 						_log_both(_last_tile_summary)
 					else:
-						_adjust_player_money(player, -rent_amount)
-						if not owner.is_empty():
-							_adjust_player_money(owner, rent_amount)
-						if int(player["money"]) < 0:
-							_last_creditor_id = owner_id
-						var owner_name: String = str(owner.get("name", "Banco"))
-						_last_tile_summary = "Pagou %d Pilas de aluguel em %s para %s!" % [rent_amount, str(tile["name"]), owner_name]
-						_log_both(_last_tile_summary)
-						_play_sfx("pay")
-						if board_view != null:
-							board_view.play_tile_pulse(pos, Color("#FF6B6B"), "-P$ %d" % rent_amount)
-						if hud != null:
-							hud.show_event_toast("Aluguel Pago!", "%s pagou %d Pilas para %s." % [str(player["name"]), rent_amount, owner_name], "negative")
-						_check_bankruptcy(player, false)
+						var rent_amount: int = _calculate_rent(tile, pos, owner_id, dice_sum)
+						if rent_amount <= 0:
+							_last_tile_summary = "%s está hipotecada! Nenhum aluguel cobrado." % str(tile["name"])
+							_log_both(_last_tile_summary)
+						else:
+							var actual_paid: int = _pay_player_or_bankrupt(player, owner, rent_amount)
+							_inc_match_stat(landing_pid, "rent_paid", actual_paid)
+							_inc_match_stat(owner_id, "rent_collected", actual_paid)
+							var owner_name: String = str(owner.get("name", "Banco"))
+							_last_tile_summary = "Pagou %d Pilas de aluguel em %s para %s!" % [actual_paid, str(tile["name"]), owner_name]
+							_log_both(_last_tile_summary)
+							_play_sfx("pay")
+							if board_view != null:
+								_broadcast_tile_pulse(pos, Color("#FF6B6B"), "-P$ %d" % actual_paid)
+							_broadcast_toast_event("Aluguel Pago!", "%s pagou %d Pilas para %s." % [str(player["name"]), actual_paid, owner_name], "negative")
+							_evaluate_secret_missions()
 					if current_state != TurnState.GAME_OVER:
 						current_state = TurnState.MANAGEMENT
 		"TAX":
@@ -3150,13 +3528,13 @@ func evaluate_tile(player: Dictionary, tile: Dictionary, pos: int, dice_sum: int
 			_adjust_player_money(player, -tax)
 			if int(player["money"]) < 0:
 				_last_creditor_id = -1
+				player["debt_creditor_id"] = -1
 			_last_tile_summary = "%s: pagou %d Pilas." % [str(tile["name"]), tax]
 			_log_both(_last_tile_summary)
 			_play_sfx("pay")
 			if board_view != null:
-				board_view.play_tile_pulse(pos, Color("#FF6B6B"), "-P$ %d" % tax)
-			if hud != null:
-				hud.show_event_toast(str(tile["name"]), "%s pagou %d Pilas ao Banco." % [str(player["name"]), tax], "negative")
+				_broadcast_tile_pulse(pos, Color("#FF6B6B"), "-P$ %d" % tax)
+			_broadcast_toast_event(str(tile["name"]), "%s pagou %d Pilas ao Banco." % [str(player["name"]), tax], "negative")
 			_check_bankruptcy(player, false)
 			if current_state != TurnState.GAME_OVER:
 				current_state = TurnState.MANAGEMENT
@@ -3182,21 +3560,17 @@ func _trigger_20_setembro_event(player: Dictionary, pos: int) -> void:
 	current_state = TurnState.MANAGEMENT
 
 	var auc_tile: int = _pick_periodic_auction_tile()
-	if auc_tile >= 0 and start_periodic_land_auction(auc_tile):
+	if auc_tile >= 0:
 		var auc_name: String = str(tiles[auc_tile].get("name", "Terreno"))
-		_last_tile_summary = "20 de Setembro! %s convocou Leilão Farroupilha por %s!" % [p_name, auc_name]
-		_log_both("Festa de 20 de Setembro! %s abriu o Acampamento de Remates para leiloar %s!" % [p_name, auc_name])
-		_broadcast_toast_event("Feriadão de 20 de Setembro!", "%s convocou Leilão Farroupilha por %s!" % [p_name, auc_name], "chance")
-		return
+		if start_periodic_land_auction(auc_tile, "Feriadão de 20 de Setembro!", "%s abriu Leilão Farroupilha por %s!" % [p_name, auc_name]):
+			_last_tile_summary = "20 de Setembro! %s convocou Leilão Farroupilha por %s!" % [p_name, auc_name]
+			return
 
 	var payer_contrib: int = 20
 	var active_pid: int = int(player.get("id", -1))
 	var collected_total: int = 0
 	var contributors_count: int = 0
-	for other: Dictionary in players:
-		var other_id: int = int(other.get("id", -1))
-		if are_allied_players(other_id, active_pid) or bool(other.get("bankrupt", false)):
-			continue
+	for other: Dictionary in _get_rival_representatives(active_pid):
 		if int(other.get("money", 0)) >= payer_contrib:
 			_adjust_player_money(other, -payer_contrib)
 			_adjust_player_money(player, payer_contrib)
@@ -3206,17 +3580,21 @@ func _trigger_20_setembro_event(player: Dictionary, pos: int) -> void:
 	if collected_total > 0:
 		if int(player.get("money", 0)) >= 0:
 			_last_creditor_id = -1
+			player["debt_creditor_id"] = -1
 		_last_tile_summary = "20 de Setembro! Rateio de Chimarrão rendeu +%d Pilas para %s!" % [collected_total, p_name]
-		_log_both("Festa de 20 de Setembro! Rateio de Chimarrão no Galpão: %d estanceiro(s) contribuíram com %d Pilas cada (+%d Pilas para %s)." % [contributors_count, payer_contrib, collected_total, p_name])
+		_log_both("Festa de 20 de Setembro! Rateio de Chimarrão no Galpão: %d lado(s) contribuíram com %d Pilas cada (+%d Pilas para %s)." % [contributors_count, payer_contrib, collected_total, p_name])
 		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Rateio de Chimarrão no Galpão: %s recebeu +%d Pilas!" % [p_name, collected_total], "chance")
+		_evaluate_secret_missions()
 	else:
 		var bank_gift: int = 50
 		_adjust_player_money(player, bank_gift)
 		if int(player.get("money", 0)) >= 0:
 			_last_creditor_id = -1
+			player["debt_creditor_id"] = -1
 		_last_tile_summary = "20 de Setembro! %s recebeu pró-labore farroupilha de +%d Pilas!" % [p_name, bank_gift]
 		_log_both("Festa de 20 de Setembro! Sem lotes para leilão nem rateio — %s recebeu +%d Pilas da Semana Farroupilha." % [p_name, bank_gift])
 		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Semana Farroupilha: %s ganhou +%d Pilas." % [p_name, bank_gift], "chance")
+		_evaluate_secret_missions()
 
 func _resolve_seasonal_card_amount(card: Dictionary) -> Dictionary:
 	var match_s: String = str(card.get("season_match", ""))
@@ -3268,6 +3646,7 @@ func _draw_chance_card(player: Dictionary) -> void:
 		return
 
 	var session_token: int = _match_session_token
+	_inc_match_stat(int(player.get("id", -1)), "chance_cards_drawn", 1)
 	var card: Dictionary = chance_cards.pop_front()
 	var card_type: String = str(card.get("type", ""))
 	if card_type != "GET_OUT_OF_JAIL_FREE":
@@ -3323,6 +3702,8 @@ func _draw_chance_card(player: Dictionary) -> void:
 			_adjust_player_money(player, amt)
 			if int(player["money"]) >= 0:
 				_last_creditor_id = -1
+				player["debt_creditor_id"] = -1
+			_evaluate_secret_missions()
 			current_state = TurnState.MANAGEMENT
 		"SEASONAL_GAIN":
 			var sg_info: Dictionary = _resolve_seasonal_card_amount(card)
@@ -3330,8 +3711,10 @@ func _draw_chance_card(player: Dictionary) -> void:
 			_adjust_player_money(player, sg_amt)
 			if int(player["money"]) >= 0:
 				_last_creditor_id = -1
+				player["debt_creditor_id"] = -1
 			if bool(sg_info.get("matched", false)):
 				_log_both("Bônus de Estação (%s)! %s recebeu %d Pilas." % [str(get_current_season_info().get("label", "")), str(player["name"]), sg_amt])
+			_evaluate_secret_missions()
 			current_state = TurnState.MANAGEMENT
 		"PAY_MONEY":
 			var amt: int = int(card.get("amount", 0))
@@ -3358,9 +3741,12 @@ func _draw_chance_card(player: Dictionary) -> void:
 			_adjust_player_money(player, bonus)
 			if int(player["money"]) >= 0:
 				_last_creditor_id = -1
+				player["debt_creditor_id"] = -1
 			if board_view != null:
 				board_view.update_token_positions(players)
+				_broadcast_tile_pulse(0, Color("#52B788"), "+P$ %d" % bonus)
 			_log_both("%s recebeu %d Pilas no Galpão Central!" % [str(player["name"]), bonus])
+			_evaluate_secret_missions()
 			current_state = TurnState.MANAGEMENT
 		"GO_TO_JAIL":
 			send_to_jail(player)
@@ -3407,37 +3793,35 @@ func _draw_chance_card(player: Dictionary) -> void:
 			var per_player: int = int(card.get("amount", 50))
 			var collector_id: int = int(player["id"])
 			var collected_total: int = 0
-			for other: Dictionary in players:
-				var other_id: int = int(other.get("id", -1))
-				if are_allied_players(other_id, collector_id) or bool(other.get("bankrupt", false)):
+			for other: Dictionary in _get_rival_representatives(collector_id):
+				if bool(other.get("bankrupt", false)):
 					continue
-				_adjust_player_money(other, -per_player)
-				_adjust_player_money(player, per_player)
-				collected_total += per_player
-				if int(other["money"]) < 0:
-					_check_bankruptcy(other, false, collector_id)
-					if current_state == TurnState.GAME_OVER:
-						break
+				collected_total += _pay_player_or_bankrupt(other, player, per_player)
+				if current_state == TurnState.GAME_OVER:
+					break
 			if int(player["money"]) >= 0:
 				_last_creditor_id = -1
-			_log_both("%s arrecadou %d Pilas no total dos demais estanceiros!" % [str(player["name"]), collected_total])
+				player["debt_creditor_id"] = -1
+			var side_lbl_c: String = "equipe adversária" if is_team_mode() else "estanceiro"
+			_log_both("%s arrecadou %d Pilas no total (até P$ %d por %s)!" % [str(player["name"]), collected_total, per_player, side_lbl_c])
+			_evaluate_secret_missions()
 			if current_state != TurnState.GAME_OVER and not bool(player.get("bankrupt", false)):
 				current_state = TurnState.MANAGEMENT
 		"PAY_ALL":
 			var per_player: int = int(card.get("amount", 50))
 			var payer_id: int = int(player["id"])
 			var paid_total: int = 0
-			for other: Dictionary in players:
-				var other_id: int = int(other.get("id", -1))
-				if are_allied_players(other_id, payer_id) or bool(other.get("bankrupt", false)):
-					continue
+			for other: Dictionary in _get_rival_representatives(payer_id):
 				_adjust_player_money(other, per_player)
 				paid_total += per_player
 			_adjust_player_money(player, -paid_total)
 			if int(player["money"]) < 0:
 				_last_creditor_id = -1
-			_log_both("%s pagou %d Pilas no total (%d Pilas para cada estanceiro ativo)." % [str(player["name"]), paid_total, per_player])
+				player["debt_creditor_id"] = -1
+			var side_lbl_p: String = "equipe adversária" if is_team_mode() else "estanceiro ativo"
+			_log_both("%s pagou %d Pilas no total (%d Pilas para cada %s)." % [str(player["name"]), paid_total, per_player, side_lbl_p])
 			_check_bankruptcy(player, false)
+			_evaluate_secret_missions()
 			if current_state != TurnState.GAME_OVER and not bool(player.get("bankrupt", false)):
 				current_state = TurnState.MANAGEMENT
 		_:
@@ -3473,7 +3857,10 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 			current_state = TurnState.MANAGEMENT
 	_log_both("Quebrou a banca! %s faliu e saiu da rodada." % str(player["name"]))
 
-	var effective_creditor_id: int = _last_creditor_id if creditor_override == -2 else creditor_override
+	var effective_creditor_id: int = creditor_override
+	if effective_creditor_id == -2:
+		var saved_debt_cid: int = int(player.get("debt_creditor_id", -1))
+		effective_creditor_id = saved_debt_cid if saved_debt_cid >= 0 else _last_creditor_id
 	var creditor: Dictionary = {}
 	if effective_creditor_id >= 0 and effective_creditor_id != target_pid:
 		var candidate: Dictionary = _get_player_by_id(effective_creditor_id)
@@ -3486,12 +3873,20 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 	else:
 		for p_v: Variant in player.get("properties", []):
 			props_to_process.append(int(p_v))
+	var held_cards: int = 0
 	if is_team_mode():
 		var loser_tid: int = get_player_team_id(target_pid)
 		for member: Dictionary in players:
 			if int(member.get("team_id", -1)) == loser_tid:
 				member["bankrupt"] = true
+				member["debt_creditor_id"] = -1
 				(member["properties"] as Array).clear()
+				held_cards += int(member.get("jail_free_cards", 0))
+				member["jail_free_cards"] = 0
+	else:
+		player["debt_creditor_id"] = -1
+		held_cards = int(player.get("jail_free_cards", 0))
+		player["jail_free_cards"] = 0
 	var transferred_count: int = 0
 	for tid: int in props_to_process:
 		var lvl: int = property_buildings.get(tid, 0)
@@ -3514,9 +3909,7 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 	if not is_team_mode():
 		(player["properties"] as Array).clear()
 
-	var held_cards: int = int(player.get("jail_free_cards", 0))
 	if held_cards > 0:
-		player["jail_free_cards"] = 0
 		if not creditor.is_empty():
 			creditor["jail_free_cards"] = int(creditor.get("jail_free_cards", 0)) + held_cards
 		else:
@@ -3525,12 +3918,24 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 					var ret_card: Dictionary = _held_jail_cards.pop_front()
 					chance_cards.append(ret_card)
 
+	# Remove parcerias envolvendo o falido ou sua equipe
+	if not _rent_waiver_pacts.is_empty():
+		var cleaned_pacts: Array[Dictionary] = []
+		for pact: Dictionary in _rent_waiver_pacts:
+			var pa: int = int(pact.get("a", -1))
+			var pb: int = int(pact.get("b", -1))
+			if are_allied_players(pa, target_pid) or are_allied_players(pb, target_pid):
+				continue
+			cleaned_pacts.append(pact)
+		_rent_waiver_pacts = cleaned_pacts
+
 	if is_active_turn_player:
 		_last_creditor_id = -1
 
 	if not creditor.is_empty():
 		if transferred_count > 0:
 			_log_both("Credor %s recebeu %d escritura(s) de %s (hipotecas preservadas, construções devolvidas ao banco)." % [str(creditor["name"]), transferred_count, str(player["name"])])
+			_evaluate_secret_missions()
 	else:
 		_log_both("As propriedades de %s foram devolvidas livres ao Banco." % str(player["name"]))
 
@@ -3570,7 +3975,6 @@ func _trigger_victory(winner_player: Dictionary, custom_summary: String = "", vi
 		_last_tile_summary = "Vitória de %s! Dominou os pampas!" % last_winner
 	_log_both(_last_tile_summary)
 	_sync_active_player_highlight()
-	_sync_hud()
 	if not winner_player.is_empty():
 		var w_prop_ids: Array[int] = _get_actor_or_team_properties(w_id)
 		var w_houses: int = 0
@@ -3588,6 +3992,7 @@ func _trigger_victory(winner_player: Dictionary, custom_summary: String = "", vi
 					var m_lbl: String = "%s [BOT]" % str(tm.get("name", "")) if bool(tm.get("is_bot", false)) else str(tm.get("name", ""))
 					team_member_names.append(m_lbl)
 		var w_color: Color = Color(w_team_hex) if w_team_hex != "" else (board_view.get_player_color(w_id) if board_view != null else Color("#E9C46A"))
+		var shown_rounds: int = _round_limit if (_round_limit > 0 and current_round > _round_limit) else current_round
 		var victory_info: Dictionary = {
 			"name": str(winner_player.get("name", "Campeão")),
 			"is_bot": bool(winner_player.get("is_bot", false)),
@@ -3607,29 +4012,77 @@ func _trigger_victory(winner_player: Dictionary, custom_summary: String = "", vi
 			"properties_count": w_prop_ids.size(),
 			"houses_count": w_houses,
 			"hotels_count": w_hotels,
-			"rounds_played": current_round,
-			"total_players": players.size()
+			"rounds_played": shown_rounds,
+			"total_players": players.size(),
+			"team_rankings": _build_team_rankings(),
+			"match_awards": _build_match_awards()
 		}
 		_last_victory_info = victory_info.duplicate(true)
+		if not _is_online_match():
+			clear_local_autosave()
+		_sync_hud()
 		if hud != null:
 			hud.show_victory_modal(victory_info)
 		match_finished.emit(victory_info.duplicate(true))
-		var human_won: bool = false
-		if not _is_network_client():
-			for pl_w: Dictionary in players:
-				var pl_wid: int = int(pl_w.get("id", -1))
-				if not bool(pl_w.get("is_bot", false)) and are_allied_players(pl_wid, w_id):
-					human_won = true
-					break
-		if human_won:
-			unlock_trophy("primeiro_galpao")
-			if int(victory_info.get("net_worth", 0)) >= 10000:
-				unlock_trophy("rei_da_soja")
-			if is_team_mode():
-				unlock_trophy("esquadrao_pampa")
-			if _game_rules_mode == "dynamic":
-				unlock_trophy("campeao_inverno")
-		_broadcast_state_if_host()
+		_award_victory_trophies_for_local(victory_info, w_id)
+	else:
+		if not _is_online_match():
+			clear_local_autosave()
+		_sync_hud()
+
+func _is_local_human_player(player_id: int) -> bool:
+	var p: Dictionary = _get_player_by_id(player_id)
+	if p.is_empty() or bool(p.get("is_bot", false)):
+		return false
+	if _is_online_match():
+		var local_peer: int = network.get_local_peer_id() if network != null else 1
+		return int(p.get("peer_id", 1)) == local_peer
+	return true
+
+func _award_trophy_to_player(player_id: int, trophy_id: String) -> void:
+	if player_id < 0 or trophy_id == "":
+		return
+	var p: Dictionary = _get_player_by_id(player_id)
+	if p.is_empty() or bool(p.get("is_bot", false)):
+		return
+	if _is_local_human_player(player_id):
+		unlock_trophy(trophy_id)
+	elif _is_network_host():
+		var peer_id: int = int(p.get("peer_id", 1))
+		if peer_id > 1 and network != null:
+			network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": trophy_id })
+
+func _award_victory_trophies_for_local(victory_info: Dictionary, winner_id: int) -> void:
+	var local_won: bool = false
+	for pl_w: Dictionary in players:
+		var pl_wid: int = int(pl_w.get("id", -1))
+		if not _is_local_human_player(pl_wid):
+			continue
+		if are_allied_players(pl_wid, winner_id):
+			local_won = true
+			break
+	if local_won:
+		unlock_trophy("primeiro_galpao")
+		if int(victory_info.get("net_worth", 0)) >= 10000:
+			unlock_trophy("rei_da_soja")
+		if is_team_mode():
+			unlock_trophy("esquadrao_pampa")
+		if _is_accelerated_rules_mode():
+			unlock_trophy("campeao_inverno")
+	elif _is_network_host():
+		for pl_w: Dictionary in players:
+			var pl_wid: int = int(pl_w.get("id", -1))
+			if bool(pl_w.get("is_bot", false)) or not are_allied_players(pl_wid, winner_id):
+				continue
+			var peer_id: int = int(pl_w.get("peer_id", 1))
+			if peer_id > 1 and network != null:
+				network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "primeiro_galpao" })
+				if int(victory_info.get("net_worth", 0)) >= 10000:
+					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "rei_da_soja" })
+				if is_team_mode():
+					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "esquadrao_pampa" })
+				if _is_accelerated_rules_mode():
+					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "campeao_inverno" })
 
 func _count_player_monopolies(player_id: int) -> int:
 	var groups_seen: Dictionary[String, bool] = {}
@@ -3656,11 +4109,11 @@ func _compute_player_net_worth(player: Dictionary) -> int:
 		worth += _get_mortgage_value(tile) if mortgaged_tiles.get(tid, false) else price
 		var b_lvl: int = clampi(property_buildings.get(tid, 0), 0, 5)
 		if b_lvl > 0:
-			worth += b_lvl * int(tile.get("house_cost", 50))
+			worth += b_lvl * mini(int(tile.get("house_cost", 50)), _get_effective_house_cost(tile))
 	return worth
 
 func _check_dynamic_victory_conditions() -> bool:
-	if _game_rules_mode != "dynamic" or not _match_active or current_state == TurnState.GAME_OVER:
+	if not _is_accelerated_rules_mode() or not _match_active or current_state == TurnState.GAME_OVER:
 		return false
 
 	for p: Dictionary in players:
@@ -3734,6 +4187,7 @@ func send_to_jail(player: Dictionary) -> void:
 	player["jail_turns"] = 0
 	doubles_count = 0
 	_has_extra_roll = false
+	_inc_match_stat(int(player.get("id", -1)), "jail_visits", 1)
 	if board_view != null:
 		board_view.update_token_positions(players)
 		_broadcast_tile_pulse(jail_idx, Color("#FF595E"), "PRO XADREZ!")
@@ -3772,8 +4226,9 @@ func _advance_turn_after_bankruptcy(finished_player_id: int) -> void:
 
 	var next_p: Dictionary = players[current_player_index]
 	if int(next_p.get("money", 0)) < 0 and not bool(next_p.get("bankrupt", false)):
+		_last_creditor_id = int(next_p.get("debt_creditor_id", -1))
 		if not _has_liquidatable_assets(int(next_p["id"])):
-			_check_bankruptcy(next_p, true)
+			_check_bankruptcy(next_p, true, _last_creditor_id)
 			if current_state == TurnState.GAME_OVER:
 				return
 			_advance_turn_after_bankruptcy(int(next_p["id"]))
@@ -3787,6 +4242,8 @@ func _advance_turn_after_bankruptcy(finished_player_id: int) -> void:
 	_log_both("Vez de %s, tchê!" % str(next_p["name"]))
 	_sync_active_player_highlight()
 	_sync_hud()
+	if not _is_online_match() and _match_active and current_state != TurnState.GAME_OVER:
+		save_local_autosave()
 	if hud != null:
 		hud.flash_action_feedback("turn")
 	if _pending_periodic_auction:
@@ -3807,7 +4264,14 @@ func end_turn() -> void:
 	if current_state == TurnState.EVALUATING:
 		var pos: int = int(current_player["position"])
 		if pos >= 0 and pos < tiles.size():
-			_log_both("%s passou sem comprar %s." % [str(current_player["name"]), str(tiles[pos]["name"])])
+			var e_tile_name: String = str(tiles[pos]["name"])
+			_log_both("%s passou sem comprar %s." % [str(current_player["name"]), e_tile_name])
+			if _is_auction_on_decline_active() and not property_owners.has(pos):
+				var et_type: String = str(tiles[pos].get("type", ""))
+				if et_type == "PROPERTY" or et_type == "COMPANY":
+					current_state = TurnState.MANAGEMENT
+					if start_periodic_land_auction(pos, "Leilão Imediato!", "%s recusou %s — lote aberto em leilão!" % [str(current_player["name"]), e_tile_name]):
+						return
 
 	if int(current_player["money"]) < 0 and not bool(current_player.get("bankrupt", false)):
 		if _has_liquidatable_assets(int(current_player["id"])):
@@ -3932,6 +4396,8 @@ func propose_trade(target_id: int, offer_tile: int, request_tile: int, cash_delt
 		"request_tile": request_tile,
 		"cash_delta": cash_delta,
 		"rent_waiver_rounds": safe_waiver,
+		"offer_mortgaged": mortgaged_tiles.get(offer_tile, false) if offer_tile >= 0 else false,
+		"request_mortgaged": mortgaged_tiles.get(request_tile, false) if request_tile >= 0 else false,
 		"gives_text": " + ".join(sender_items) if not sender_items.is_empty() else "Nada",
 		"receives_text": " + ".join(target_items) if not target_items.is_empty() else "Nada"
 	}
@@ -3972,12 +4438,59 @@ func respond_to_trade_offer(offer_id: int, accepted: bool) -> void:
 	var req_tile: int = int(offer.get("request_tile", -1))
 	var cash_delta: int = int(offer.get("cash_delta", 0))
 	var offer_waiver: int = int(offer.get("rent_waiver_rounds", 0))
+	if offer_tile >= 0 and mortgaged_tiles.get(offer_tile, false) != bool(offer.get("offer_mortgaged", false)):
+		_log_both("Troca cancelada: estado de hipoteca de %s foi alterado durante a negociação." % str(tiles[offer_tile].get("name", "Lote")))
+		_sync_hud()
+		return
+	if req_tile >= 0 and mortgaged_tiles.get(req_tile, false) != bool(offer.get("request_mortgaged", false)):
+		_log_both("Troca cancelada: estado de hipoteca de %s foi alterado durante a negociação." % str(tiles[req_tile].get("name", "Lote")))
+		_sync_hud()
+		return
 	var check: Dictionary = _validate_trade_proposal(sender_id, target_id, offer_tile, req_tile, cash_delta)
 	if not bool(check.get("ok", false)):
 		_log_both(str(check.get("reason", "Proposta expirou ou ficou inválida.")))
 		return
 
 	_commit_trade_agreement(sender_id, target_id, offer_tile, req_tile, cash_delta, offer_waiver)
+
+func _resolve_pending_trade_for_new_bot(new_bot_pid: int) -> void:
+	if _pending_trade_offer.is_empty():
+		return
+	var target_id: int = int(_pending_trade_offer.get("target_id", -1))
+	var sender_id: int = int(_pending_trade_offer.get("sender_id", -1))
+	if target_id != new_bot_pid and sender_id != new_bot_pid:
+		return
+	var offer: Dictionary = _pending_trade_offer.duplicate(true)
+	_pending_trade_offer.clear()
+	if hud != null:
+		hud.hide_trade_confirm_modal()
+	if _is_network_host():
+		network.broadcast_match_event(_active_net_session_id, "TRADE_OFFER_CLOSED", {})
+	if target_id == new_bot_pid:
+		var target_bot: Dictionary = _get_player_by_id(target_id)
+		var sender_p: Dictionary = _get_player_by_id(sender_id)
+		if not target_bot.is_empty() and not sender_p.is_empty() and bool(target_bot.get("is_bot", false)):
+			var accepted: bool = bot_ai.evaluate_bot_trade_offer(
+				target_bot,
+				sender_p,
+				int(offer.get("offer_tile", -1)),
+				int(offer.get("request_tile", -1)),
+				int(offer.get("cash_delta", 0)),
+				_build_bot_board_state(),
+				current_round,
+				is_market_push_round(),
+				int(offer.get("rent_waiver_rounds", 0))
+			)
+			if accepted:
+				var check: Dictionary = _validate_trade_proposal(
+					sender_id, target_id, int(offer.get("offer_tile", -1)), int(offer.get("request_tile", -1)), int(offer.get("cash_delta", 0))
+				)
+				if bool(check.get("ok", false)):
+					_commit_trade_agreement(
+						sender_id, target_id, int(offer.get("offer_tile", -1)), int(offer.get("request_tile", -1)), int(offer.get("cash_delta", 0)), int(offer.get("rent_waiver_rounds", 0))
+					)
+					return
+	_log_both("Proposta de troca encerrada após alteração de jogador na mesa.")
 
 func _commit_trade_agreement(
 	sender_id: int,
@@ -4053,12 +4566,14 @@ func _commit_trade_agreement(
 			_broadcast_tile_pulse(offer_tile, board_view.get_player_color(target_id), "TROCA!")
 		if request_tile >= 0:
 			_broadcast_tile_pulse(request_tile, board_view.get_player_color(sender_id), "MONOPÓLIO!" if completed_mono else "TROCA!")
+	_inc_match_stat(sender_id, "trades_completed", 1)
+	_inc_match_stat(target_id, "trades_completed", 1)
 
 	var safe_waiver: int = clampi(rent_waiver_rounds, 0, DEFAULT_RENT_WAIVER_ROUNDS)
 	if safe_waiver > 0:
 		_register_rent_waiver_pact(sender_id, target_id, safe_waiver)
-		if (not bool(sender.get("is_bot", false))) or (not bool(target.get("is_bot", false))):
-			unlock_trophy("pacto_honra")
+		_award_trophy_to_player(sender_id, "pacto_honra")
+		_award_trophy_to_player(target_id, "pacto_honra")
 	_evaluate_secret_missions()
 
 	var mono_suffix: String = " ★ Monopólio completo!" if completed_mono else ""
@@ -4085,7 +4600,7 @@ func _pick_periodic_auction_tile() -> int:
 	return candidates[randi_range(0, candidates.size() - 1)]
 
 func _can_auction_owned_tile(player_id: int, tile_idx: int) -> bool:
-	if not _match_active or _is_animating or _is_auction_active() or _player_auctioned_this_turn or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
+	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or _player_auctioned_this_turn or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
 		return false
 	if tile_idx < 0 or tile_idx >= tiles.size():
 		return false
@@ -4113,7 +4628,9 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 	var base_price: int = int(tile.get("price", 100))
 	var min_bid: int = maxi(20, roundi((float(base_price) * 0.5) / 10.0) * 10)
 	var eligible: Array[int] = []
-	for p: Dictionary in players:
+	var total_p: int = players.size()
+	for offset: int in range(total_p):
+		var p: Dictionary = players[(current_player_index + offset) % total_p]
 		var pid: int = int(p.get("id", -1))
 		if not are_allied_players(pid, seller_id) and not bool(p.get("bankrupt", false)) and int(p.get("money", 0)) >= min_bid:
 			eligible.append(pid)
@@ -4154,7 +4671,7 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 	_maybe_step_auction_bot()
 	return true
 
-func start_periodic_land_auction(forced_tile_idx: int = -1) -> bool:
+func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String = "", custom_detail: String = "") -> bool:
 	if not _match_active or _is_network_client() or _is_auction_active() or current_state == TurnState.GAME_OVER:
 		return false
 	var tile_idx: int = forced_tile_idx if forced_tile_idx >= 0 else _pick_periodic_auction_tile()
@@ -4168,7 +4685,10 @@ func start_periodic_land_auction(forced_tile_idx: int = -1) -> bool:
 	var base_price: int = int(tile.get("price", 100))
 	var min_bid: int = maxi(20, roundi((float(base_price) * 0.5) / 10.0) * 10)
 	var eligible: Array[int] = []
-	for p: Dictionary in players:
+	var total_p: int = players.size()
+	var start_idx: int = clampi(current_player_index, 0, maxi(0, total_p - 1))
+	for offset: int in range(total_p):
+		var p: Dictionary = players[(start_idx + offset) % total_p]
 		if not bool(p.get("bankrupt", false)) and int(p.get("money", 0)) >= min_bid:
 			eligible.append(int(p["id"]))
 	var has_rivals: bool = false
@@ -4204,11 +4724,27 @@ func start_periodic_land_auction(forced_tile_idx: int = -1) -> bool:
 		"turn_bidder_index": 0
 	}
 
-	_log_both("=== LEILÃO DA RODADA %d: %s (Preço base P$ %d • Lance inicial P$ %d)! ===" % [current_round, str(tile["name"]), base_price, min_bid])
-	_broadcast_toast_event("Leilão Aberto!", "%s em disputa a partir de P$ %d!" % [str(tile["name"]), min_bid], "turn")
+	if custom_title != "":
+		_log_both("=== %s %s (Preço base P$ %d • Lance inicial P$ %d)! ===" % [custom_title, str(tile["name"]), base_price, min_bid])
+		_broadcast_toast_event(custom_title, custom_detail if custom_detail != "" else "%s em disputa a partir de P$ %d!" % [str(tile["name"]), min_bid], "chance")
+	else:
+		_log_both("=== LEILÃO DA RODADA %d: %s (Preço base P$ %d • Lance inicial P$ %d)! ===" % [current_round, str(tile["name"]), base_price, min_bid])
+		_broadcast_toast_event("Leilão Aberto!", "%s em disputa a partir de P$ %d!" % [str(tile["name"]), min_bid], "turn")
 	_sync_auction_ui_and_network()
 	_maybe_step_auction_bot()
 	return true
+
+func _remove_from_active_auction(player_id: int) -> void:
+	if not _is_auction_active():
+		return
+	var elig: Array = _auction_state.get("eligible_ids", [])
+	var passed: Array = _auction_state.get("passed_ids", [])
+	elig.erase(player_id)
+	if not (player_id in passed):
+		passed.append(player_id)
+	_auction_state["eligible_ids"] = elig
+	_auction_state["passed_ids"] = passed
+	_advance_auction_turn(-1)
 
 func _get_auction_current_bidder_id() -> int:
 	if not _is_auction_active():
@@ -4349,9 +4885,9 @@ func _finalize_auction() -> void:
 			if not (tile_idx in w_props):
 				w_props.append(tile_idx)
 			property_purchased.emit(winner_id, tile_idx, winning_bid)
+			_inc_match_stat(winner_id, "auctions_won", 1)
 			_play_sfx("auction_win")
-			if not bool(winner.get("is_bot", false)):
-				unlock_trophy("arrematador")
+			_award_trophy_to_player(winner_id, "arrematador")
 			_evaluate_secret_missions()
 			if seller_id >= 0:
 				_log_both("Martelo batido! %s comprou %s de %s em leilão por %d Pilas!" % [str(winner["name"]), tile_name, str(_get_player_by_id(seller_id).get("name", "Vendedor")), winning_bid])
@@ -4458,10 +4994,11 @@ func _on_disconnect_network_requested() -> void:
 	if network == null:
 		return
 	if network.is_host() and _match_active:
+		network.lock_room(false)
 		network.broadcast_match_event(_active_net_session_id, "RETURN_TO_LOBBY", {
 			"reason": "O Host encerrou a sala."
 		})
-	network.disconnect_network("Desconectado (Modo Local).")
+	await network.flush_and_disconnect("Desconectado (Modo Local).")
 	if _match_active:
 		open_setup_screen()
 
@@ -4500,7 +5037,10 @@ func _broadcast_current_lobby() -> void:
 func _on_network_status_changed(mode: int, status_text: String, connected_peers: Array[Dictionary]) -> void:
 	if setup_screen != null:
 		var t_mode: int = int(network.transport_mode) if network != null else 0
-		setup_screen.set_network_status(mode, status_text, connected_peers, network.get_local_peer_id() if network != null else 1, t_mode)
+		var local_pid: int = network.get_local_peer_id() if network != null else 1
+		var ready_flag: bool = network.is_session_established() if network != null else true
+		var lan_lbl: String = network.get_lan_endpoint_label() if network != null else ""
+		setup_screen.set_network_status(mode, status_text, connected_peers, local_pid, t_mode, ready_flag, lan_lbl)
 
 func _on_network_lobby_synced(lobby_data: Dictionary) -> void:
 	if setup_screen != null and _is_network_client():
@@ -4512,6 +5052,50 @@ func _on_network_peer_joined(_peer_id: int, _peer_name: String) -> void:
 	if not _match_active:
 		_broadcast_current_lobby()
 
+func _on_network_prewarm_status_changed(state: String, detail: String) -> void:
+	if setup_screen != null and setup_screen.has_method("set_prewarm_status"):
+		setup_screen.call("set_prewarm_status", state, detail)
+
+func _on_network_ping_updated(rtt_ms: int) -> void:
+	if hud != null and hud.has_method("set_network_ping"):
+		hud.call("set_network_ping", rtt_ms)
+
+func _on_network_reaction_received(peer_id: int, reaction_id: String) -> void:
+	var sender_name: String = "Estanceiro"
+	var sender_pid: int = -1
+	for p: Dictionary in players:
+		if int(p.get("peer_id", 0)) == peer_id:
+			sender_name = str(p.get("name", "Estanceiro"))
+			sender_pid = int(p.get("id", -1))
+			break
+	if hud != null and hud.has_method("show_player_reaction"):
+		hud.call("show_player_reaction", sender_pid, sender_name, reaction_id)
+	_play_sfx("ui_click")
+
+func _on_network_peer_rejoined(peer_id: int, peer_name: String) -> void:
+	if not _is_network_host():
+		return
+	if not _match_active:
+		_broadcast_current_lobby()
+		return
+	var restored_pid: int = -1
+	var restored_name: String = peer_name
+	for p: Dictionary in players:
+		if int(p.get("original_peer_id", 0)) == peer_id and not bool(p.get("bankrupt", false)):
+			p["is_bot"] = false
+			p["peer_id"] = peer_id
+			p["bot_profile"] = ""
+			restored_pid = int(p.get("id", -1))
+			restored_name = str(p.get("name", peer_name))
+			break
+	if restored_pid >= 0:
+		_log_both("%s reconectou e reassumiu sua vaga na mesa!" % restored_name)
+		_broadcast_toast_event("Jogador Reconectou", "%s reassumiu o controle da estância." % restored_name, "positive")
+		network.send_match_started_to_peer(peer_id, _active_net_session_id, _build_network_snapshot())
+		if _is_accelerated_rules_mode() and _dynamic_secret_missions and _secret_missions.has(restored_pid):
+			network.send_match_event_to_peer(peer_id, _active_net_session_id, "SECRET_MISSION", (_secret_missions[restored_pid] as Dictionary).duplicate(true))
+		_sync_hud()
+
 func _on_network_peer_left(peer_id: int, peer_name: String) -> void:
 	if not _is_network_host():
 		return
@@ -4520,23 +5104,35 @@ func _on_network_peer_left(peer_id: int, peer_name: String) -> void:
 		return
 
 	# Em partida ativa: converte o jogador desconectado em [BOT] para nunca travar a mesa
+	var converted_pid: int = -1
 	var converted_active_turn: bool = false
 	for i: int in range(players.size()):
 		var p: Dictionary = players[i]
 		if int(p.get("peer_id", 0)) == peer_id and not bool(p.get("bankrupt", false)):
 			var hidden_arr: Array[String] = bot_ai.assign_hidden_profiles(1)
 			var assigned_prof: String = hidden_arr[0] if not hidden_arr.is_empty() else BotAIClass.PROFILE_CONSERVADOR
+			p["original_peer_id"] = peer_id
+			p["original_name"] = str(p.get("name", peer_name))
 			p["is_bot"] = true
 			p["peer_id"] = 0
 			p["bot_profile"] = assigned_prof
+			converted_pid = int(p.get("id", -1))
 			_log_both("%s desconectou — assumido por [BOT] para a partida continuar." % str(p.get("name", peer_name)))
 			_broadcast_toast_event("Jogador Desconectou", "%s foi assumido por [BOT]." % str(p.get("name", peer_name)), "turn")
 			if i == current_player_index:
-				converted_active_turn = true
+				if current_state == TurnState.MOVING:
+					_pending_bot_after_move = true
+				else:
+					converted_active_turn = true
 			break
+	if converted_pid >= 0:
+		_resolve_pending_trade_for_new_bot(converted_pid)
 	_sync_hud()
-	if converted_active_turn and current_state != TurnState.GAME_OVER:
-		call_deferred("_maybe_start_bot_turn")
+	if current_state != TurnState.GAME_OVER:
+		if _is_auction_active():
+			_maybe_step_auction_bot()
+		elif converted_active_turn:
+			call_deferred("_maybe_start_bot_turn")
 
 func _on_network_error(message: String) -> void:
 	if setup_screen != null:
@@ -4619,6 +5215,7 @@ func _build_network_snapshot() -> Dictionary:
 		"monopoly_goal": _monopoly_goal,
 		"dynamic_initial_draft": _dynamic_initial_draft,
 		"dynamic_secret_missions": _dynamic_secret_missions,
+		"house_rules": _house_rules.duplicate(true),
 		"has_extra_roll": _has_extra_roll,
 		"last_dice_sum": _last_dice_sum,
 		"last_tile_summary": _last_tile_summary,
@@ -4675,6 +5272,13 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 	_monopoly_goal = int(snapshot.get("monopoly_goal", 0))
 	_dynamic_initial_draft = bool(snapshot.get("dynamic_initial_draft", false))
 	_dynamic_secret_missions = bool(snapshot.get("dynamic_secret_missions", false))
+	var raw_hr: Variant = snapshot.get("house_rules", {})
+	if raw_hr is Dictionary and not (raw_hr as Dictionary).is_empty():
+		_house_rules = {
+			"auction_on_decline": bool((raw_hr as Dictionary).get("auction_on_decline", false)),
+			"starting_cash": clampi(int((raw_hr as Dictionary).get("starting_cash", 2558)), 1000, 10000),
+			"rent_in_jail": bool((raw_hr as Dictionary).get("rent_in_jail", true))
+		}
 	_team_mode = str(snapshot.get("team_mode", "ffa"))
 	_team_wallets.clear()
 	var raw_tw: Variant = snapshot.get("team_wallets", {})
@@ -4699,13 +5303,16 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 	else:
 		_auction_state.clear()
 
+	_client_action_lock_until_msec = 0
+
 	if board_view != null:
 		if is_initial_start:
 			board_view.cancel_animations()
 			if hud != null:
 				board_view.set_viewport_rect(hud.get_board_viewport_rect())
 			board_view.setup_tokens(players)
-		_sync_board_visuals()
+		var anim_active_now: bool = (not is_initial_start) and (Time.get_ticks_msec() < _client_move_anim_until_msec)
+		_sync_board_visuals(anim_active_now)
 
 	_sync_hud()
 	if sound_manager != null:
@@ -4717,7 +5324,8 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 			hud.hide_auction_modal()
 
 	var raw_victory: Variant = snapshot.get("victory_info", {})
-	if current_state == TurnState.GAME_OVER and raw_victory is Dictionary and not (raw_victory as Dictionary).is_empty() and hud != null:
+	if current_state == TurnState.GAME_OVER and raw_victory is Dictionary and not (raw_victory as Dictionary).is_empty() and hud != null and not _victory_modal_shown:
+		_victory_modal_shown = true
 		var v_info: Dictionary = (raw_victory as Dictionary).duplicate(true)
 		var v_hex: String = str(v_info.get("color_hex", "#E9C46A"))
 		v_info["color"] = Color(v_hex)
@@ -4730,12 +5338,21 @@ func _on_network_remote_match_started(session_id: int, snapshot: Dictionary) -> 
 		return
 	_active_net_session_id = session_id
 	_match_session_token += 1
+	_victory_modal_shown = false
+	_client_move_anim_until_msec = 0
+	_client_action_lock_until_msec = 0
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.screen_set_keep_on(true)
 	if setup_screen != null:
 		setup_screen.close_screen()
 	if hud != null:
 		hud.clear_log()
 		hud.hide_all_modals()
 		hud.set_match_ui_visible(true)
+		var raw_logs: Variant = snapshot.get("initial_logs", [])
+		if raw_logs is Array:
+			for log_item: Variant in (raw_logs as Array):
+				hud.push_log(str(log_item))
 	_apply_network_snapshot(snapshot, true)
 
 func _on_network_remote_state_received(session_id: int, snapshot: Dictionary) -> void:
@@ -4753,6 +5370,14 @@ func _on_network_remote_event_received(session_id: int, event_type: String, payl
 		"TOAST":
 			if hud != null:
 				hud.show_event_toast(str(payload.get("title", "")), str(payload.get("detail", "")), str(payload.get("tone", "positive")))
+		"SFX":
+			var sfx_evt: String = str(payload.get("event", ""))
+			if sfx_evt != "" and sound_manager != null:
+				sound_manager.play_sfx(sfx_evt)
+		"TROPHY_UNLOCK":
+			var trophy_id: String = str(payload.get("trophy_id", ""))
+			if trophy_id != "":
+				unlock_trophy(trophy_id)
 		"DICE_ANIM":
 			if board_view != null:
 				board_view.play_dice_roll(int(payload.get("d1", 1)), int(payload.get("d2", 1)))
@@ -4761,6 +5386,7 @@ func _on_network_remote_event_received(session_id: int, event_type: String, payl
 			var from_pos: int = int(payload.get("from_pos", 0))
 			var steps: int = int(payload.get("steps", 0))
 			var to_pos: int = int(payload.get("to_pos", posmod(from_pos + steps, maxi(1, tiles.size()))))
+			_client_move_anim_until_msec = Time.get_ticks_msec() + maxi(550, steps * 220 + 250)
 			for p: Dictionary in players:
 				if int(p.get("id", -1)) == move_pid:
 					p["position"] = to_pos
@@ -4886,3 +5512,394 @@ func _on_network_client_action(sender_peer_id: int, session_id: int, action_name
 			)
 		"END_TURN":
 			end_turn()
+
+# --- LOTE-33 Helpers: Regras da Casa, Estatísticas, Reações e Auto-Save ---
+
+func _is_owner_side_in_jail(owner_id: int) -> bool:
+	if owner_id < 0:
+		return false
+	if not is_team_mode():
+		var op: Dictionary = _get_player_by_id(owner_id)
+		return (not op.is_empty()) and bool(op.get("in_jail", false))
+	var found_alive: bool = false
+	for p: Dictionary in players:
+		if bool(p.get("bankrupt", false)):
+			continue
+		if are_allied_players(int(p.get("id", -1)), owner_id):
+			found_alive = true
+			if not bool(p.get("in_jail", false)):
+				return false
+	return found_alive
+
+func _init_match_stats() -> void:
+	_match_stats.clear()
+	_net_worth_history.clear()
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
+		if pid >= 0:
+			_match_stats[pid] = {
+				"rent_collected": 0,
+				"rent_paid": 0,
+				"jail_visits": 0,
+				"builds_made": 0,
+				"trades_completed": 0,
+				"auctions_won": 0,
+				"chance_cards_drawn": 0
+			}
+	_record_net_worth_snapshot()
+
+func _inc_match_stat(player_id: int, stat_key: String, delta: int = 1) -> void:
+	if player_id < 0 or delta == 0:
+		return
+	if not _match_stats.has(player_id):
+		_match_stats[player_id] = {
+			"rent_collected": 0,
+			"rent_paid": 0,
+			"jail_visits": 0,
+			"builds_made": 0,
+			"trades_completed": 0,
+			"auctions_won": 0,
+			"chance_cards_drawn": 0
+		}
+	var st: Dictionary = _match_stats[player_id]
+	st[stat_key] = int(st.get(stat_key, 0)) + delta
+
+func _record_net_worth_snapshot() -> void:
+	var row: Dictionary = { "round": current_round, "values": {} }
+	var vals: Dictionary = row["values"]
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
+		if pid >= 0:
+			vals[str(pid)] = 0 if bool(p.get("bankrupt", false)) else _compute_player_net_worth(p)
+	_net_worth_history.append(row)
+	if _net_worth_history.size() > 60:
+		_net_worth_history.pop_front()
+
+func _build_team_rankings() -> Array[Dictionary]:
+	if not is_team_mode():
+		return []
+	var buckets: Dictionary[int, Dictionary] = {}
+	for p: Dictionary in players:
+		var tid: int = int(p.get("team_id", -1))
+		if tid < 0:
+			continue
+		if not buckets.has(tid):
+			buckets[tid] = {
+				"team_id": tid,
+				"team_name": str(p.get("team_name", "Equipe %d" % (tid + 1))),
+				"team_color_hex": str(p.get("team_color_hex", "#E9C46A")),
+				"alive": false,
+				"money": 0,
+				"net_worth": 0,
+				"properties_count": 0,
+				"members": []
+			}
+		var b: Dictionary = buckets[tid]
+		var mem_arr: Array = b["members"]
+		var m_lbl: String = "%s [BOT]" % str(p.get("name", "")) if bool(p.get("is_bot", false)) else str(p.get("name", ""))
+		mem_arr.append(m_lbl)
+		if not bool(p.get("bankrupt", false)):
+			b["alive"] = true
+			b["money"] = int(p.get("money", 0))
+			b["net_worth"] = _compute_player_net_worth(p)
+		var pid: int = int(p.get("id", -1))
+		if pid >= 0 and int(b["properties_count"]) == 0:
+			b["properties_count"] = _get_actor_or_team_properties(pid).size()
+
+	var list: Array[Dictionary] = []
+	for tid_k: int in buckets.keys():
+		var b: Dictionary = buckets[tid_k]
+		var mems: Array[String] = []
+		for mv: Variant in (b["members"] as Array):
+			mems.append(str(mv))
+		b["members_text"] = ", ".join(mems)
+		b.erase("members")
+		list.append(b)
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var a_alive: bool = bool(a.get("alive", false))
+		var b_alive: bool = bool(b.get("alive", false))
+		if a_alive != b_alive:
+			return a_alive
+		var a_nw: int = int(a.get("net_worth", 0))
+		var b_nw: int = int(b.get("net_worth", 0))
+		if a_nw != b_nw:
+			return a_nw > b_nw
+		return int(a.get("money", 0)) > int(b.get("money", 0))
+	)
+	return list
+
+func _build_match_awards() -> Array[Dictionary]:
+	var awards: Array[Dictionary] = []
+	if players.is_empty():
+		return awards
+	var categories: Array[Dictionary] = [
+		{ "key": "rent_collected", "label": "Barão do Aluguel", "suffix": " Pilas recebidos", "currency": true },
+		{ "key": "builds_made", "label": "Mestre de Obras", "suffix": " construções", "currency": false },
+		{ "key": "trades_completed", "label": "Negociador de Galpão", "suffix": " trocas", "currency": false },
+		{ "key": "auctions_won", "label": "Martelo de Ouro", "suffix": " arremates", "currency": false },
+		{ "key": "jail_visits", "label": "Freguês do Xadrez", "suffix": " idas ao Xadrez", "currency": false }
+	]
+	for cat: Dictionary in categories:
+		var key_str: String = str(cat["key"])
+		var best_val: int = 0
+		var best_p: Dictionary = {}
+		for p: Dictionary in players:
+			var pid: int = int(p.get("id", -1))
+			if pid < 0 or not _match_stats.has(pid):
+				continue
+			var val: int = int((_match_stats[pid] as Dictionary).get(key_str, 0))
+			if val > best_val:
+				best_val = val
+				best_p = p
+		if best_val > 0 and not best_p.is_empty():
+			var p_disp: String = "%s [BOT]" % str(best_p.get("name", "")) if bool(best_p.get("is_bot", false)) else str(best_p.get("name", ""))
+			var val_txt: String = ("P$ %d" % best_val) if bool(cat["currency"]) else ("%d%s" % [best_val, str(cat["suffix"])])
+			awards.append({
+				"title": str(cat["label"]),
+				"player_name": p_disp,
+				"value_text": val_txt
+			})
+	return awards
+
+func send_local_reaction(reaction_id: String) -> void:
+	if not _match_active or not GAUDERIO_REACTIONS.has(reaction_id):
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_reaction_sent_msec < 3000:
+		return
+	_last_reaction_sent_msec = now_ms
+
+	var sender_name: String = "Estanceiro"
+	var sender_pid: int = -1
+	if _is_online_match():
+		sender_pid = _get_local_player_id()
+	elif current_player_index >= 0 and current_player_index < players.size():
+		sender_pid = int(players[current_player_index].get("id", -1))
+	var sp: Dictionary = _get_player_by_id(sender_pid)
+	if not sp.is_empty():
+		sender_name = str(sp.get("name", "Estanceiro"))
+
+	if _is_online_match() and network != null:
+		network.send_reaction(reaction_id)
+	if hud != null and hud.has_method("show_player_reaction"):
+		hud.call("show_player_reaction", sender_pid, sender_name, reaction_id)
+	_play_sfx("ui_click")
+
+func save_local_autosave() -> bool:
+	if _is_online_match() or not _match_active or players.is_empty() or current_state == TurnState.GAME_OVER:
+		return false
+	var owners_ser: Dictionary = {}
+	for k: int in property_owners.keys():
+		owners_ser[str(k)] = property_owners[k]
+	var builds_ser: Dictionary = {}
+	for k: int in property_buildings.keys():
+		builds_ser[str(k)] = property_buildings[k]
+	var morts_ser: Dictionary = {}
+	for k: int in mortgaged_tiles.keys():
+		morts_ser[str(k)] = mortgaged_tiles[k]
+	var tw_ser: Dictionary = {}
+	for k: int in _team_wallets.keys():
+		tw_ser[str(k)] = _team_wallets[k]
+	var acted_ser: Dictionary = {}
+	for k: int in _acted_in_current_round.keys():
+		acted_ser[str(k)] = _acted_in_current_round[k]
+	var miss_ser: Dictionary = {}
+	for k: int in _secret_missions.keys():
+		miss_ser[str(k)] = (_secret_missions[k] as Dictionary).duplicate(true)
+	var stats_ser: Dictionary = {}
+	for k: int in _match_stats.keys():
+		stats_ser[str(k)] = (_match_stats[k] as Dictionary).duplicate(true)
+
+	var payload: Dictionary = {
+		"version": 1,
+		"saved_at": Time.get_datetime_string_from_system(false, true),
+		"players": players.duplicate(true),
+		"property_owners": owners_ser,
+		"property_buildings": builds_ser,
+		"mortgaged_tiles": morts_ser,
+		"bank_houses_left": bank_houses_left,
+		"bank_hotels_left": bank_hotels_left,
+		"current_player_index": current_player_index,
+		"current_state": int(current_state),
+		"doubles_count": doubles_count,
+		"current_round": current_round,
+		"acted_in_current_round": acted_ser,
+		"game_rules_mode": _game_rules_mode,
+		"seasons_enabled": _seasons_enabled,
+		"current_season_index": _current_season_index,
+		"round_limit": _round_limit,
+		"net_worth_goal": _net_worth_goal,
+		"monopoly_goal": _monopoly_goal,
+		"dynamic_initial_draft": _dynamic_initial_draft,
+		"dynamic_secret_missions": _dynamic_secret_missions,
+		"dynamic_options": _dynamic_options.duplicate(true),
+		"house_rules": _house_rules.duplicate(true),
+		"team_mode": _team_mode,
+		"team_wallets": tw_ser,
+		"rent_waiver_pacts": _rent_waiver_pacts.duplicate(true),
+		"secret_missions": miss_ser,
+		"match_stats": stats_ser,
+		"net_worth_history": _net_worth_history.duplicate(true),
+		"last_tile_summary": _last_tile_summary,
+		"last_creditor_id": _last_creditor_id,
+		"has_extra_roll": _has_extra_roll,
+		"last_dice_sum": _last_dice_sum
+	}
+	var f: FileAccess = FileAccess.open(autosave_file_path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(payload))
+	f.close()
+	return true
+
+func clear_local_autosave() -> void:
+	if FileAccess.file_exists(autosave_file_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(autosave_file_path))
+
+func has_local_autosave() -> bool:
+	return not get_autosave_summary().is_empty()
+
+func get_autosave_summary() -> Dictionary:
+	if not FileAccess.file_exists(autosave_file_path):
+		return {}
+	var raw_txt: String = FileAccess.get_file_as_string(autosave_file_path)
+	if raw_txt.strip_edges() == "":
+		return {}
+	var parsed: Variant = JSON.parse_string(raw_txt)
+	if not (parsed is Dictionary):
+		return {}
+	var d: Dictionary = parsed
+	var raw_p: Variant = d.get("players", [])
+	if not (raw_p is Array) or (raw_p as Array).is_empty():
+		return {}
+	return {
+		"exists": true,
+		"round": maxi(1, int(d.get("current_round", 1))),
+		"players_count": (raw_p as Array).size(),
+		"rules_mode": str(d.get("game_rules_mode", "dynamic")),
+		"team_mode": str(d.get("team_mode", "ffa")),
+		"saved_at": str(d.get("saved_at", ""))
+	}
+
+func resume_local_autosave() -> bool:
+	if _is_online_match() or not FileAccess.file_exists(autosave_file_path):
+		return false
+	var raw_txt: String = FileAccess.get_file_as_string(autosave_file_path)
+	var parsed: Variant = JSON.parse_string(raw_txt)
+	if not (parsed is Dictionary):
+		return false
+	var data: Dictionary = parsed
+
+	_reset_match_state()
+	var raw_players: Variant = data.get("players", [])
+	if not (raw_players is Array) or (raw_players as Array).is_empty():
+		return false
+	for p_item: Variant in (raw_players as Array):
+		if p_item is Dictionary:
+			var pd: Dictionary = (p_item as Dictionary).duplicate(true)
+			var clean_props: Array[int] = []
+			for tid_v: Variant in (pd.get("properties", []) as Array):
+				clean_props.append(int(tid_v))
+			pd["properties"] = clean_props
+			pd["id"] = int(pd.get("id", 0))
+			pd["peer_id"] = int(pd.get("peer_id", 0))
+			pd["money"] = int(pd.get("money", 0))
+			pd["position"] = int(pd.get("position", 0))
+			pd["jail_turns"] = int(pd.get("jail_turns", 0))
+			pd["jail_free_cards"] = int(pd.get("jail_free_cards", 0))
+			pd["team_id"] = int(pd.get("team_id", -1))
+			players.append(pd)
+
+	var raw_owners: Variant = data.get("property_owners", {})
+	if raw_owners is Dictionary:
+		for k: Variant in (raw_owners as Dictionary).keys():
+			property_owners[int(k)] = int((raw_owners as Dictionary)[k])
+	var raw_blds: Variant = data.get("property_buildings", {})
+	if raw_blds is Dictionary:
+		for k: Variant in (raw_blds as Dictionary).keys():
+			property_buildings[int(k)] = int((raw_blds as Dictionary)[k])
+	var raw_morts: Variant = data.get("mortgaged_tiles", {})
+	if raw_morts is Dictionary:
+		for k: Variant in (raw_morts as Dictionary).keys():
+			mortgaged_tiles[int(k)] = bool((raw_morts as Dictionary)[k])
+	var raw_tw: Variant = data.get("team_wallets", {})
+	if raw_tw is Dictionary:
+		for k: Variant in (raw_tw as Dictionary).keys():
+			_team_wallets[int(k)] = int((raw_tw as Dictionary)[k])
+	var raw_acted: Variant = data.get("acted_in_current_round", {})
+	if raw_acted is Dictionary:
+		for k: Variant in (raw_acted as Dictionary).keys():
+			_acted_in_current_round[int(k)] = bool((raw_acted as Dictionary)[k])
+	var raw_miss: Variant = data.get("secret_missions", {})
+	if raw_miss is Dictionary:
+		for k: Variant in (raw_miss as Dictionary).keys():
+			if (raw_miss as Dictionary)[k] is Dictionary:
+				_secret_missions[int(k)] = ((raw_miss as Dictionary)[k] as Dictionary).duplicate(true)
+	var raw_stats: Variant = data.get("match_stats", {})
+	if raw_stats is Dictionary:
+		for k: Variant in (raw_stats as Dictionary).keys():
+			if (raw_stats as Dictionary)[k] is Dictionary:
+				_match_stats[int(k)] = ((raw_stats as Dictionary)[k] as Dictionary).duplicate(true)
+
+	bank_houses_left = int(data.get("bank_houses_left", 32))
+	bank_hotels_left = int(data.get("bank_hotels_left", 12))
+	current_player_index = clampi(int(data.get("current_player_index", 0)), 0, maxi(0, players.size() - 1))
+	current_state = int(data.get("current_state", int(TurnState.WAITING_ROLL))) as TurnState
+	if current_state == TurnState.MOVING or current_state == TurnState.GAME_OVER:
+		current_state = TurnState.WAITING_ROLL
+	doubles_count = int(data.get("doubles_count", 0))
+	current_round = maxi(1, int(data.get("current_round", 1)))
+	_game_rules_mode = str(data.get("game_rules_mode", "dynamic"))
+	_seasons_enabled = bool(data.get("seasons_enabled", false))
+	_current_season_index = posmod(int(data.get("current_season_index", 0)), SEASON_ORDER.size())
+	_round_limit = int(data.get("round_limit", 0))
+	_net_worth_goal = int(data.get("net_worth_goal", 0))
+	_monopoly_goal = int(data.get("monopoly_goal", 0))
+	_dynamic_initial_draft = bool(data.get("dynamic_initial_draft", false))
+	_dynamic_secret_missions = bool(data.get("dynamic_secret_missions", false))
+	var raw_dyn: Variant = data.get("dynamic_options", {})
+	if raw_dyn is Dictionary:
+		set_dynamic_options(raw_dyn as Dictionary)
+	var raw_hr: Variant = data.get("house_rules", {})
+	if raw_hr is Dictionary:
+		set_house_rules(raw_hr as Dictionary)
+	_team_mode = str(data.get("team_mode", "ffa"))
+	_rent_waiver_pacts.clear()
+	var raw_pacts: Variant = data.get("rent_waiver_pacts", [])
+	if raw_pacts is Array:
+		for p_item: Variant in (raw_pacts as Array):
+			if p_item is Dictionary:
+				_rent_waiver_pacts.append((p_item as Dictionary).duplicate(true))
+	_net_worth_history.clear()
+	var raw_hist: Variant = data.get("net_worth_history", [])
+	if raw_hist is Array:
+		for h_item: Variant in (raw_hist as Array):
+			if h_item is Dictionary:
+				_net_worth_history.append((h_item as Dictionary).duplicate(true))
+	_last_tile_summary = str(data.get("last_tile_summary", "Partida retomada"))
+	_last_creditor_id = int(data.get("last_creditor_id", -1))
+	_has_extra_roll = bool(data.get("has_extra_roll", false))
+	_last_dice_sum = int(data.get("last_dice_sum", 0))
+
+	_match_active = true
+	_match_session_token += 1
+	_bot_turn_token += 1
+	_reset_chance_deck()
+	if setup_screen != null:
+		setup_screen.close_screen()
+	if hud != null:
+		hud.clear_log()
+		hud.hide_all_modals()
+		hud.set_match_ui_visible(true)
+	if board_view != null:
+		board_view.cancel_animations()
+		if hud != null:
+			board_view.set_viewport_rect(hud.get_board_viewport_rect())
+		board_view.setup_tokens(players)
+		_sync_board_visuals()
+	if sound_manager != null:
+		sound_manager.set_ambient_season(get_current_season_id())
+	_log_both("Partida salva retomada! Rodada %d • Vez de %s." % [current_round, str(players[current_player_index].get("name", "Estanceiro"))])
+	_sync_hud()
+	call_deferred("_maybe_start_bot_turn")
+	return true

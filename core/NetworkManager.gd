@@ -1,26 +1,27 @@
 extends Node
 
 enum NetMode { LOCAL, HOST, CLIENT }
-enum TransportMode { NONE, ENET, WEBRTC }
+enum TransportMode { NONE, ENET, WEBRTC } # WEBRTC = Transporte Web (Room Relay WSS)
 
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 5 # Host (peer 1) + até 5 clientes remotos = 6 jogadores máx.
 const DEFAULT_SIGNALING_URL: String = "wss://magnata-do-pampa-signaling.onrender.com"
 const SIGNALING_CONNECT_TIMEOUT_SEC: float = 55.0
-
-const DEFAULT_STUN_SERVERS: Array[String] = [
-	"stun:stun.l.google.com:19302",
-	"stun:stun1.l.google.com:19302",
-	"stun:stun.cloudflare.com:3478"
-]
+const PREWARM_TIMEOUT_SEC: float = 45.0
+const PREWARM_TTL_MSEC: int = 600000
+const PING_INTERVAL_SEC: float = 5.0
 
 signal network_status_changed(mode: int, status_text: String, connected_peers: Array[Dictionary])
 signal web_room_code_changed(room_code: String)
 signal lobby_synced(lobby_data: Dictionary)
 signal peer_joined_room(peer_id: int, peer_name: String)
 signal peer_left_room(peer_id: int, peer_name: String)
+signal peer_rejoined(peer_id: int, peer_name: String)
 signal connection_failed_error(message: String)
 signal host_disconnected(reason: String)
+signal ping_updated(rtt_ms: int)
+signal prewarm_status_changed(state: String, detail: String)
+signal reaction_received(peer_id: int, reaction_id: String)
 
 signal client_action_received(sender_peer_id: int, session_id: int, action_name: String, params: Dictionary)
 signal client_lobby_pref_received(sender_peer_id: int, pawn_idx: int, color_idx: int, player_name: String)
@@ -36,31 +37,31 @@ var current_address: String = "127.0.0.1"
 var current_signaling_url: String = DEFAULT_SIGNALING_URL
 var current_room_code: String = ""
 var active_session_id: int = 0
-
-# Configuração opcional de servidor TURN (para contornar CGNAT / NAT simétrico restrito)
-var turn_url: String = ""
-var turn_username: String = ""
-var turn_credential: String = ""
+var last_rtt_ms: int = -1
 
 var _enet_peer: ENetMultiplayerPeer = null
-var _rtc_peer: WebRTCMultiplayerPeer = null
-var _rtc_conns: Dictionary[int, WebRTCPeerConnection] = {}
-var _pending_ice_candidates: Dictionary[int, Array] = {}
 
 var _ws: WebSocketPeer = null
 var _ws_opened: bool = false
 var _ws_connect_elapsed: float = 0.0
-var _ws_pending_role: String = "" # "host" ou "client"
+var _ws_pending_role: String = "" # "host" | "client" | "reconnect"
 var _ws_pending_room_code: String = ""
 var _ws_relay_mode: bool = false
-var _webrtc_local_peer_id: int = 1
-var _webrtc_data_connected: bool = false
+var _ws_local_peer_id: int = 1
+var _ws_data_connected: bool = false
+var _ping_elapsed: float = 0.0
+
+var _reconnect_token: String = ""
+var _last_reconnect_room: String = ""
+var _last_reconnect_url: String = ""
+var _last_reconnect_name: String = ""
 
 var _room_peers: Dictionary[int, Dictionary] = {}
 var _peer_order: Array[int] = []
 var _signals_connected: bool = false
 var _prewarm_in_flight: bool = false
 var _last_prewarm_url: String = ""
+var _last_prewarm_ok_msec: int = 0
 
 func _ready() -> void:
 	_connect_multiplayer_signals()
@@ -71,6 +72,14 @@ func _exit_tree() -> void:
 func _process(delta: float) -> void:
 	if _ws != null:
 		_poll_signaling_socket(delta)
+	elif transport_mode == TransportMode.ENET and is_client() and _enet_peer != null:
+		_ping_elapsed += delta
+		if _ping_elapsed >= PING_INTERVAL_SEC:
+			_ping_elapsed = 0.0
+			var peer_obj: ENetPacketPeer = _enet_peer.get_peer(1)
+			if peer_obj != null:
+				last_rtt_ms = roundi(peer_obj.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+				ping_updated.emit(last_rtt_ms)
 
 func _connect_multiplayer_signals() -> void:
 	if _signals_connected or multiplayer == null:
@@ -85,13 +94,13 @@ func _connect_multiplayer_signals() -> void:
 # --- Consultas de Estado e Transporte ---
 
 func is_online() -> bool:
-	return net_mode != NetMode.LOCAL and (_enet_peer != null or _rtc_peer != null or _ws != null)
+	return net_mode != NetMode.LOCAL and (_enet_peer != null or _ws != null)
 
 func is_host() -> bool:
-	return net_mode == NetMode.HOST and (_enet_peer != null or _rtc_peer != null or _ws != null)
+	return net_mode == NetMode.HOST and (_enet_peer != null or _ws != null)
 
 func is_client() -> bool:
-	return net_mode == NetMode.CLIENT and (_enet_peer != null or _rtc_peer != null or _ws != null)
+	return net_mode == NetMode.CLIENT and (_enet_peer != null or _ws != null)
 
 func is_webrtc() -> bool:
 	return transport_mode == TransportMode.WEBRTC
@@ -102,7 +111,7 @@ func is_enet() -> bool:
 func get_transport_label() -> String:
 	match transport_mode:
 		TransportMode.WEBRTC:
-			return "WEB P2P"
+			return "WEB WSS"
 		TransportMode.ENET:
 			return "LAN P2P"
 		_:
@@ -111,13 +120,29 @@ func get_transport_label() -> String:
 func get_room_code() -> String:
 	return current_room_code
 
+func get_lan_endpoint_label() -> String:
+	if transport_mode != TransportMode.ENET:
+		return ""
+	return "%s:%d" % [current_address, current_port]
+
+func is_session_established() -> bool:
+	if net_mode == NetMode.LOCAL:
+		return false
+	if transport_mode == TransportMode.ENET:
+		if net_mode == NetMode.HOST:
+			return _enet_peer != null
+		return _enet_peer != null and _enet_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	if transport_mode == TransportMode.WEBRTC:
+		if net_mode == NetMode.HOST:
+			return current_room_code != ""
+		return _ws_data_connected and _ws_local_peer_id >= 2
+	return false
+
 func get_local_peer_id() -> int:
 	if not is_online():
 		return 1
 	if transport_mode == TransportMode.WEBRTC:
-		if _rtc_peer != null and multiplayer != null and multiplayer.has_multiplayer_peer():
-			return multiplayer.get_unique_id()
-		return _webrtc_local_peer_id
+		return _ws_local_peer_id
 	if multiplayer == null or not multiplayer.has_multiplayer_peer():
 		return 1
 	return multiplayer.get_unique_id()
@@ -132,43 +157,45 @@ func get_connected_peers_list() -> Array[Dictionary]:
 func get_local_ip_hint() -> String:
 	var addrs: PackedStringArray = IP.get_local_addresses()
 	for addr: String in addrs:
-		if addr.begins_with("192.168.") or addr.begins_with("10.") or addr.begins_with("172."):
+		if addr.begins_with("192.168."):
 			return addr
+	for addr: String in addrs:
+		if addr.begins_with("10."):
+			return addr
+	for addr: String in addrs:
+		if addr.begins_with("172."):
+			var parts: PackedStringArray = addr.split(".")
+			if parts.size() == 4 and parts[1].is_valid_int():
+				var second: int = int(parts[1])
+				if second >= 16 and second <= 31:
+					return addr
 	return "127.0.0.1"
 
-func configure_turn_server(url: String, username: String, credential: String) -> void:
-	turn_url = url.strip_edges()
-	turn_username = username.strip_edges()
-	turn_credential = credential.strip_edges()
+func lock_room(locked: bool) -> void:
+	if not is_host():
+		return
+	if transport_mode == TransportMode.WEBRTC and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_send_ws_json({
+			"type": "lock_room",
+			"locked": locked
+		})
+	elif transport_mode == TransportMode.ENET and _enet_peer != null:
+		_enet_peer.refuse_new_connections = locked
 
-func has_turn_configured() -> bool:
-	return turn_url.strip_edges() != ""
+func can_reconnect_web_room() -> bool:
+	return _reconnect_token != "" and _last_reconnect_room != "" and _last_reconnect_url != ""
 
-func build_webrtc_ice_config() -> Dictionary:
-	var ice_servers: Array[Dictionary] = [
-		{
-			"urls": DEFAULT_STUN_SERVERS.duplicate()
-		}
-	]
-	var clean_turn: String = turn_url.strip_edges()
-	if clean_turn != "":
-		var turn_entry: Dictionary = {
-			"urls": [clean_turn]
-		}
-		if turn_username.strip_edges() != "":
-			turn_entry["username"] = turn_username.strip_edges()
-		if turn_credential.strip_edges() != "":
-			turn_entry["credential"] = turn_credential.strip_edges()
-		ice_servers.append(turn_entry)
-	return {
-		"iceServers": ice_servers
-	}
+func clear_reconnect_credentials() -> void:
+	_reconnect_token = ""
+	_last_reconnect_room = ""
+	_last_reconnect_url = ""
+	_last_reconnect_name = ""
 
 # --- Transporte 1: P2P LAN / Desktop via ENet ---
 
 func host_room(port: int, host_name: String) -> Error:
 	if OS.has_feature("web"):
-		var web_err_msg: String = "ENet (UDP) não está disponível no navegador. Use a aba Multiplayer Web (WebRTC)."
+		var web_err_msg: String = "ENet (UDP) não está disponível no navegador. Use a aba Servidor Web (Online)."
 		connection_failed_error.emit(web_err_msg)
 		return ERR_UNAVAILABLE
 
@@ -193,6 +220,7 @@ func host_room(port: int, host_name: String) -> Error:
 	current_room_code = ""
 	local_player_name = clean_name
 	active_session_id = _next_session_id()
+	last_rtt_ms = -1
 
 	_room_peers.clear()
 	_peer_order.clear()
@@ -211,7 +239,7 @@ func host_room(port: int, host_name: String) -> Error:
 
 func join_room(address: String, port: int, client_name: String) -> Error:
 	if OS.has_feature("web"):
-		var web_err_msg: String = "ENet (UDP) não está disponível no navegador. Use a aba Multiplayer Web (WebRTC)."
+		var web_err_msg: String = "ENet (UDP) não está disponível no navegador. Use a aba Servidor Web (Online)."
 		connection_failed_error.emit(web_err_msg)
 		return ERR_UNAVAILABLE
 
@@ -239,6 +267,8 @@ func join_room(address: String, port: int, client_name: String) -> Error:
 	current_room_code = ""
 	local_player_name = clean_name
 	active_session_id = 0
+	last_rtt_ms = -1
+	_ping_elapsed = 0.0
 	_room_peers.clear()
 	_peer_order.clear()
 
@@ -246,16 +276,11 @@ func join_room(address: String, port: int, client_name: String) -> Error:
 	network_status_changed.emit(int(net_mode), "LAN ENet • Conectando a %s:%d..." % [clean_addr, safe_port], get_connected_peers_list())
 	return OK
 
-# --- Transporte 2: Multiplayer Web via WebRTC (Topologia Estrela: 1 Host + até 5 Clientes) ---
+# --- Transporte 2: Multiplayer Web via Relay WSS (Topologia Estrela: 1 Host + até 5 Clientes) ---
 
-func host_web_room(signaling_url: String, host_name: String, turn_cfg: Dictionary = {}) -> Error:
+func host_web_room(signaling_url: String, host_name: String, _turn_cfg: Dictionary = {}) -> Error:
 	disconnect_network("")
-	if not turn_cfg.is_empty():
-		configure_turn_server(
-			str(turn_cfg.get("url", "")),
-			str(turn_cfg.get("username", "")),
-			str(turn_cfg.get("credential", ""))
-		)
+	clear_reconnect_credentials()
 
 	var clean_ws_url: String = _normalize_signaling_url(signaling_url)
 	var clean_name: String = host_name.strip_edges()
@@ -263,7 +288,7 @@ func host_web_room(signaling_url: String, host_name: String, turn_cfg: Dictionar
 		clean_name = "Anfitrião"
 
 	if not _is_valid_ws_url(clean_ws_url):
-		connection_failed_error.emit("URL de sinalização inválida. Use ws:// ou wss:// (ex.: %s)." % DEFAULT_SIGNALING_URL)
+		connection_failed_error.emit("URL do servidor inválida. Use ws:// ou wss:// (ex.: %s)." % DEFAULT_SIGNALING_URL)
 		return ERR_INVALID_PARAMETER
 
 	var ws: WebSocketPeer = WebSocketPeer.new()
@@ -272,18 +297,19 @@ func host_web_room(signaling_url: String, host_name: String, turn_cfg: Dictionar
 	ws.max_queued_packets = 2048
 	var ws_err: Error = ws.connect_to_url(clean_ws_url)
 	if ws_err != OK:
-		connection_failed_error.emit("Servidor de sinalização inacessível (%s). Verifique se o servidor WebSocket está online ou use Modo Local / ENet LAN." % clean_ws_url)
+		connection_failed_error.emit("Servidor Web inacessível (%s). Verifique a conexão ou use Modo Local / LAN ENet." % clean_ws_url)
 		return ws_err
 
-	_rtc_peer = null
 	_ws = ws
 	_ws_opened = false
 	_ws_connect_elapsed = 0.0
 	_ws_pending_role = "host"
 	_ws_pending_room_code = ""
-	_ws_relay_mode = false
-	_webrtc_local_peer_id = 1
-	_webrtc_data_connected = true
+	_ws_relay_mode = true
+	_ws_local_peer_id = 1
+	_ws_data_connected = true
+	_ping_elapsed = 0.0
+	last_rtt_ms = -1
 
 	net_mode = NetMode.HOST
 	transport_mode = TransportMode.WEBRTC
@@ -303,20 +329,15 @@ func host_web_room(signaling_url: String, host_name: String, turn_cfg: Dictionar
 	_peer_order.append(1)
 
 	web_room_code_changed.emit("")
-	network_status_changed.emit(int(net_mode), "Web • Conectando ao servidor %s (pode levar ~30s se o Render estiver acordando)..." % clean_ws_url, get_connected_peers_list())
+	network_status_changed.emit(int(net_mode), "Servidor Web • Acordando servidor %s (pode levar até ~45s no primeiro acesso)..." % clean_ws_url, get_connected_peers_list())
 	return OK
 
-func join_web_room(signaling_url: String, room_code: String, client_name: String, turn_cfg: Dictionary = {}) -> Error:
+func join_web_room(signaling_url: String, room_code: String, client_name: String, _turn_cfg: Dictionary = {}) -> Error:
 	disconnect_network("")
-	if not turn_cfg.is_empty():
-		configure_turn_server(
-			str(turn_cfg.get("url", "")),
-			str(turn_cfg.get("username", "")),
-			str(turn_cfg.get("credential", ""))
-		)
+	clear_reconnect_credentials()
 
 	var clean_ws_url: String = _normalize_signaling_url(signaling_url)
-	var clean_code: String = room_code.strip_edges().to_upper()
+	var clean_code: String = _sanitize_room_code(room_code)
 	var clean_name: String = client_name.strip_edges()
 	if clean_name == "":
 		clean_name = "Estanceiro"
@@ -326,7 +347,7 @@ func join_web_room(signaling_url: String, room_code: String, client_name: String
 		return ERR_INVALID_PARAMETER
 
 	if not _is_valid_ws_url(clean_ws_url):
-		connection_failed_error.emit("URL de sinalização inválida. Use ws:// ou wss:// (ex.: %s)." % DEFAULT_SIGNALING_URL)
+		connection_failed_error.emit("URL do servidor inválida. Use ws:// ou wss:// (ex.: %s)." % DEFAULT_SIGNALING_URL)
 		return ERR_INVALID_PARAMETER
 
 	var ws: WebSocketPeer = WebSocketPeer.new()
@@ -335,7 +356,7 @@ func join_web_room(signaling_url: String, room_code: String, client_name: String
 	ws.max_queued_packets = 2048
 	var ws_err: Error = ws.connect_to_url(clean_ws_url)
 	if ws_err != OK:
-		connection_failed_error.emit("Servidor de sinalização inacessível (%s). Verifique se o servidor WebSocket está online ou use Modo Local / ENet LAN." % clean_ws_url)
+		connection_failed_error.emit("Servidor Web inacessível (%s). Verifique a conexão ou use Modo Local / LAN ENet." % clean_ws_url)
 		return ws_err
 
 	_ws = ws
@@ -343,9 +364,11 @@ func join_web_room(signaling_url: String, room_code: String, client_name: String
 	_ws_connect_elapsed = 0.0
 	_ws_pending_role = "client"
 	_ws_pending_room_code = clean_code
-	_ws_relay_mode = false
-	_webrtc_local_peer_id = 0
-	_webrtc_data_connected = false
+	_ws_relay_mode = true
+	_ws_local_peer_id = 0
+	_ws_data_connected = false
+	_ping_elapsed = 0.0
+	last_rtt_ms = -1
 
 	net_mode = NetMode.CLIENT
 	transport_mode = TransportMode.WEBRTC
@@ -357,8 +380,58 @@ func join_web_room(signaling_url: String, room_code: String, client_name: String
 	_peer_order.clear()
 
 	web_room_code_changed.emit(clean_code)
-	network_status_changed.emit(int(net_mode), "Web • Entrando na sala %s via %s..." % [clean_code, clean_ws_url], get_connected_peers_list())
+	network_status_changed.emit(int(net_mode), "Servidor Web • Entrando na sala %s..." % clean_code, get_connected_peers_list())
 	return OK
+
+func try_reconnect_web_room() -> Error:
+	if not can_reconnect_web_room():
+		return ERR_UNAVAILABLE
+	var saved_token: String = _reconnect_token
+	var saved_room: String = _last_reconnect_room
+	var saved_url: String = _last_reconnect_url
+	var saved_name: String = _last_reconnect_name if _last_reconnect_name != "" else local_player_name
+
+	disconnect_network("")
+	_reconnect_token = saved_token
+	_last_reconnect_room = saved_room
+	_last_reconnect_url = saved_url
+	_last_reconnect_name = saved_name
+
+	var ws: WebSocketPeer = WebSocketPeer.new()
+	ws.inbound_buffer_size = 1048576
+	ws.outbound_buffer_size = 1048576
+	ws.max_queued_packets = 2048
+	var ws_err: Error = ws.connect_to_url(saved_url)
+	if ws_err != OK:
+		return ws_err
+
+	_ws = ws
+	_ws_opened = false
+	_ws_connect_elapsed = 0.0
+	_ws_pending_role = "reconnect"
+	_ws_pending_room_code = saved_room
+	_ws_relay_mode = true
+	_ws_local_peer_id = 0
+	_ws_data_connected = false
+	_ping_elapsed = 0.0
+
+	net_mode = NetMode.CLIENT
+	transport_mode = TransportMode.WEBRTC
+	current_signaling_url = saved_url
+	current_room_code = saved_room
+	local_player_name = saved_name
+
+	network_status_changed.emit(int(net_mode), "Reconectando à sala %s..." % saved_room, get_connected_peers_list())
+	return OK
+
+func _sanitize_room_code(raw_code: String) -> String:
+	var upper: String = raw_code.strip_edges().to_upper()
+	var out: String = ""
+	for i: int in range(upper.length()):
+		var ch: String = upper.substr(i, 1)
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out.substr(0, 6)
 
 func _normalize_signaling_url(raw_url: String) -> String:
 	var s: String = raw_url.strip_edges()
@@ -383,27 +456,42 @@ func prewarm_signaling_server(raw_url: String = "") -> void:
 		health_url = "https://" + ws_url.substr(6) + "/health"
 	elif ws_url.begins_with("ws://"):
 		health_url = "http://" + ws_url.substr(5) + "/health"
-	if health_url == "" or _prewarm_in_flight or _last_prewarm_url == health_url:
+	if health_url == "" or _prewarm_in_flight:
 		return
+	var now_ms: int = Time.get_ticks_msec()
+	if _last_prewarm_url == health_url and _last_prewarm_ok_msec > 0 and (now_ms - _last_prewarm_ok_msec) < PREWARM_TTL_MSEC:
+		prewarm_status_changed.emit("ready", "Servidor Web aquecido e pronto.")
+		return
+
 	_prewarm_in_flight = true
 	_last_prewarm_url = health_url
+	prewarm_status_changed.emit("warming", "Acordando servidor Web...")
 	var req: HTTPRequest = HTTPRequest.new()
-	req.timeout = 30.0
+	req.timeout = PREWARM_TIMEOUT_SEC
 	add_child(req)
-	req.request_completed.connect(func(_res: int, _code: int, _hdrs: PackedStringArray, _body: PackedByteArray) -> void:
+	req.request_completed.connect(func(res: int, code: int, _hdrs: PackedStringArray, _body: PackedByteArray) -> void:
 		_prewarm_in_flight = false
+		if res == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300:
+			_last_prewarm_ok_msec = Time.get_ticks_msec()
+			prewarm_status_changed.emit("ready", "Servidor Web pronto para criar/entrar em salas.")
+		else:
+			_last_prewarm_ok_msec = 0
+			_last_prewarm_url = ""
+			prewarm_status_changed.emit("sleeping", "Servidor Web ainda acordando (pode levar ~30s ao conectar).")
 		if is_instance_valid(req):
 			req.queue_free()
 	)
 	var err: Error = req.request(health_url)
 	if err != OK:
 		_prewarm_in_flight = false
+		_last_prewarm_url = ""
+		prewarm_status_changed.emit("error", "Falha ao consultar servidor Web.")
 		req.queue_free()
 
 func _is_valid_ws_url(url_str: String) -> bool:
 	return url_str.begins_with("ws://") or url_str.begins_with("wss://")
 
-# --- Sinalização WebSocket (Protocolo Estrela por Código de Sala) ---
+# --- Sinalização e Room Relay WebSocket ---
 
 func _poll_signaling_socket(delta: float) -> void:
 	if _ws == null:
@@ -415,13 +503,14 @@ func _poll_signaling_socket(delta: float) -> void:
 		_ws_connect_elapsed += delta
 		if _ws_connect_elapsed >= SIGNALING_CONNECT_TIMEOUT_SEC:
 			var failed_url: String = current_signaling_url
-			disconnect_network("Sinalização indisponível (tempo esgotado).")
-			connection_failed_error.emit("Servidor de sinalização inacessível em %s (tempo esgotado). Verifique o servidor WS ou jogue em Modo Local / ENet LAN." % failed_url)
+			disconnect_network("Servidor Web indisponível (tempo esgotado).")
+			connection_failed_error.emit("Servidor Web inacessível em %s (tempo esgotado). Verifique sua internet ou jogue em Modo Local / LAN ENet." % failed_url)
 		return
 
 	if state == WebSocketPeer.STATE_OPEN:
 		if not _ws_opened:
 			_ws_opened = true
+			_ping_elapsed = 0.0
 			if _ws_pending_role == "host":
 				_send_ws_json({
 					"type": "create_room",
@@ -434,6 +523,21 @@ func _poll_signaling_socket(delta: float) -> void:
 					"room_code": _ws_pending_room_code,
 					"name": local_player_name
 				})
+			elif _ws_pending_role == "reconnect":
+				_send_ws_json({
+					"type": "reconnect_room",
+					"room_code": _ws_pending_room_code,
+					"reconnect_token": _reconnect_token,
+					"name": local_player_name
+				})
+
+		_ping_elapsed += delta
+		if _ping_elapsed >= PING_INTERVAL_SEC:
+			_ping_elapsed = 0.0
+			_send_ws_json({
+				"type": "ping_rtt",
+				"ts": Time.get_ticks_msec()
+			})
 
 		while _ws != null and _ws.get_available_packet_count() > 0:
 			var pkt: PackedByteArray = _ws.get_packet()
@@ -443,27 +547,31 @@ func _poll_signaling_socket(delta: float) -> void:
 
 	if state == WebSocketPeer.STATE_CLOSED:
 		var was_opened: bool = _ws_opened
-		var was_relay: bool = _ws_relay_mode
+		var was_host: bool = is_host()
+		var was_client: bool = is_client()
+		var had_room: bool = (current_room_code != "")
 		var failed_url: String = current_signaling_url
 		_ws = null
 		_ws_opened = false
 		if not was_opened:
-			disconnect_network("Sinalização inacessível.")
-			connection_failed_error.emit("Não foi possível conectar ao servidor Web (%s). Verifique se o servidor está ativo ou use Modo Local / ENet LAN." % failed_url)
-		elif is_client() and was_relay:
-			disconnect_network("Conexão com o servidor Web da sala encerrada.")
+			disconnect_network("Servidor Web inacessível.")
+			connection_failed_error.emit("Não foi possível conectar ao servidor Web (%s). Verifique se está ativo ou use Modo Local / LAN ENet." % failed_url)
+		elif was_client:
+			disconnect_network("Conexão com a sala no servidor Web foi encerrada.")
 			host_disconnected.emit("A conexão com a sala no servidor Web foi encerrada.")
-		elif is_client() and not _webrtc_data_connected:
-			disconnect_network("Conexão de sinalização encerrada antes do enlace P2P.")
-			connection_failed_error.emit("Sinalização encerrada antes de concluir a conexão com o Host.")
-		elif is_host() and current_room_code == "":
-			disconnect_network("Sinalização encerrada antes de criar a sala.")
-			connection_failed_error.emit("Sinalização encerrada antes de gerar o Código da Sala.")
+		elif was_host and not had_room:
+			disconnect_network("Conexão encerrada antes de criar a sala.")
+			connection_failed_error.emit("Conexão encerrada antes de gerar o Código da Sala.")
+		elif was_host and had_room:
+			disconnect_network("Conexão do Host com o servidor Web caiu.")
+			host_disconnected.emit("A conexão do Host com o servidor Web foi perdida.")
 
 func _send_ws_json(data: Dictionary) -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
-	var _err: Error = _ws.send_text(JSON.stringify(data))
+	var err: Error = _ws.send_text(JSON.stringify(data))
+	if err != OK:
+		push_warning("NetworkManager: falha ao enviar pacote WS (erro %d)." % int(err))
 
 func _handle_signaling_message(raw_text: String) -> void:
 	var parsed: Variant = JSON.parse_string(raw_text)
@@ -473,72 +581,52 @@ func _handle_signaling_message(raw_text: String) -> void:
 	var msg_type: String = str(msg.get("type", ""))
 
 	match msg_type:
+		"pong_rtt":
+			var sent_ts: int = int(msg.get("ts", 0))
+			if sent_ts > 0:
+				last_rtt_ms = maxi(1, Time.get_ticks_msec() - sent_ts)
+				ping_updated.emit(last_rtt_ms)
+
 		"room_created":
 			if not is_host() or transport_mode != TransportMode.WEBRTC:
 				return
-			_ws_relay_mode = bool(msg.get("relay_supported", false))
-			if not _ws_relay_mode and _rtc_peer == null:
-				var rtc_server: WebRTCMultiplayerPeer = WebRTCMultiplayerPeer.new()
-				if rtc_server.create_server() == OK:
-					_rtc_peer = rtc_server
-					multiplayer.multiplayer_peer = _rtc_peer
+			_ws_relay_mode = true
 			current_room_code = str(msg.get("room_code", "")).strip_edges().to_upper()
 			web_room_code_changed.emit(current_room_code)
 			_emit_host_status()
 
-		"room_joined":
+		"room_joined", "room_rejoined":
 			if not is_client() or transport_mode != TransportMode.WEBRTC:
 				return
 			var assigned_id: int = int(msg.get("peer_id", 0))
 			if assigned_id < 2:
-				disconnect_network("Peer ID inválido recebido da sinalização.")
-				connection_failed_error.emit("Servidor de sinalização retornou identificador inválido.")
+				disconnect_network("Peer ID inválido recebido do servidor.")
+				connection_failed_error.emit("Servidor Web retornou identificador inválido.")
 				return
 			current_room_code = str(msg.get("room_code", current_room_code)).strip_edges().to_upper()
-			_webrtc_local_peer_id = assigned_id
+			_ws_local_peer_id = assigned_id
+			var tok: String = str(msg.get("reconnect_token", "")).strip_edges()
+			if tok != "":
+				_reconnect_token = tok
+				_last_reconnect_room = current_room_code
+				_last_reconnect_url = current_signaling_url
+				_last_reconnect_name = local_player_name
 			web_room_code_changed.emit(current_room_code)
 
-			if bool(msg.get("relay_supported", false)):
-				_ws_relay_mode = true
-				_webrtc_data_connected = true
-				_rtc_peer = null
-				if multiplayer != null and multiplayer.multiplayer_peer != null:
-					multiplayer.multiplayer_peer = null
-				network_status_changed.emit(
-					int(net_mode),
-					"Web (Relay WSS) • Conectado à sala %s! Sincronizando lobby..." % current_room_code,
-					get_connected_peers_list()
-				)
+			_ws_relay_mode = true
+			_ws_data_connected = true
+			network_status_changed.emit(
+				int(net_mode),
+				"Servidor Web • Conectado à sala %s! Sincronizando mesa..." % current_room_code,
+				get_connected_peers_list()
+			)
+			if msg_type == "room_joined":
 				_send_ws_json({
 					"type": "relay",
 					"target_id": 1,
 					"kind": "register_peer",
 					"name": local_player_name
 				})
-				return
-
-			var rtc_client: WebRTCMultiplayerPeer = WebRTCMultiplayerPeer.new()
-			var c_err: Error = rtc_client.create_client(assigned_id)
-			if c_err != OK:
-				disconnect_network("Falha ao criar WebRTCMultiplayerPeer cliente.")
-				connection_failed_error.emit("Falha ao inicializar cliente WebRTC (código %d)." % int(c_err))
-				return
-
-			_rtc_peer = rtc_client
-			multiplayer.multiplayer_peer = _rtc_peer
-
-			# Topologia estrela: cliente cria ligação direta APENAS com o Host (peer 1)
-			var link_err: Error = _create_webrtc_link(1, false)
-			if link_err != OK:
-				disconnect_network("WebRTC nativo indisponível.")
-				connection_failed_error.emit("WebRTC P2P não disponível neste dispositivo (código %d). Atualize o servidor para Relay WSS ou jogue via P2P LAN (ENet)." % int(link_err))
-				return
-
-			network_status_changed.emit(
-				int(net_mode),
-				"WebRTC • Sala %s localizada! Negociando ligação P2P com o Host..." % current_room_code,
-				get_connected_peers_list()
-			)
 
 		"peer_joined":
 			if not is_host() or transport_mode != TransportMode.WEBRTC:
@@ -558,21 +646,29 @@ func _handle_signaling_message(raw_text: String) -> void:
 				"peer_id": remote_id,
 				"name": remote_name,
 				"is_host": false,
-				"status": "connecting"
+				"status": "connected"
 			}
+			_ws_relay_mode = true
+			_ws_data_connected = true
 			_emit_host_status()
 
-			if bool(msg.get("relay_supported", false)) or _ws_relay_mode:
-				_ws_relay_mode = true
-				_webrtc_data_connected = true
+		"peer_rejoined":
+			if not is_host() or transport_mode != TransportMode.WEBRTC:
 				return
-
-			# Topologia estrela: Host (peer 1) cria ligação direta e oferta SDP para o novo cliente
-			var link_err: Error = _create_webrtc_link(remote_id, true)
-			if link_err != OK:
-				_room_peers.erase(remote_id)
-				_peer_order.erase(remote_id)
-				_emit_host_status()
+			var rej_id: int = int(msg.get("peer_id", 0))
+			var rej_name: String = str(msg.get("name", "Estanceiro %d" % rej_id)).strip_edges()
+			if rej_id < 2:
+				return
+			if not _room_peers.has(rej_id):
+				_peer_order.append(rej_id)
+			_room_peers[rej_id] = {
+				"peer_id": rej_id,
+				"name": rej_name,
+				"is_host": false,
+				"status": "connected"
+			}
+			_emit_host_status()
+			peer_rejoined.emit(rej_id, rej_name)
 
 		"peer_left":
 			if not is_host() or transport_mode != TransportMode.WEBRTC:
@@ -581,18 +677,15 @@ func _handle_signaling_message(raw_text: String) -> void:
 			if left_id >= 2 and _room_peers.has(left_id):
 				var p_info: Dictionary = _room_peers[left_id]
 				var left_name: String = str(p_info.get("name", "Jogador"))
-				var was_connecting: bool = (str(p_info.get("status", "")) == "connecting")
-				if _ws_relay_mode or was_connecting:
-					_close_webrtc_link(left_id)
-					_room_peers.erase(left_id)
-					_peer_order.erase(left_id)
-					_emit_host_status()
-					if not was_connecting and _ws_relay_mode:
-						peer_left_room.emit(left_id, left_name)
+				_room_peers.erase(left_id)
+				_peer_order.erase(left_id)
+				_emit_host_status()
+				peer_left_room.emit(left_id, left_name)
 
 		"host_left":
-			if is_client() and transport_mode == TransportMode.WEBRTC and (_ws_relay_mode or not _webrtc_data_connected):
+			if is_client() and transport_mode == TransportMode.WEBRTC:
 				var reason_str: String = str(msg.get("reason", "O Host encerrou a sala."))
+				clear_reconnect_credentials()
 				disconnect_network(reason_str)
 				host_disconnected.emit(reason_str)
 
@@ -600,147 +693,46 @@ func _handle_signaling_message(raw_text: String) -> void:
 			if transport_mode == TransportMode.WEBRTC:
 				_handle_relay_message(msg)
 
-		"offer":
-			var from_id: int = int(msg.get("from_id", 1))
-			var sdp_str: String = str(msg.get("sdp", ""))
-			if is_client() and from_id == 1 and sdp_str != "":
-				if not _rtc_conns.has(1):
-					var l_err: Error = _create_webrtc_link(1, false)
-					if l_err != OK:
-						return
-				var conn: WebRTCPeerConnection = _rtc_conns[1]
-				var _sd_err: Error = conn.set_remote_description("offer", sdp_str)
-
-		"answer":
-			var from_id: int = int(msg.get("from_id", 0))
-			var sdp_str: String = str(msg.get("sdp", ""))
-			if is_host() and from_id >= 2 and sdp_str != "" and _rtc_conns.has(from_id):
-				var conn: WebRTCPeerConnection = _rtc_conns[from_id]
-				var _sd_err: Error = conn.set_remote_description("answer", sdp_str)
-
-		"candidate":
-			var from_id: int = int(msg.get("from_id", 0))
-			var media_str: String = str(msg.get("media", ""))
-			var idx_val: int = int(msg.get("index", 0))
-			var cand_name: String = str(msg.get("name", ""))
-			if from_id <= 0 or cand_name == "":
-				return
-			if _rtc_conns.has(from_id):
-				var conn: WebRTCPeerConnection = _rtc_conns[from_id]
-				var _c_err: Error = conn.add_ice_candidate(media_str, idx_val, cand_name)
-			else:
-				if not _pending_ice_candidates.has(from_id):
-					_pending_ice_candidates[from_id] = []
-				var q_arr: Array = _pending_ice_candidates[from_id]
-				q_arr.append({
-					"media": media_str,
-					"index": idx_val,
-					"name": cand_name
-				})
-
 		"error":
-			var err_text: String = str(msg.get("message", "Erro na sala de sinalização."))
+			var err_text: String = str(msg.get("message", "Erro na sala do servidor Web."))
+			clear_reconnect_credentials()
 			disconnect_network(err_text)
 			connection_failed_error.emit(err_text)
 
-func _create_webrtc_link(remote_peer_id: int, create_offer_now: bool) -> Error:
-	if _rtc_peer == null:
-		return ERR_UNCONFIGURED
-	_close_webrtc_link(remote_peer_id)
-
-	var conn: WebRTCPeerConnection = WebRTCPeerConnection.new()
-	var init_err: Error = conn.initialize(build_webrtc_ice_config())
-	if init_err != OK:
-		var platform_hint: String = "No Desktop nativo, WebRTC requer a extensão webrtc-native (use a aba P2P LAN ENet ou o build Web HTML5)."
-		if OS.has_feature("web"):
-			platform_hint = "Verifique a configuração STUN/TURN e as permissões WebRTC do navegador."
-		disconnect_network("Falha ao inicializar WebRTCPeerConnection.")
-		connection_failed_error.emit("WebRTC indisponível neste ambiente (código %d). %s" % [int(init_err), platform_hint])
-		return init_err
-
-	conn.session_description_created.connect(_on_rtc_session_description_created.bind(remote_peer_id))
-	conn.ice_candidate_created.connect(_on_rtc_ice_candidate_created.bind(remote_peer_id))
-
-	var add_err: Error = _rtc_peer.add_peer(conn, remote_peer_id)
-	if add_err != OK:
-		conn.close()
-		return add_err
-
-	_rtc_conns[remote_peer_id] = conn
-
-	# Aplicar eventuais candidatos ICE recebidos antes da criação do link
-	if _pending_ice_candidates.has(remote_peer_id):
-		var queued: Array = _pending_ice_candidates[remote_peer_id]
-		for item: Variant in queued:
-			if item is Dictionary:
-				var cd: Dictionary = item
-				var _ic_err: Error = conn.add_ice_candidate(
-					str(cd.get("media", "")),
-					int(cd.get("index", 0)),
-					str(cd.get("name", ""))
-				)
-		_pending_ice_candidates.erase(remote_peer_id)
-
-	if create_offer_now:
-		var off_err: Error = conn.create_offer()
-		if off_err != OK:
-			return off_err
-	return OK
-
-func _close_webrtc_link(remote_peer_id: int) -> void:
-	if _rtc_conns.has(remote_peer_id):
-		var conn: WebRTCPeerConnection = _rtc_conns[remote_peer_id]
-		conn.close()
-		_rtc_conns.erase(remote_peer_id)
-	if _rtc_peer != null and _rtc_peer.has_peer(remote_peer_id):
-		_rtc_peer.remove_peer(remote_peer_id)
-	_pending_ice_candidates.erase(remote_peer_id)
-
-func _on_rtc_session_description_created(sdp_type: String, sdp: String, remote_peer_id: int) -> void:
-	if not _rtc_conns.has(remote_peer_id):
-		return
-	var conn: WebRTCPeerConnection = _rtc_conns[remote_peer_id]
-	var _loc_err: Error = conn.set_local_description(sdp_type, sdp)
-	_send_ws_json({
-		"type": sdp_type,
-		"target_id": remote_peer_id,
-		"sdp": sdp
-	})
-
-func _on_rtc_ice_candidate_created(media: String, index: int, cand_name: String, remote_peer_id: int) -> void:
-	_send_ws_json({
-		"type": "candidate",
-		"target_id": remote_peer_id,
-		"media": media,
-		"index": index,
-		"name": cand_name
-	})
-
 # --- Encerramento e Sessão ---
 
+func flush_and_disconnect(reason: String = "") -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		var tree: SceneTree = get_tree()
+		for _i: int in range(2):
+			if _ws != null:
+				_ws.poll()
+			if tree != null:
+				await tree.process_frame
+	elif _enet_peer != null:
+		var tree_e: SceneTree = get_tree()
+		if tree_e != null:
+			await tree_e.process_frame
+	disconnect_network(reason)
+
 func disconnect_network(reason: String = "") -> void:
-	var was_online: bool = (net_mode != NetMode.LOCAL or _enet_peer != null or _rtc_peer != null or _ws != null)
+	var was_online: bool = (net_mode != NetMode.LOCAL or _enet_peer != null or _ws != null)
 	active_session_id += 1
 	net_mode = NetMode.LOCAL
 	transport_mode = TransportMode.NONE
 	current_room_code = ""
+	last_rtt_ms = -1
+	_ping_elapsed = 0.0
 	_ws_opened = false
 	_ws_connect_elapsed = 0.0
 	_ws_pending_role = ""
 	_ws_pending_room_code = ""
 	_ws_relay_mode = false
-	_webrtc_local_peer_id = 1
-	_webrtc_data_connected = false
+	_ws_local_peer_id = 1
+	_ws_data_connected = false
 
 	_room_peers.clear()
 	_peer_order.clear()
-	_pending_ice_candidates.clear()
-
-	for pid_key: int in _rtc_conns.keys():
-		var c: WebRTCPeerConnection = _rtc_conns[pid_key]
-		if c != null:
-			c.close()
-	_rtc_conns.clear()
 
 	if _ws != null:
 		if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN or _ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
@@ -750,10 +742,6 @@ func disconnect_network(reason: String = "") -> void:
 	if _enet_peer != null:
 		_enet_peer.close()
 		_enet_peer = null
-
-	if _rtc_peer != null:
-		_rtc_peer.close()
-		_rtc_peer = null
 
 	if multiplayer != null and multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer = null
@@ -774,7 +762,7 @@ func _next_session_id() -> int:
 		candidate += 1
 	return candidate
 
-# --- Broadcasts do Host Autoritativo (ENet LAN ou Web Relay WSS / WebRTC) ---
+# --- Broadcasts do Host Autoritativo (ENet LAN ou Web Relay WSS) ---
 
 func _encode_relay_var(data: Variant) -> String:
 	var raw: PackedByteArray = var_to_bytes(data)
@@ -802,6 +790,23 @@ func _handle_relay_message(msg: Dictionary) -> void:
 	var session_id: int = int(msg.get("session_id", 0))
 	var b64_str: String = str(msg.get("b64", ""))
 
+	if kind == "reaction":
+		var r_id: String = str(msg.get("name", "")).strip_edges()
+		if r_id != "":
+			reaction_received.emit(from_id, r_id)
+			if is_host() and from_id >= 2:
+				# Retransmitir reação para os demais clientes na sala
+				for pid: int in _peer_order:
+					if pid >= 2 and pid != from_id:
+						_send_ws_json({
+							"type": "relay",
+							"target_id": pid,
+							"kind": "reaction",
+							"session_id": active_session_id,
+							"name": "%d:%s" % [from_id, r_id]
+						})
+		return
+
 	if is_host():
 		if from_id < 2:
 			return
@@ -814,7 +819,9 @@ func _handle_relay_message(msg: Dictionary) -> void:
 				var decoded: Variant = _decode_relay_var(b64_str)
 				if decoded is Dictionary:
 					var act_dict: Dictionary = decoded
-					_apply_request_action(from_id, session_id, str(act_dict.get("action_name", "")), act_dict.get("params", {}) as Dictionary)
+					var raw_params: Variant = act_dict.get("params", {})
+					var params_dict: Dictionary = raw_params if (raw_params is Dictionary) else {}
+					_apply_request_action(from_id, session_id, str(act_dict.get("action_name", "")), params_dict)
 	elif is_client():
 		if from_id != 1:
 			return
@@ -835,12 +842,14 @@ func _handle_relay_message(msg: Dictionary) -> void:
 				var decoded_ev: Variant = _decode_relay_var(b64_str)
 				if decoded_ev is Dictionary:
 					var ev_dict: Dictionary = decoded_ev
-					_apply_match_event(session_id, str(ev_dict.get("event_type", "")), ev_dict.get("payload", {}) as Dictionary)
+					var raw_payload: Variant = ev_dict.get("payload", {})
+					var payload_dict: Dictionary = raw_payload if (raw_payload is Dictionary) else {}
+					_apply_match_event(session_id, str(ev_dict.get("event_type", "")), payload_dict)
 
 func _can_send_host_rpc() -> bool:
 	if not is_host():
 		return false
-	if transport_mode == TransportMode.WEBRTC and _ws_relay_mode:
+	if transport_mode == TransportMode.WEBRTC:
 		return _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and _has_connected_remote_peers()
 	if multiplayer == null or not multiplayer.has_multiplayer_peer():
 		return false
@@ -851,11 +860,42 @@ func _can_send_host_rpc() -> bool:
 func _can_send_client_rpc() -> bool:
 	if not is_client() or active_session_id <= 0:
 		return false
-	if transport_mode == TransportMode.WEBRTC and _ws_relay_mode:
-		return _webrtc_data_connected and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN
+	if transport_mode == TransportMode.WEBRTC:
+		return _ws_data_connected and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN
 	if multiplayer == null or not multiplayer.has_multiplayer_peer():
 		return false
 	return multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+func send_reaction(reaction_id: String) -> void:
+	if not is_online():
+		return
+	var clean_id: String = reaction_id.strip_edges().substr(0, 20)
+	if clean_id == "":
+		return
+	var my_pid: int = get_local_peer_id()
+	if transport_mode == TransportMode.WEBRTC:
+		if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			if is_host():
+				_send_ws_json({
+					"type": "relay",
+					"target_id": 0,
+					"kind": "reaction",
+					"session_id": active_session_id,
+					"name": "1:%s" % clean_id
+				})
+			else:
+				_send_ws_json({
+					"type": "relay",
+					"target_id": 1,
+					"kind": "reaction",
+					"session_id": active_session_id,
+					"name": clean_id
+				})
+	else:
+		if is_host():
+			_rpc_send_reaction.rpc(my_pid, clean_id)
+		elif multiplayer != null and multiplayer.has_multiplayer_peer():
+			_rpc_send_reaction.rpc_id(1, my_pid, clean_id)
 
 func broadcast_lobby_state(lobby_data: Dictionary) -> void:
 	if not is_host():
@@ -868,7 +908,7 @@ func broadcast_lobby_state(lobby_data: Dictionary) -> void:
 	payload["transport"] = int(transport_mode)
 	lobby_synced.emit(payload)
 	if _can_send_host_rpc():
-		if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
+		if transport_mode == TransportMode.WEBRTC:
 			_send_ws_json({
 				"type": "relay",
 				"target_id": 0,
@@ -884,7 +924,7 @@ func broadcast_match_started(session_id: int, snapshot: Dictionary) -> void:
 		return
 	active_session_id = session_id
 	if _can_send_host_rpc():
-		if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
+		if transport_mode == TransportMode.WEBRTC:
 			_send_ws_json({
 				"type": "relay",
 				"target_id": 0,
@@ -895,11 +935,26 @@ func broadcast_match_started(session_id: int, snapshot: Dictionary) -> void:
 		else:
 			_rpc_match_started.rpc(session_id, snapshot)
 
+func send_match_started_to_peer(target_peer_id: int, session_id: int, snapshot: Dictionary) -> void:
+	if not is_host() or target_peer_id <= 1:
+		return
+	if _can_send_host_rpc():
+		if transport_mode == TransportMode.WEBRTC:
+			_send_ws_json({
+				"type": "relay",
+				"target_id": target_peer_id,
+				"kind": "match_started",
+				"session_id": session_id,
+				"b64": _encode_relay_var(snapshot)
+			})
+		elif target_peer_id in multiplayer.get_peers():
+			_rpc_match_started.rpc_id(target_peer_id, session_id, snapshot)
+
 func broadcast_state_snapshot(session_id: int, snapshot: Dictionary) -> void:
 	if not is_host():
 		return
 	if _can_send_host_rpc():
-		if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
+		if transport_mode == TransportMode.WEBRTC:
 			_send_ws_json({
 				"type": "relay",
 				"target_id": 0,
@@ -914,7 +969,7 @@ func broadcast_match_event(session_id: int, event_type: String, payload: Diction
 	if not is_host():
 		return
 	if _can_send_host_rpc():
-		if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
+		if transport_mode == TransportMode.WEBRTC:
 			_send_ws_json({
 				"type": "relay",
 				"target_id": 0,
@@ -929,7 +984,7 @@ func send_match_event_to_peer(target_peer_id: int, session_id: int, event_type: 
 	if not is_host() or target_peer_id <= 1:
 		return
 	if _can_send_host_rpc():
-		if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
+		if transport_mode == TransportMode.WEBRTC:
 			if _room_peers.has(target_peer_id):
 				_send_ws_json({
 					"type": "relay",
@@ -944,7 +999,7 @@ func send_match_event_to_peer(target_peer_id: int, session_id: int, event_type: 
 func send_action_to_host(action_name: String, params: Dictionary = {}) -> void:
 	if not _can_send_client_rpc():
 		return
-	if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
+	if transport_mode == TransportMode.WEBRTC:
 		_send_ws_json({
 			"type": "relay",
 			"target_id": 1,
@@ -958,8 +1013,8 @@ func send_action_to_host(action_name: String, params: Dictionary = {}) -> void:
 func send_lobby_pref_to_host(pawn_idx: int, color_idx: int, player_name: String = "") -> void:
 	if not is_client():
 		return
-	if _ws_relay_mode and transport_mode == TransportMode.WEBRTC:
-		if _webrtc_data_connected and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+	if transport_mode == TransportMode.WEBRTC:
+		if _ws_data_connected and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 			_send_ws_json({
 				"type": "relay",
 				"target_id": 1,
@@ -985,7 +1040,7 @@ func update_peer_display_name(peer_id: int, clean_name: String) -> void:
 		(_room_peers[peer_id] as Dictionary)["name"] = clean_name
 		_emit_host_status()
 
-# --- Callbacks do MultiplayerAPI (ENet e WebRTC Estrela) ---
+# --- Callbacks do MultiplayerAPI (ENet LAN) ---
 
 func _on_peer_connected(peer_id: int) -> void:
 	if not is_host():
@@ -1011,26 +1066,23 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		left_name = str((_room_peers[peer_id] as Dictionary).get("name", "Jogador"))
 		_room_peers.erase(peer_id)
 	_peer_order.erase(peer_id)
-	if transport_mode == TransportMode.WEBRTC:
-		_close_webrtc_link(peer_id)
 	_emit_host_status()
 	peer_left_room.emit(peer_id, left_name)
 
 func _on_connected_to_server() -> void:
 	if not is_client():
 		return
-	_webrtc_data_connected = true
-	var status_msg: String = "Conectado ao Host %s:%d! Aguardando dados da sala..." % [current_address, current_port]
-	if transport_mode == TransportMode.WEBRTC:
-		status_msg = "WebRTC • Conectado ao Host da sala %s! Sincronizando lobby..." % current_room_code
+	_ws_data_connected = true
+	var status_msg: String = "Conectado ao Host %s:%d! Sincronizando sala..." % [current_address, current_port]
 	network_status_changed.emit(int(net_mode), status_msg, get_connected_peers_list())
 	_rpc_register_peer.rpc_id(1, local_player_name)
 
 func _on_connection_failed() -> void:
-	var failed_target: String = current_room_code if transport_mode == TransportMode.WEBRTC else "%s:%d" % [current_address, current_port]
+	var prev_transport: TransportMode = transport_mode
+	var failed_target: String = current_room_code if prev_transport == TransportMode.WEBRTC else "%s:%d" % [current_address, current_port]
 	disconnect_network("Falha ao conectar em %s." % failed_target)
-	if transport_mode == TransportMode.WEBRTC:
-		connection_failed_error.emit("Não foi possível estabelecer conexão WebRTC com o Host. Em redes com CGNAT/NAT restrito, configure um servidor TURN.")
+	if prev_transport == TransportMode.WEBRTC:
+		connection_failed_error.emit("Não foi possível conectar ao servidor Web (%s). Verifique sua internet ou tente novamente." % current_signaling_url)
 	else:
 		connection_failed_error.emit("Não foi possível conectar em %s. Verifique IP, porta e firewall." % failed_target)
 
@@ -1040,26 +1092,19 @@ func _on_server_disconnected() -> void:
 
 func _emit_host_status() -> void:
 	var connected_count: int = 0
-	var connecting_count: int = 0
 	for pid: int in _peer_order:
 		if _room_peers.has(pid):
-			var st: String = str((_room_peers[pid] as Dictionary).get("status", "connected"))
-			if st == "connecting":
-				connecting_count += 1
-			else:
-				connected_count += 1
+			connected_count += 1
 	var msg: String = ""
 	if transport_mode == TransportMode.WEBRTC:
-		var mode_tag: String = "Web (Relay WSS)" if _ws_relay_mode else ("WebRTC (%s)" % ("STUN+TURN" if has_turn_configured() else "STUN"))
 		var code_str: String = current_room_code if current_room_code != "" else "..."
-		var pending_txt: String = " (+%d conectando)" % connecting_count if connecting_count > 0 else ""
-		msg = "%s • Sala: %s • %d/6 conectados%s" % [mode_tag, code_str, connected_count, pending_txt]
+		msg = "Servidor Web (WSS) • Sala: %s • %d/6 conectados" % [code_str, connected_count]
 	else:
 		var suffix: String = "estanceiro conectado" if connected_count == 1 else "estanceiros conectados"
 		msg = "LAN ENet • Porta %d (IP: %s) • %d/6 %s" % [current_port, current_address, connected_count, suffix]
 	network_status_changed.emit(int(net_mode), msg, get_connected_peers_list())
 
-# --- Lógica Compartilhada + RPCs (ENet / Web Relay WSS / WebRTC) ---
+# --- Lógica Compartilhada + RPCs (ENet / Web Relay WSS) ---
 
 func _apply_registered_peer(sender_id: int, peer_name: String) -> void:
 	if not is_host() or sender_id <= 1:
@@ -1102,8 +1147,7 @@ func _apply_sync_lobby(session_id: int, lobby_data: Dictionary) -> void:
 	var count: int = _peer_order.size()
 	var status_msg: String = ""
 	if transport_mode == TransportMode.WEBRTC:
-		var label_prefix: String = "Web (Relay WSS)" if _ws_relay_mode else "WebRTC"
-		status_msg = "%s • Sala %s • %d/6 na mesa — aguardando Host iniciar" % [label_prefix, current_room_code, count]
+		status_msg = "Servidor Web (WSS) • Sala %s • %d/6 na mesa — aguardando Host iniciar" % [current_room_code, count]
 	else:
 		status_msg = "LAN ENet • Conectado a %s:%d • %d/6 na mesa — aguardando Host iniciar" % [current_address, current_port, count]
 	network_status_changed.emit(int(net_mode), status_msg, get_connected_peers_list())
@@ -1168,3 +1212,14 @@ func _rpc_set_lobby_pref(pawn_idx: int, color_idx: int, player_name: String = ""
 	if not is_host():
 		return
 	_apply_lobby_pref(multiplayer.get_remote_sender_id(), pawn_idx, color_idx, player_name)
+
+@rpc("any_peer", "unreliable")
+func _rpc_send_reaction(sender_pid: int, reaction_id: String) -> void:
+	var actual_id: int = multiplayer.get_remote_sender_id()
+	if actual_id <= 0:
+		actual_id = sender_pid
+	reaction_received.emit(actual_id, reaction_id)
+	if is_host() and actual_id >= 2:
+		for pid: int in multiplayer.get_peers():
+			if pid != actual_id:
+				_rpc_send_reaction.rpc_id(pid, actual_id, reaction_id)

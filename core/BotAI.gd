@@ -166,6 +166,7 @@ func should_buy_property(player: Dictionary, tile: Dictionary, tile_index: int, 
 	var group_total: int = 0
 	var owned_by_self: int = 0
 	var owned_by_opponents: int = 0
+	var rival_side_counts: Dictionary[int, int] = {}
 	for i: int in range(tiles_arr.size()):
 		var t: Dictionary = tiles_arr[i]
 		if str(t.get("type", "")) == "PROPERTY" and str(t.get("group", "")) == group_name:
@@ -178,9 +179,15 @@ func should_buy_property(player: Dictionary, tile: Dictionary, tile_index: int, 
 					owned_by_self += 1
 				else:
 					owned_by_opponents += 1
+					var side_key: int = _get_side_key(owner_id, teams_map)
+					rival_side_counts[side_key] = int(rival_side_counts.get(side_key, 0)) + 1
+
+	var max_single_rival: int = 0
+	for cnt: int in rival_side_counts.values():
+		max_single_rival = maxi(max_single_rival, cnt)
 
 	var completes_monopoly: bool = (group_total > 0 and owned_by_self == group_total - 1)
-	var blocks_opponent: bool = (group_total > 0 and owned_by_opponents == group_total - 1)
+	var blocks_opponent: bool = (group_total > 0 and max_single_rival == group_total - 1)
 
 	if completes_monopoly:
 		var complete_floor: int = 120
@@ -210,7 +217,7 @@ func should_buy_property(player: Dictionary, tile: Dictionary, tile_index: int, 
 
 	match profile:
 		PROFILE_IMOBILIARIO:
-			# Prefere terrenos de custo de construção eficiente (até R$ 240)
+			# Prefere terrenos de custo de construção eficiente (até P$ 240)
 			if price <= 240:
 				return money_after >= maxi(140, reserve - 60)
 			return money_after >= reserve + 120
@@ -233,7 +240,8 @@ func choose_building_to_buy(
 	tiles: Array[Dictionary],
 	buildings: Dictionary[int, int],
 	round_number: int = 1,
-	market_push: bool = false
+	market_push: bool = false,
+	house_cost_multiplier: float = 1.0
 ) -> int:
 	if buildable_tiles.is_empty():
 		return -1
@@ -253,7 +261,8 @@ func choose_building_to_buy(
 		if tile_idx < 0 or tile_idx >= tiles.size():
 			continue
 		var tile: Dictionary = tiles[tile_idx]
-		var house_cost: int = maxi(1, int(tile.get("house_cost", 50)))
+		var raw_cost: int = maxi(1, int(tile.get("house_cost", 50)))
+		var house_cost: int = maxi(10, roundi(float(raw_cost) * house_cost_multiplier))
 		if money - house_cost < reserve:
 			continue
 
@@ -381,9 +390,6 @@ func choose_liquidation_action(
 
 	return { "action": "NONE", "tile_index": -1 }
 
-func should_end_turn(can_end: bool, has_pending_action: bool) -> bool:
-	return can_end and not has_pending_action
-
 func get_flavor_message(event_key: String, bot_name: String) -> String:
 	# Frases neutras e variadas para jamais revelar o perfil interno do bot
 	match event_key:
@@ -401,8 +407,6 @@ func get_flavor_message(event_key: String, bot_name: String) -> String:
 			return "%s quitou a hipoteca para reativar a propriedade." % bot_name
 		"LIQUIDATE":
 			return "%s reorganizou o caixa para cobrir o saldo negativo." % bot_name
-		"TRADE":
-			return "%s conduziu uma negociação estratégica na mesa." % bot_name
 		"END_TURN":
 			return "%s finalizou as jogadas e passou a vez." % bot_name
 		_:
@@ -432,19 +436,14 @@ func choose_bot_trade_proposal(
 
 	var proposer_id: int = int(proposer.get("id", -1))
 	var profile: String = str(proposer.get("bot_profile", PROFILE_CONSERVADOR))
-	var proposer_props: Array = proposer.get("properties", [])
-	if proposer_props.is_empty():
-		return empty_result
+	var proposer_props: Array[int] = _get_side_properties(proposer_id, owners_map, tiles_arr.size(), teams_map)
 
-	# Lista de propriedades ofertáveis do proposer (sem construções no grupo e sem quebrar monopólio próprio)
+	# Lista de propriedades ofertáveis da equipe/jogador proposer (sem construções no grupo e sem quebrar monopólio próprio)
 	var offerable: Array[int] = []
-	for p_var: Variant in proposer_props:
-		var tid: int = int(p_var)
-		if tid < 0 or tid >= tiles_arr.size():
-			continue
+	for tid: int in proposer_props:
 		if _group_has_any_building(tid, tiles_arr, buildings_map):
 			continue
-		if _is_in_complete_monopoly_dict(proposer_id, tid, tiles_arr, owners_map, teams_map):
+		if _is_in_complete_monopoly(proposer_id, tid, tiles_arr, owners_map, teams_map):
 			continue
 		offerable.append(tid)
 
@@ -481,7 +480,7 @@ func choose_bot_trade_proposal(
 				continue
 			if _group_has_any_building(req_tile, tiles_arr, buildings_map):
 				continue
-			if _is_in_complete_monopoly_dict(target_id, req_tile, tiles_arr, owners_map, teams_map):
+			if _is_in_complete_monopoly(target_id, req_tile, tiles_arr, owners_map, teams_map):
 				continue
 
 			var req_group: String = str(req_data.get("group", ""))
@@ -519,7 +518,7 @@ func choose_bot_trade_proposal(
 					req_tile, target_id, tiles_arr, owners_map, mortgaged_map, false, teams_map
 				)
 
-				# Complemento justo em dinheiro (múltiplo de R$ 10, com margem amigável para aceitação mútua)
+				# Complemento justo em dinheiro (múltiplo de P$ 10, com margem amigável para aceitação mútua)
 				var raw_diff: float = req_val_for_target - off_val_for_target
 				var fair_cash_f: float = raw_diff * 1.08 if raw_diff >= 0.0 else raw_diff * 0.82
 				var cash_delta: int = roundi(fair_cash_f / 10.0) * 10
@@ -542,7 +541,11 @@ func choose_bot_trade_proposal(
 					continue
 
 				# Valida aceitação independente pelo bot alvo
-				if evaluate_bot_trade_offer(target, proposer, off_tile, req_tile, cash_delta, board_state, round_number, market_push):
+				if _evaluate_bot_trade_offer_with_tiles(
+					target, proposer, off_tile, req_tile, cash_delta,
+					tiles_arr, owners_map, buildings_map, mortgaged_map, teams_map,
+					round_number, market_push, 0
+				):
 					var cash_efficiency_bonus: float = 95.0 if cash_delta <= 0 else 25.0
 					var candidate_score: float = proposer_gain + cash_efficiency_bonus + (240.0 if completes_proposer else 40.0)
 					if candidate_score > best_score:
@@ -566,7 +569,11 @@ func choose_bot_trade_proposal(
 				if proposer_money - offer_cash >= proposer_reserve:
 					var proposer_cash_gain: float = req_val_for_proposer - float(offer_cash)
 					if proposer_cash_gain >= 20.0:
-						if evaluate_bot_trade_offer(target, proposer, -1, req_tile, offer_cash, board_state, round_number, market_push):
+						if _evaluate_bot_trade_offer_with_tiles(
+							target, proposer, -1, req_tile, offer_cash,
+							tiles_arr, owners_map, buildings_map, mortgaged_map, teams_map,
+							round_number, market_push, 0
+						):
 							var cash_score: float = proposer_cash_gain + 180.0
 							if cash_score > best_score:
 								best_score = cash_score
@@ -591,6 +598,32 @@ func evaluate_bot_trade_offer(
 	market_push: bool,
 	rent_waiver_rounds: int = 0
 ) -> bool:
+	var tiles_arr: Array[Dictionary] = _extract_tiles(board_state)
+	var owners_map: Dictionary = board_state.get("property_owners", {})
+	var buildings_map: Dictionary = board_state.get("property_buildings", {})
+	var mortgaged_map: Dictionary = board_state.get("mortgaged_tiles", {})
+	var teams_map: Dictionary = board_state.get("player_teams", {})
+	return _evaluate_bot_trade_offer_with_tiles(
+		receiver, proposer, offer_tile, request_tile, cash_delta,
+		tiles_arr, owners_map, buildings_map, mortgaged_map, teams_map,
+		round_number, market_push, rent_waiver_rounds
+	)
+
+func _evaluate_bot_trade_offer_with_tiles(
+	receiver: Dictionary,
+	proposer: Dictionary,
+	offer_tile: int,
+	request_tile: int,
+	cash_delta: int,
+	tiles_arr: Array[Dictionary],
+	owners_map: Dictionary,
+	buildings_map: Dictionary,
+	mortgaged_map: Dictionary,
+	teams_map: Dictionary,
+	round_number: int,
+	market_push: bool,
+	rent_waiver_rounds: int
+) -> bool:
 	if bool(receiver.get("bankrupt", false)) or bool(proposer.get("bankrupt", false)):
 		return false
 	var receiver_id: int = int(receiver.get("id", -1))
@@ -598,11 +631,6 @@ func evaluate_bot_trade_offer(
 	if receiver_id < 0 or proposer_id < 0 or receiver_id == proposer_id:
 		return false
 
-	var tiles_arr: Array[Dictionary] = _extract_tiles(board_state)
-	var owners_map: Dictionary = board_state.get("property_owners", {})
-	var buildings_map: Dictionary = board_state.get("property_buildings", {})
-	var mortgaged_map: Dictionary = board_state.get("mortgaged_tiles", {})
-	var teams_map: Dictionary = board_state.get("player_teams", {})
 	if _is_same_side(receiver_id, proposer_id, teams_map):
 		return false
 
@@ -620,7 +648,7 @@ func evaluate_bot_trade_offer(
 		if _group_has_any_building(request_tile, tiles_arr, buildings_map):
 			return false
 		# Nunca entrega terreno de um monopólio que o destinatário já completou
-		if _is_in_complete_monopoly_dict(receiver_id, request_tile, tiles_arr, owners_map, teams_map):
+		if _is_in_complete_monopoly(receiver_id, request_tile, tiles_arr, owners_map, teams_map):
 			return false
 
 	if offer_tile >= 0:
@@ -637,7 +665,7 @@ func evaluate_bot_trade_offer(
 		return false
 
 	var receiver_money_after: int = receiver_money + cash_delta
-	if receiver_money_after < 100:
+	if cash_delta <= 0 and receiver_money_after < 100:
 		return false
 
 	var profile: String = str(receiver.get("bot_profile", PROFILE_CONSERVADOR))
@@ -687,7 +715,7 @@ func evaluate_bot_trade_offer(
 			mono_tax *= 0.78
 		given_val *= (1.0 + mono_tax)
 
-	# Se o destinatário está com caixa apertado (< R$ 450), valoriza liquidez em dinheiro vivo
+	# Se o destinatário está com caixa apertado (< P$ 450), valoriza liquidez em dinheiro vivo
 	if cash_delta > 0 and receiver_money < 450:
 		received_val += float(cash_delta) * 0.22
 
@@ -720,6 +748,20 @@ func evaluate_bot_trade_offer(
 		required_margin = maxf(0.92, required_margin - 0.08)
 
 	return received_val >= given_val * required_margin
+
+func _get_side_key(player_id: int, teams_map: Dictionary) -> int:
+	if not teams_map.is_empty():
+		var tid: int = int(teams_map.get(player_id, -1))
+		if tid >= 0:
+			return 1000 + tid
+	return player_id
+
+func _get_side_properties(player_id: int, owners_map: Dictionary, tiles_count: int, teams_map: Dictionary) -> Array[int]:
+	var props: Array[int] = []
+	for tid: int in range(tiles_count):
+		if owners_map.has(tid) and _is_same_side(int(owners_map[tid]), player_id, teams_map):
+			props.append(tid)
+	return props
 
 func _is_same_side(pid_a: int, pid_b: int, teams_map: Dictionary) -> bool:
 	if pid_a < 0 or pid_b < 0:
@@ -814,27 +856,11 @@ func _group_has_any_building(
 				return true
 	return false
 
-func _is_in_complete_monopoly_dict(
-	player_id: int,
-	tile_idx: int,
-	tiles: Array[Dictionary],
-	owners_map: Dictionary,
-	teams_map: Dictionary = {}
-) -> bool:
-	if tile_idx < 0 or tile_idx >= tiles.size():
-		return false
-	var tile: Dictionary = tiles[tile_idx]
-	if str(tile.get("type", "")) != "PROPERTY":
-		return false
-	var g_name: String = str(tile.get("group", ""))
-	var stats: Dictionary = _get_group_ownership_stats(player_id, g_name, tiles, owners_map, teams_map)
-	return int(stats["total"]) > 0 and int(stats["self"]) >= int(stats["total"])
-
 func _is_in_complete_monopoly(
 	player_id: int,
 	tile_idx: int,
 	tiles: Array[Dictionary],
-	property_owners: Dictionary[int, int],
+	owners_map: Dictionary,
 	teams_map: Dictionary = {}
 ) -> bool:
 	if tile_idx < 0 or tile_idx >= tiles.size():
@@ -850,7 +876,7 @@ func _is_in_complete_monopoly(
 		var t: Dictionary = tiles[i]
 		if str(t.get("type", "")) == "PROPERTY" and str(t.get("group", "")) == group_name:
 			count += 1
-			if not _is_same_side(property_owners.get(i, -1), player_id, teams_map):
+			if not _is_same_side(int(owners_map.get(i, -1)), player_id, teams_map):
 				return false
 	return count > 0
 

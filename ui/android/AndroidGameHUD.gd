@@ -275,23 +275,7 @@ func _build_hero_zone(parent: VBoxContainer) -> void:
 	hero_vbox.add_theme_constant_override("separation", 4)
 	hero_shell.add_child(hero_vbox)
 
-	_net_identity_bar = PanelContainer.new()
-	_net_identity_bar.visible = false
-	_net_identity_style = _make_panel_style("#14332C", "#4EA8DE", 7, 1)
-	_net_identity_style.content_margin_left = 8.0
-	_net_identity_style.content_margin_right = 8.0
-	_net_identity_style.content_margin_top = 2.0
-	_net_identity_style.content_margin_bottom = 2.0
-	_net_identity_bar.add_theme_stylebox_override("panel", _net_identity_style)
-	hero_vbox.add_child(_net_identity_bar)
-
-	_net_identity_label = Label.new()
-	_net_identity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_net_identity_label.clip_text = true
-	if _bold_font != null:
-		_net_identity_label.add_theme_font_override("font", _bold_font)
-	_net_identity_label.add_theme_font_size_override("font_size", 11)
-	_net_identity_bar.add_child(_net_identity_label)
+	_build_net_identity_bar_contents(hero_vbox)
 
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)

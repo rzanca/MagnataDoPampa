@@ -227,6 +227,14 @@ func _build_ui() -> void:
 	s1_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_step1_panel.add_child(s1_sp)
 
+	_btn_resume_autosave = Button.new()
+	_btn_resume_autosave.visible = false
+	_btn_resume_autosave.text = "Retomar Partida Salva"
+	_btn_resume_autosave.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(_btn_resume_autosave, "#1D4A38", "#27664C", "#133325", "#7BF1A8", Color("#E8FFF2"), 15, Vector2(0.0, 54.0), 12, 2)
+	_btn_resume_autosave.pressed.connect(func() -> void: resume_autosave_requested.emit())
+	_step1_panel.add_child(_btn_resume_autosave)
+
 	_btn_step1_next = Button.new()
 	_btn_step1_next.text = "Avançar →"
 	_btn_step1_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -314,17 +322,23 @@ func _build_ui() -> void:
 	hc_vb.add_child(rules_hdr)
 
 	var rules_row: HBoxContainer = HBoxContainer.new()
-	rules_row.add_theme_constant_override("separation", 8)
+	rules_row.add_theme_constant_override("separation", 6)
 	hc_vb.add_child(rules_row)
 
 	_btn_rules_dynamic = Button.new()
-	_btn_rules_dynamic.text = "Estância Dinâmica"
+	_btn_rules_dynamic.text = "Dinâmica"
 	_btn_rules_dynamic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_rules_dynamic.pressed.connect(func() -> void: _set_rules_mode("dynamic"))
 	rules_row.add_child(_btn_rules_dynamic)
 
+	_btn_rules_express = Button.new()
+	_btn_rules_express.text = "Express"
+	_btn_rules_express.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_rules_express.pressed.connect(func() -> void: _set_rules_mode("express"))
+	rules_row.add_child(_btn_rules_express)
+
 	_btn_rules_classic = Button.new()
-	_btn_rules_classic.text = "Clássico Tradicional"
+	_btn_rules_classic.text = "Clássico"
 	_btn_rules_classic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_rules_classic.pressed.connect(func() -> void: _set_rules_mode("classic"))
 	rules_row.add_child(_btn_rules_classic)
@@ -361,8 +375,10 @@ func _build_ui() -> void:
 	fmt_hdr.add_theme_color_override("font_color", Color("#DCECE3"))
 	hc_vb.add_child(fmt_hdr)
 
-	var team_row: HBoxContainer = HBoxContainer.new()
-	team_row.add_theme_constant_override("separation", 8)
+	var team_row: GridContainer = GridContainer.new()
+	team_row.columns = 2
+	team_row.add_theme_constant_override("h_separation", 8)
+	team_row.add_theme_constant_override("v_separation", 6)
 	hc_vb.add_child(team_row)
 
 	_btn_team_ffa = Button.new()
@@ -382,6 +398,12 @@ func _build_ui() -> void:
 	_btn_team_3v3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_team_3v3.pressed.connect(func() -> void: set_team_mode("3v3"))
 	team_row.add_child(_btn_team_3v3)
+
+	_btn_team_2v2v2 = Button.new()
+	_btn_team_2v2v2.text = "Times 2x2x2"
+	_btn_team_2v2v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_team_2v2v2.pressed.connect(func() -> void: set_team_mode("2v2v2"))
+	team_row.add_child(_btn_team_2v2v2)
 
 	_btn_team_theme = Button.new()
 	_btn_team_theme.text = "Maragatos vs Chimangos"
@@ -425,7 +447,7 @@ func _build_ui() -> void:
 	p2p_vb.add_child(p2p_n_lbl)
 
 	_p2p_name_edit = LineEdit.new()
-	_p2p_name_edit.text = "Jogador 1"
+	_p2p_name_edit.text = _load_saved_player_name()
 	_p2p_name_edit.max_length = 20
 	_p2p_name_edit.custom_minimum_size = Vector2(0.0, 46.0)
 	_p2p_name_edit.add_theme_font_size_override("font_size", 15)
@@ -521,7 +543,7 @@ func _build_ui() -> void:
 	web_vb.add_child(wn_lbl)
 
 	_web_name_edit = LineEdit.new()
-	_web_name_edit.text = "Jogador 1"
+	_web_name_edit.text = _load_saved_player_name()
 	_web_name_edit.max_length = 20
 	_web_name_edit.custom_minimum_size = Vector2(0.0, 46.0)
 	_web_name_edit.add_theme_font_size_override("font_size", 15)
@@ -535,9 +557,15 @@ func _build_ui() -> void:
 
 	_web_code_edit = LineEdit.new()
 	_web_code_edit.placeholder_text = "Ex.: P7K4M2"
-	_web_code_edit.max_length = 12
+	_web_code_edit.max_length = 6
 	_web_code_edit.custom_minimum_size = Vector2(0.0, 48.0)
 	_web_code_edit.add_theme_font_size_override("font_size", 17)
+	_web_code_edit.text_changed.connect(func(new_txt: String) -> void:
+		var clean_c: String = _sanitize_room_code_input(new_txt)
+		if clean_c != new_txt:
+			_web_code_edit.text = clean_c
+			_web_code_edit.caret_column = clean_c.length()
+	)
 	web_vb.add_child(_web_code_edit)
 
 	_btn_web_host = Button.new()
@@ -575,7 +603,7 @@ func _build_ui() -> void:
 	web_online_row.add_child(_btn_web_disconnect)
 
 	_btn_web_adv_toggle = Button.new()
-	_btn_web_adv_toggle.text = "⚙ Servidor Relay / STUN-TURN ▾"
+	_btn_web_adv_toggle.text = "⚙ Endereço do Servidor Relay ▾"
 	_style_button(_btn_web_adv_toggle, "#15232E", "#1E3242", "#101B24", "#375B73", Color("#9EC2D6"), 12, Vector2(0.0, 36.0), 8, 1)
 	_btn_web_adv_toggle.pressed.connect(func() -> void:
 		if _web_adv_box != null:
@@ -596,6 +624,7 @@ func _build_ui() -> void:
 
 	_btn_turn_toggle = Button.new()
 	_btn_turn_toggle.text = "STUN / TURN ▾"
+	_btn_turn_toggle.visible = false
 	_style_button(_btn_turn_toggle, "#1A2C38", "#243E4F", "#121F28", "#4B7A96", Color("#D3ECF9"), 12, Vector2(0.0, 36.0), 8, 1)
 	_btn_turn_toggle.pressed.connect(_on_turn_toggle_pressed)
 	_web_adv_box.add_child(_btn_turn_toggle)
@@ -861,7 +890,7 @@ func _build_slot_card(slot_idx: int, _f_scale: float, _ctrl_h: float) -> PanelCo
 	name_style.content_margin_right = 10.0
 	name_edit.add_theme_stylebox_override("normal", name_style)
 	name_edit.add_theme_stylebox_override("focus", _make_box("#101D16", "#D4AF37", 8, 2))
-	name_edit.text = GENERIC_BOT_NAMES[slot_idx % GENERIC_BOT_NAMES.size()] if slot_idx > 0 else "Jogador 1"
+	name_edit.text = GENERIC_BOT_NAMES[slot_idx % GENERIC_BOT_NAMES.size()] if slot_idx > 0 else _load_saved_player_name()
 	name_edit.max_length = 20
 	name_edit.text_submitted.connect(func(_new_txt: String) -> void:
 		_on_slot_name_committed(slot_idx)
@@ -973,13 +1002,19 @@ func _refresh_wizard_ui() -> void:
 func _refresh_rules_mode_buttons() -> void:
 	if _btn_rules_dynamic == null or _btn_rules_classic == null:
 		return
-	var dyn_active: bool = (_rules_mode == "dynamic")
-	if dyn_active:
+	if _rules_mode == "dynamic":
 		_style_button(_btn_rules_dynamic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), 14, Vector2(0.0, 46.0), 9, 2)
-		_style_button(_btn_rules_classic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), 14, Vector2(0.0, 46.0), 9, 1)
 	else:
 		_style_button(_btn_rules_dynamic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), 14, Vector2(0.0, 46.0), 9, 1)
+	if _btn_rules_express != null:
+		if _rules_mode == "express":
+			_style_button(_btn_rules_express, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), 14, Vector2(0.0, 46.0), 9, 2)
+		else:
+			_style_button(_btn_rules_express, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), 14, Vector2(0.0, 46.0), 9, 1)
+	if _rules_mode == "classic":
 		_style_button(_btn_rules_classic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), 14, Vector2(0.0, 46.0), 9, 2)
+	else:
+		_style_button(_btn_rules_classic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), 14, Vector2(0.0, 46.0), 9, 1)
 
 func _refresh_count_buttons() -> void:
 	for i: int in range(_count_buttons.size()):
@@ -1006,6 +1041,11 @@ func _refresh_team_controls() -> void:
 			_style_button(_btn_team_3v3, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), 14, Vector2(0.0, 44.0), 8, 2)
 		else:
 			_style_button(_btn_team_3v3, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#9FB8AA"), 14, Vector2(0.0, 44.0), 8, 1)
+	if _btn_team_2v2v2 != null:
+		if _team_mode == "2v2v2":
+			_style_button(_btn_team_2v2v2, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), 14, Vector2(0.0, 44.0), 8, 2)
+		else:
+			_style_button(_btn_team_2v2v2, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#9FB8AA"), 14, Vector2(0.0, 44.0), 8, 1)
 	if _btn_team_theme != null:
 		_btn_team_theme.visible = (_team_mode != "ffa")
 		var preset_lbl: String = str(TEAM_PRESETS[clampi(_team_preset_idx, 0, TEAM_PRESETS.size() - 1)].get("label", "Equipes"))

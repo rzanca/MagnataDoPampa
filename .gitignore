@@ -6,6 +6,7 @@
 
 # Governanca, backlog e plugins locais de IA (nao precisam ir para o GitHub)
 .antigravity/
+.agents/
 .gamedev_ai/
 addons/gamedev_ai/
 docs/BACKLOG.json

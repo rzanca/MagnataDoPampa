@@ -9,26 +9,26 @@
 ## 2. Loop Principal e Regras do Modo Clássico
 - **Jogadores:** 2 a 6 participantes (humanos locais, bots com identidade oculta exibida como `[BOT]` e suporte multiplayer/P2P/online).
 - **Economia Base:**
-  - Saldo inicial: `R$ 2.558`.
-  - Terrenos: a partir de `R$ 60`.
+  - Saldo inicial: `P$ 2.558` (ou `1.800` / `2.558` / `3.500` via Regras da Casa).
+  - Terrenos: a partir de `P$ 60`.
   - Limites do banco: `32` casas e `12` hotéis.
   - Monopólio: aluguel dobrado quando o dono possui todo o grupo de cor sem construções.
   - Companhias: `dice_sum * multiplier`.
-  - Hipoteca / Deshipoteca: deshipoteca com acréscimo de `+10%`.
+  - Hipoteca / Deshipoteca: desipoteca com acréscimo de `+10%`.
   - Construção e Venda: equilíbrio por grupo de cor; venda de construções retorna metade do custo (`floori(float(house_cost) * 0.5)`).
-  - Falência: liquidação prévia de ativos/construções quando possível; na falência real contra jogador, construções voltam ao banco e escrituras (com estado de hipoteca) vão ao credor; em dívida pública, propriedades livres voltam ao banco.
+  - Falência: liquidação prévia de ativos/construções quando possível; na falência real contra jogador, o credor recebe somente o caixa real disponível (zero dinheiro fabricado do nada), construções voltam ao banco e escrituras (com estado de hipoteca) vão ao credor; em dívida pública, propriedades livres voltam ao banco.
 
 ## 3. Critérios de Avaliação Crítica de Novas Ideias
 - **Clareza de leitura:** A novidade facilita ou atrapalha entender quem é o dono, quanto custa o aluguel ou de quem é a vez?
 - **Ergonomia por plataforma:** Funciona bem no mouse/teclado do Desktop e no toque do Android sem esconder o tabuleiro?
-- **Impacto na economia e no ritmo:** Evita travas de turno, loops infinitos de troca/leilão ou inflação/quebra do saldo inicial de `R$ 2.558`?
+- **Impacto na economia e no ritmo:** Evita travas de turno, loops infinitos de troca/leilão ou inflação/quebra do saldo inicial de `P$ 2.558`?
 
 ## 4. Fluxos Refinados (Modo Clássico)
 - **Gestão Centralizada na Carta do Lote:** O painel lateral exibe apenas `Estanceiros` e `Diário`, eliminando a aba separada de escrituras. Todas as ações individuais (`+Casa`, `-Casa`, `Hipotecar/Desipotecar`, `Ofertar em Troca`, `Propor Troca por Este Lote` e `Carrinho de Obras`) ficam reunidas na **Carta do Lote**, com acesso rápido pela carteira (`Minhas Escrituras` / `Quitar Dívida`) ou tocando qualquer casa no tabuleiro 3D/2D.
 - **Evento Feriadão de 20 de Setembro (Casa 20 — Opção A):**
   - Ao parar na casa `20` (`FREE_PARKING`), dispara celebração temática sem criar bolão inflacionário:
-    1. Havendo terrenos/companhias livres no Banco e `>= 2` jogadores solventes para o lance mínimo: convoca imediatamente um **Leilão Farroupilha (Acampamento de Remates)** de um lote livre.
-    2. Sem lotes livres ou sem quórum para leilão: realiza o **Rateio de Chimarrão no Galpão** (`R$ 20` simbólicos de cada adversário ativo com saldo suficiente — soma zero) ou pró-labore único de `R$ 50` da Semana Farroupilha caso nenhum adversário possua saldo.
+    1. Havendo terrenos/companhias livres no Banco e `>= 2` jogadores/equipes solventes para o lance mínimo: convoca imediatamente um **Leilão Farroupilha (Acampamento de Remates)** de um lote livre.
+    2. Sem lotes livres ou sem quórum para leilão: realiza o **Rateio de Chimarrão no Galpão** (`P$ 20` simbólicos de cada adversário ativo com saldo suficiente — soma zero, `1×` por equipe rival no modo times) ou pró-labore único de `P$ 50` da Semana Farroupilha caso nenhum adversário possua saldo.
 - **Liquidação Inteligente, Hipotecas e Falência Automática:** A Carteira (`Minhas Escrituras` / `Quitar Dívida`) oferece filtro rápido (`Todas | Hipotecáveis | Hipotecadas`) e ações de 1 clique (`Hipotecar`, `Desipotecar +10%`, `-Casa 50%`); se a soma máxima liquidável for insuficiente para cobrir a dívida (`saldo + patrimonio_liquidavel < 0`), a falência automática é decretada sem travar em cliques inúteis.
 - **Leilão de Escritura Própria:** Pela Carta do Lote, o dono pode colocar escritura livre de construções e sem hipoteca em leilão entre adversários (máximo 1 por turno), recebendo o valor arrematado.
 - **Desistência / Passar Vaga para `[BOT]`:** Humano local (com `>= 2` participantes ativos) ou cliente online pode passar sua vaga para `[BOT]` sem encerrar a mesa dos demais.
@@ -56,3 +56,22 @@
 - **Botões com Ícones Exclusivos (`MobileIconFactory`):** barra rápida superior e dock de turno no Android usam ícones temáticos anti-aliased no lugar de textos extensos, mantendo os atalhos textuais completos exclusivamente no Windows.
 - **Tutorial de Primeiro Uso:** guia interativo em 4 passos na primeira partida mobile, com opções imediatas de **Pular agora** ou **Não mostrar novamente** (e atalho de reexibição em *Ajustes*), persistido em `user://preferences.cfg`.
 - **Multiplayer Web via Render Cloud:** URL padrão configurada para `wss://magnata-do-pampa-signaling.onrender.com`, timeout estendido (`45s`) + *pre-warm* automático em `/health` contra *cold start*, e permissões `INTERNET` + `ACCESS_NETWORK_STATE` habilitadas no export Android.
+
+## 8. Revolução v1.0 — Modo 2x2x2, Tropeiro Express, Resiliência Online, Áudio Lyria 3.5 & Overhaul Visual/UX
+- **Novo Formato de Equipes `2x2x2` (3 Equipes × 2 Estanceiros = 6):**
+  - Facções com paleta de alto contraste separada do dourado de monopólio (**Maragatos × Chimangos × Farrapos**, **Fronteira × Serra × Litoral**, **Pampa × Coxilha × Estância**).
+  - Intercalação justa de turnos (`T0 → T1 → T2 → T0 → T1 → T2`), pódio `1º / 2º / 3º` na tela de vitória e continuação normal quando a 1ª equipe fale.
+  - **Equilíbrio em Times (`2x2`, `3x3`, `2x2x2`):** `1` Missão Secreta compartilhada por equipe (`+600 Pilas` único); cartas globais (`COLLECT_FROM_ALL`, `PAY_ALL` e Rateio Casa 20) cobram/pagam `1×` por equipe rival; **Passar vaga para `[BOT]`** substitui *Desistir* enquanto houver aliado humano ativo.
+- **Modo "Tropeiro Express" & "Regras da Casa":**
+  - **Tropeiro Express (`express`):** preset ágil de 15–20 min com draft de `3` escrituras (`<= P$ 220`), **Leilão ao Recusar** ativo, teto de `18` rodadas, Estações e Missões Secretas ativas.
+  - **Regras da Casa configuráveis pelo Host:** *Leilão ao Recusar Compra*, *Caixa Inicial* (`P$ 1.800 / P$ 2.558 / P$ 3.500`) e *Aluguel no Xadrez* (Ativo / Suspenso enquanto preso).
+- **Novas Experiências de Mesa & Retenção:**
+  - **Auto-Save Local (`user://autosave.json`):** salva automaticamente a cada turno em partidas locais/solo com botão *"Retomar Partida Salva"* na Etapa 1.
+  - **Reações Rápidas Gaúchas Online:** 6 balões rápidos com cooldown (`"Bah, tchê!"`, `"Baita negócio!"`, `"Capaz!"`, `"Aí doeu no bolso!"`, `"Bora pro remate!"`, `"Bom chimarrão!"`).
+  - **Destaques do Galpão (Pós-Partida):** estatísticas e prêmios (*Maior Cobrador*, *Rei do Xadrez*, *Martelo de Ouro*, *Mestre Negociador*) + pódio de equipes.
+  - **Espiar Tabuleiro:** botão discreto nos modais de Troca, Leilão e Obras para recolher o card e inspecionar o tabuleiro 3D/2D.
+- **Rede Resiliente (WSS Relay + ENet LAN):**
+  - Remoção de código morto WebRTC, Heartbeat real com timeout de Pong no `server.mjs`, `lock_room` contra late-join, `reconnect_room` com token de reconexão (5 min) após fallback `[BOT]`, medição de Ping RTT (`ms`), trava anti-duplo-clique de RTT e preservação da ordem `↑`/`↓` + swap de peões com `[BOT]` no Lobby.
+- **Introdução, Loading Real, Renovação 2D/3D & Lyria 3.5:**
+  - Splash escuro + `IntroScreen` pulável e `MatchLoadingOverlay` com build 3D lazy/assíncrono e `SubViewport` pausado no Setup (`UPDATE_DISABLED`).
+  - Recriação dos `.glb` corrigindo telhados cisalhados, frentes (`+Z`), bandeira diagonal do RS, pedestal único e `join` de meshes; `512x512` full-bleed harmônico nas `35` artes de lotes e `6` peões com mipmaps e IBL; trilhas sazonais via `lyria-3.5` em `.ogg` gapless + síntese fallback sem engasgo; overhaul visual e de self-update do Launcher Windows e UX Desktop/Android.
