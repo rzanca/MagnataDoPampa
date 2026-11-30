@@ -478,6 +478,39 @@ func _try_load_deed_art(art_id: String) -> Texture2D:
 func _format_brl(amount: int) -> String:
 	return UIStyleTokens.format_brl(amount)
 
+func try_close_top_modal() -> bool:
+	if _chance_overlay != null and _chance_overlay.visible:
+		hide_chance_card_modal(true)
+		return true
+	if _tutorial_overlay != null and _tutorial_overlay.visible:
+		hide_tutorial_modal()
+		return true
+	if _trophies_overlay != null and _trophies_overlay.visible:
+		hide_trophies_modal()
+		return true
+	if _deed_overlay != null and _deed_overlay.visible:
+		hide_deed_modal()
+		return true
+	if _cart_overlay != null and _cart_overlay.visible:
+		hide_construction_cart_modal()
+		return true
+	if _portfolio_overlay != null and _portfolio_overlay.visible:
+		hide_player_portfolio_modal()
+		return true
+	if _settings_overlay != null and _settings_overlay.visible:
+		hide_settings_modal()
+		return true
+	if _help_overlay != null and _help_overlay.visible:
+		hide_help_modal()
+		return true
+	if _trade_overlay != null and _trade_overlay.visible:
+		hide_trade_modal()
+		return true
+	if _pause_overlay != null and _pause_overlay.visible:
+		hide_pause_modal()
+		return true
+	return false
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_event: InputEventKey = event
@@ -489,26 +522,7 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			return
 		if key_event.keycode == KEY_ESCAPE:
-			if _deed_overlay != null and _deed_overlay.visible:
-				hide_deed_modal()
-				get_viewport().set_input_as_handled()
-			elif _cart_overlay != null and _cart_overlay.visible:
-				hide_construction_cart_modal()
-				get_viewport().set_input_as_handled()
-			elif _portfolio_overlay != null and _portfolio_overlay.visible:
-				hide_player_portfolio_modal()
-				get_viewport().set_input_as_handled()
-			elif _settings_overlay != null and _settings_overlay.visible:
-				hide_settings_modal()
-				get_viewport().set_input_as_handled()
-			elif _help_overlay != null and _help_overlay.visible:
-				hide_help_modal()
-				get_viewport().set_input_as_handled()
-			elif _trade_overlay != null and _trade_overlay.visible:
-				hide_trade_modal()
-				get_viewport().set_input_as_handled()
-			elif _pause_overlay != null and _pause_overlay.visible:
-				hide_pause_modal()
+			if try_close_top_modal():
 				get_viewport().set_input_as_handled()
 
 func has_blocking_modal_open() -> bool:
@@ -519,6 +533,10 @@ func has_blocking_modal_open() -> bool:
 	if _cart_overlay != null and _cart_overlay.visible:
 		return true
 	if _chance_overlay != null and _chance_overlay.visible:
+		return true
+	if _tutorial_overlay != null and _tutorial_overlay.visible:
+		return true
+	if _trophies_overlay != null and _trophies_overlay.visible:
 		return true
 	if _portfolio_overlay != null and _portfolio_overlay.visible:
 		return true

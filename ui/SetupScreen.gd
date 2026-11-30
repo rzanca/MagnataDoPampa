@@ -2432,6 +2432,12 @@ func _set_wizard_step(step_idx: int) -> void:
 		_wizard_step = clampi(step_idx, 0, 2)
 	_refresh_wizard_ui()
 
+func try_navigate_back() -> bool:
+	if not visible or _net_mode == 2 or _wizard_step <= 0:
+		return false
+	_set_wizard_step(_wizard_step - 1)
+	return true
+
 func _set_net_intent(intent_id: String) -> void:
 	if _net_mode != 0:
 		return

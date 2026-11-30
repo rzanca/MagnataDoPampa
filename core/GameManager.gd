@@ -219,9 +219,31 @@ func _ready() -> void:
 	_setup_visuals()
 	_apply_graphics_preferences()
 	open_setup_screen()
+	var tree_ref: SceneTree = get_tree()
+	if tree_ref != null and DisplayServer.get_name() != "headless":
+		tree_ref.quit_on_go_back = false
 	var cli_skip_intro: bool = "--skip-intro" in OS.get_cmdline_args()
 	if intro_screen != null and DisplayServer.get_name() != "headless" and not cli_skip_intro and not bool(_preferences.get("skip_intro", false)):
 		intro_screen.play_intro()
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
+		return
+	if intro_screen != null and intro_screen.visible and intro_screen.has_method("skip_intro"):
+		intro_screen.call("skip_intro")
+		return
+	if hud != null and hud.try_close_top_modal():
+		return
+	if setup_screen != null and setup_screen.visible and setup_screen.try_navigate_back():
+		return
+	if _match_active and hud != null:
+		if not hud.has_blocking_modal_open():
+			hud.show_pause_modal()
+		return
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("web"):
+		var tree_ref: SceneTree = get_tree()
+		if tree_ref != null:
+			tree_ref.quit()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _match_active:
@@ -241,6 +263,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if focus_owner != null and focus_owner.is_visible_in_tree() and (focus_owner is LineEdit or focus_owner is TextEdit):
 		return
 	if hud != null and hud.has_blocking_modal_open():
+		return
+
+	if key_event.keycode == KEY_ESCAPE:
+		if hud != null:
+			hud.show_pause_modal()
+		vp.set_input_as_handled()
 		return
 
 	if key_event.keycode == KEY_TAB:

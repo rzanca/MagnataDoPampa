@@ -165,7 +165,10 @@ func _input(event: InputEvent) -> void:
 		var vp: Viewport = get_viewport()
 		if vp != null:
 			vp.set_input_as_handled()
-		_dismiss_intro(0.18)
+		skip_intro()
+
+func skip_intro() -> void:
+	_dismiss_intro(0.18)
 
 func _dismiss_intro(fade_sec: float) -> void:
 	if _finished:
