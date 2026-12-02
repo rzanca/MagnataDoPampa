@@ -1,7 +1,7 @@
 # Handoff Rápido de Sessão — Magnata do Pampa
 
 - **Branch atual:** `main`
-- **Versão oficial:** `v1.1.0` (build `22`, commit base `e70183e`, publicada em GitHub Releases)
+- **Versão oficial:** `v1.1.1` (build `23`, commit base `876a950`, publicada em GitHub Releases)
 - **Último marco entregue:**
   - **Correções Pós-v1.1.0 (UX, Câmera, Popups & Negociação Multi-Lotes):**
     - **Popups e valores no tabuleiro unificados:** removida conexão duplicada de `match_event_logged` no `FloatingTextSpawner`, unificado `show_event_toast` para usar somente o toast moderno e removidos rótulos `P$` duplicados em `_broadcast_tile_pulse`.
@@ -11,7 +11,7 @@
   - **`UI-TRD-01` + `CORE-TRD-01` (Feira de Negócios com Balança Campeira — Desktop & Android):** Modal centralizado (`~920x620` no Desktop) e gaveta inferior *touch-first* (~80% da tela no Android `540x960`) em `ui/GameHUD.gd` + `ui/shared/UIStyleTokens.gd` + `TradeAndAuctionHelper` + `GameManager` / `BotAI`.
   - **`UI-AUC-01` + `CORE-AUC-01` (Leilão Dinâmico 5s):** Relógio regressivo de `5.0s`, lance inicial de `50%`, 4 ações diretas (`+P$ 20`, `+P$ 50`, `+P$ 100`, `Pular`) e proteção de equipe.
   - **Documentação Viva:** Guia Completo in-game (`_build_help_modal()` em `ui/GameHUD.gd`), `README.md` e este `docs/HANDOFF.md` atualizados.
-- **Próximo foco sugerido:** Validar em jogo local/Android e publicar patch `v1.1.1` no GitHub Releases via `/qa` (`build_release.ps1 -Targets All -BumpPatch`).
+- **Próximo foco sugerido:** Atualizar as 3 fontes de `docs/notebooklm_bundle/` no NotebookLM e planejar o próximo incremento em `docs/BACKLOG.json` (ou repaginação HUD de Partida / Carta do Lote no Stitch).
 
 ## Checklist de Troca de Chat ou Conta (10s)
 

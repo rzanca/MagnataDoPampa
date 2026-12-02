@@ -1,10 +1,10 @@
 {
     "product_name":  "Magnata do Pampa",
-    "version":  "1.1.0",
-    "build_number":  22,
+    "version":  "1.1.1",
+    "build_number":  23,
     "channel":  "stable",
     "github_repo":  "rzanca/MagnataDoPampa",
-    "release_notes":  "v1.1.0 - Feira de Negocios com Balanca Campeira, Escada Monetaria e Parceria de Galpao; Leilao Dinamico de 5s anti-snipe com incrementos rapidos; Lobby/Setup repaginado Desktop e Android touch-first; Feedback visual de texto flutuante no tabuleiro.",
-    "built_at":  "2026-12-02T03:21:16Z",
-    "git_commit":  "e70183e"
+    "release_notes":  "v1.1.1 - Correcoes e melhorias de UX: popups e valores flutuantes unificados sem duplicacao; negociacao com multiplos lotes, campo numerico direto em Pilas e botao Equilibrar; camera 3D/2D livre (zoom, pan e orbita) durante a movimentacao do peao; rolagem tatil fluida no Android em todos os menus sem selecao acidental.",
+    "built_at":  "2026-12-02T04:16:32Z",
+    "git_commit":  "876a950"
 }
