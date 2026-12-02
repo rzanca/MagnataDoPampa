@@ -2,11 +2,90 @@ extends RefCounted
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 
-static func evaluate_trade_counterpart(offer_tile: int, request_tile: int, cash_delta: int) -> Dictionary:
+const TRADE_CASH_STEPS: Array[int] = [50, 100, 250]
+
+static func apply_cash_step(current_cash: int, step: int, max_limit: int) -> int:
+	if step == 0:
+		return 0
+	return clampi(current_cash + step, 0, maxi(0, max_limit))
+
+static func calculate_property_valuation(tile_idx: int, tiles_data: Array, mortgaged_map: Dictionary) -> int:
+	if tile_idx < 0 or tile_idx >= tiles_data.size():
+		return 0
+	var raw_tile: Variant = tiles_data[tile_idx]
+	if not (raw_tile is Dictionary):
+		return 0
+	var tile: Dictionary = raw_tile
+	var price: int = int(tile.get("price", 0))
+	if bool(mortgaged_map.get(tile_idx, false)):
+		return floori(float(price) * 0.5)
+	return price
+
+static func calculate_trade_side_valuations(
+	offer_tile: int,
+	request_tile: int,
+	cash_delta: int,
+	tiles_data: Array,
+	mortgaged_map: Dictionary
+) -> Dictionary:
+	var val_offer: int = calculate_property_valuation(offer_tile, tiles_data, mortgaged_map) + maxi(0, cash_delta)
+	var val_request: int = calculate_property_valuation(request_tile, tiles_data, mortgaged_map) + maxi(0, -cash_delta)
+	return {
+		"val_offer": val_offer,
+		"val_request": val_request
+	}
+
+static func evaluate_trade_parity(val_offer: int, val_request: int, is_allied: bool) -> Dictionary:
+	var disparity_ratio: float = float(absi(val_offer - val_request)) / maxf(float(maxi(val_offer, val_request)), 1.0)
+	var tier: String = "red"
+	var label: String = "Proposta Inaceitável"
+	var color: Color = Color("#B71C1C")
+	var is_acceptable: bool = false
+	var is_team_trade: bool = false
+
+	if is_allied:
+		tier = "team"
+		label = "Parceria de Galpão"
+		color = Color("#D4A017")
+		is_acceptable = true
+		is_team_trade = true
+	elif disparity_ratio <= 0.20 + 0.000001:
+		tier = "green"
+		label = "Acordo Justo"
+		color = Color("#2E7D32")
+		is_acceptable = true
+		is_team_trade = false
+	elif disparity_ratio <= 0.50 + 0.000001:
+		tier = "yellow"
+		label = "Proposta Desigual"
+		color = Color("#F57F17")
+		is_acceptable = true
+		is_team_trade = false
+
+	return {
+		"disparity_ratio": disparity_ratio,
+		"tier": tier,
+		"label": label,
+		"color": color,
+		"is_acceptable": is_acceptable,
+		"is_team_trade": is_team_trade
+	}
+
+static func evaluate_trade_counterpart(
+	offer_tile: int,
+	request_tile: int,
+	cash_delta: int,
+	is_allied: bool = false
+) -> Dictionary:
 	if offer_tile < 0 and request_tile < 0:
 		return {
 			"valid": false,
 			"reason": "Selecione pelo menos uma escritura (troca unilateral só em dinheiro é bloqueada)."
+		}
+	if is_allied:
+		return {
+			"valid": true,
+			"reason": ""
 		}
 	if request_tile >= 0 and offer_tile < 0 and cash_delta <= 0:
 		return {

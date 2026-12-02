@@ -1,5 +1,7 @@
 extends RefCounted
 
+const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd")
+
 const PROFILE_AGRESSIVO: String = "AGRESSIVO"
 const PROFILE_CONSERVADOR: String = "CONSERVADOR"
 const PROFILE_MONOPOLISTA: String = "MONOPOLISTA"
@@ -423,7 +425,7 @@ func choose_bot_trade_proposal(
 	if bool(proposer.get("bankrupt", false)) or not bool(proposer.get("is_bot", false)):
 		return empty_result
 	var proposer_money: int = int(proposer.get("money", 0))
-	if proposer_money < 120:
+	if proposer_money < 0:
 		return empty_result
 
 	var tiles_arr: Array[Dictionary] = _extract_tiles(board_state)
@@ -438,7 +440,7 @@ func choose_bot_trade_proposal(
 	var profile: String = str(proposer.get("bot_profile", PROFILE_CONSERVADOR))
 	var proposer_props: Array[int] = _get_side_properties(proposer_id, owners_map, tiles_arr.size(), teams_map)
 
-	# Lista de propriedades ofertáveis da equipe/jogador proposer (sem construções no grupo e sem quebrar monopólio próprio)
+	# Lista de propriedades ofertáveis da equipe/jogador proposer (sem construções no grupo e sem quebrar monopólio próprio contra rivais)
 	var offerable: Array[int] = []
 	for tid: int in proposer_props:
 		if _group_has_any_building(tid, tiles_arr, buildings_map):
@@ -461,10 +463,62 @@ func choose_bot_trade_proposal(
 		var target_id: int = int(target.get("id", -1))
 		if target_id == proposer_id or bool(target.get("bankrupt", false)):
 			continue
-		if _is_same_side(proposer_id, target_id, teams_map):
-			continue
 		# Negociação automática ocorre apenas entre bots (nunca força troca em jogador humano)
 		if not bool(target.get("is_bot", false)):
+			continue
+
+		var is_allied: bool = _is_same_side(proposer_id, target_id, teams_map)
+		if is_allied:
+			# Parceria de Galpão: consolida escrituras do mesmo grupo na mão de um único parceiro da equipe sem ping-pong
+			for direct_var: Variant in proposer.get("properties", []):
+				var ally_off_tile: int = int(direct_var)
+				if ally_off_tile < 0 or ally_off_tile >= tiles_arr.size():
+					continue
+				if int(owners_map.get(ally_off_tile, -1)) != proposer_id:
+					continue
+				if _group_has_any_building(ally_off_tile, tiles_arr, buildings_map):
+					continue
+				var ally_off_data: Dictionary = tiles_arr[ally_off_tile]
+				if str(ally_off_data.get("type", "")) != "PROPERTY":
+					continue
+				var ally_group: String = str(ally_off_data.get("group", ""))
+				if ally_group == "":
+					continue
+				var self_direct_info: Dictionary = _count_direct_group_owned(proposer_id, ally_group, tiles_arr, owners_map)
+				var ally_direct_info: Dictionary = _count_direct_group_owned(target_id, ally_group, tiles_arr, owners_map)
+				var self_direct: int = int(self_direct_info.get("direct", 0))
+				var ally_direct: int = int(ally_direct_info.get("direct", 0))
+				if self_direct <= 0 or ally_direct <= 0:
+					continue
+				var should_consolidate_to_ally: bool = (ally_direct > self_direct) or (ally_direct == self_direct and target_id < proposer_id)
+				if not should_consolidate_to_ally:
+					continue
+				var ally_vals: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
+					ally_off_tile, -1, 0, tiles_arr, mortgaged_map
+				)
+				var ally_parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity(
+					int(ally_vals.get("val_offer", 0)), int(ally_vals.get("val_request", 0)), true
+				)
+				if not bool(ally_parity.get("is_acceptable", false)):
+					continue
+				if _evaluate_bot_trade_offer_with_tiles(
+					target, proposer, ally_off_tile, -1, 0,
+					tiles_arr, owners_map, buildings_map, mortgaged_map, teams_map,
+					round_number, market_push, 0
+				):
+					var team_score: float = 110.0 + float(ally_direct * 35)
+					if team_score > best_score:
+						best_score = team_score
+						best_proposal = {
+							"target_id": target_id,
+							"offer_tile": ally_off_tile,
+							"request_tile": -1,
+							"cash_delta": 0,
+							"completes_monopoly": false
+						}
+			continue
+
+		if proposer_money < 120:
 			continue
 
 		var target_props: Array = target.get("properties", [])
@@ -535,6 +589,15 @@ func choose_bot_trade_proposal(
 				if cash_delta < 0 and target_money - absi(cash_delta) < 120:
 					continue
 
+				var cand_vals: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
+					off_tile, req_tile, cash_delta, tiles_arr, mortgaged_map
+				)
+				var cand_parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity(
+					int(cand_vals.get("val_offer", 0)), int(cand_vals.get("val_request", 0)), false
+				)
+				if not bool(cand_parity.get("is_acceptable", false)) or str(cand_parity.get("tier", "")) == "red":
+					continue
+
 				# Checa se é vantajoso para o proposer
 				var proposer_gain: float = req_val_for_proposer - off_val_for_proposer - float(cash_delta)
 				if proposer_gain < 25.0:
@@ -565,7 +628,18 @@ func choose_bot_trade_proposal(
 				)
 				var premium_mult: float = 1.32 if market_push else 1.44
 				var offer_cash: int = roundi((req_val_target * premium_mult) / 10.0) * 10
+				var req_book_val: int = TradeAndAuctionHelper.calculate_property_valuation(req_tile, tiles_arr, mortgaged_map)
+				if req_book_val > 0:
+					offer_cash = mini(offer_cash, req_book_val * 2)
 				offer_cash = maxi(60, offer_cash)
+				var cash_vals: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
+					-1, req_tile, offer_cash, tiles_arr, mortgaged_map
+				)
+				var cash_parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity(
+					int(cash_vals.get("val_offer", 0)), int(cash_vals.get("val_request", 0)), false
+				)
+				if not bool(cash_parity.get("is_acceptable", false)) or str(cash_parity.get("tier", "")) == "red":
+					continue
 				if proposer_money - offer_cash >= proposer_reserve:
 					var proposer_cash_gain: float = req_val_for_proposer - float(offer_cash)
 					if proposer_cash_gain >= 20.0:
@@ -630,17 +704,58 @@ func _evaluate_bot_trade_offer_with_tiles(
 	var proposer_id: int = int(proposer.get("id", -1))
 	if receiver_id < 0 or proposer_id < 0 or receiver_id == proposer_id:
 		return false
-
-	if _is_same_side(receiver_id, proposer_id, teams_map):
+	if offer_tile >= 0 and offer_tile == request_tile:
 		return false
 
-	# Exigir contrapartida mínima real e impedir venda/troca se algum grupo envolvido tiver construções
-	if offer_tile < 0 and request_tile < 0:
+	var is_allied: bool = _is_same_side(receiver_id, proposer_id, teams_map)
+	var counterpart: Dictionary = TradeAndAuctionHelper.evaluate_trade_counterpart(
+		offer_tile, request_tile, cash_delta, is_allied
+	)
+	if not bool(counterpart.get("valid", false)):
 		return false
-	if request_tile >= 0 and offer_tile < 0 and cash_delta <= 0:
-		return false
-	if offer_tile >= 0 and request_tile < 0 and cash_delta >= 0:
-		return false
+
+	if is_allied:
+		if offer_tile >= 0:
+			if offer_tile >= tiles_arr.size() or not _is_same_side(int(owners_map.get(offer_tile, -1)), proposer_id, teams_map):
+				return false
+			if int(owners_map.get(offer_tile, -1)) == receiver_id:
+				return false
+			if _group_has_any_building(offer_tile, tiles_arr, buildings_map):
+				return false
+		if request_tile >= 0:
+			if request_tile >= tiles_arr.size() or not _is_same_side(int(owners_map.get(request_tile, -1)), receiver_id, teams_map):
+				return false
+			if int(owners_map.get(request_tile, -1)) == proposer_id:
+				return false
+			if _group_has_any_building(request_tile, tiles_arr, buildings_map):
+				return false
+
+		var allied_vals: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
+			offer_tile, request_tile, 0, tiles_arr, mortgaged_map
+		)
+		var allied_parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity(
+			int(allied_vals.get("val_offer", 0)), int(allied_vals.get("val_request", 0)), true
+		)
+		if not bool(allied_parity.get("is_acceptable", false)):
+			return false
+
+		if not bool(proposer.get("is_bot", false)):
+			return true
+		if offer_tile >= 0 and request_tile < 0:
+			return true
+		if request_tile >= 0 and offer_tile < 0:
+			var req_ally_group: String = str(tiles_arr[request_tile].get("group", ""))
+			if req_ally_group == "":
+				return true
+			var recv_direct_info: Dictionary = _count_direct_group_owned(receiver_id, req_ally_group, tiles_arr, owners_map)
+			var recv_total: int = int(recv_direct_info.get("total", 0))
+			var recv_direct: int = int(recv_direct_info.get("direct", 0))
+			return recv_total <= 0 or recv_direct < recv_total
+		var off_g_ally: String = str(tiles_arr[offer_tile].get("group", ""))
+		var req_g_ally: String = str(tiles_arr[request_tile].get("group", ""))
+		var recv_in_off: int = int(_count_direct_group_owned(receiver_id, off_g_ally, tiles_arr, owners_map).get("direct", 0))
+		var prop_in_req: int = int(_count_direct_group_owned(proposer_id, req_g_ally, tiles_arr, owners_map).get("direct", 0))
+		return recv_in_off > 0 or prop_in_req > 0
 
 	if request_tile >= 0:
 		if request_tile >= tiles_arr.size() or not _is_same_side(int(owners_map.get(request_tile, -1)), receiver_id, teams_map):
@@ -662,6 +777,15 @@ func _evaluate_bot_trade_offer_with_tiles(
 	if cash_delta > 0 and proposer_money < cash_delta:
 		return false
 	if cash_delta < 0 and receiver_money < absi(cash_delta):
+		return false
+
+	var rival_vals: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
+		offer_tile, request_tile, cash_delta, tiles_arr, mortgaged_map
+	)
+	var rival_parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity(
+		int(rival_vals.get("val_offer", 0)), int(rival_vals.get("val_request", 0)), false
+	)
+	if not bool(rival_parity.get("is_acceptable", false)) or str(rival_parity.get("tier", "")) == "red":
 		return false
 
 	var receiver_money_after: int = receiver_money + cash_delta
@@ -836,6 +960,24 @@ func _get_group_ownership_stats(
 			if owners_map.has(i) and _is_same_side(int(owners_map[i]), player_id, teams_map):
 				self_count += 1
 	return { "total": total, "self": self_count }
+
+func _count_direct_group_owned(
+	player_id: int,
+	group_name: String,
+	tiles: Array[Dictionary],
+	owners_map: Dictionary
+) -> Dictionary:
+	var total: int = 0
+	var direct: int = 0
+	if group_name == "":
+		return { "total": 0, "direct": 0 }
+	for i: int in range(tiles.size()):
+		var t: Dictionary = tiles[i]
+		if str(t.get("type", "")) == "PROPERTY" and str(t.get("group", "")) == group_name:
+			total += 1
+			if int(owners_map.get(i, -1)) == player_id:
+				direct += 1
+	return { "total": total, "direct": direct }
 
 func _group_has_any_building(
 	tile_idx: int,
