@@ -34,6 +34,7 @@ const DS_RADIUS_MIN: int = 6
 const DS_RADIUS_MAX: int = 10
 const TOUCH_MIN_HEIGHT: float = 44.0
 const TOUCH_CTA_HEIGHT: float = 62.0
+const TOUCH_SCROLL_DEADZONE: int = 18
 
 ## Limita o raio de borda à escala do design system (6px a 10px).
 static func ds_radius(radius: int) -> int:
@@ -44,6 +45,52 @@ static func touch_min_size(min_size: Vector2, is_touch: bool) -> Vector2:
 	if not is_touch:
 		return min_size
 	return Vector2(min_size.x, maxf(min_size.y, TOUCH_MIN_HEIGHT))
+
+static func apply_touch_scroll_filters(node: Node) -> void:
+	if node == null:
+		return
+	for child: Node in node.get_children():
+		if child is ScrollBar or child is Slider:
+			continue
+		if child is Control:
+			var ctrl: Control = child as Control
+			if ctrl.mouse_filter == Control.MOUSE_FILTER_STOP:
+				ctrl.mouse_filter = Control.MOUSE_FILTER_PASS
+		apply_touch_scroll_filters(child)
+
+static func configure_touch_scroll(scroll: ScrollContainer, deadzone: int = TOUCH_SCROLL_DEADZONE) -> void:
+	if scroll == null:
+		return
+	scroll.scroll_deadzone = deadzone
+	scroll.follow_focus = false
+	apply_touch_scroll_filters(scroll)
+
+static func configure_all_touch_scrolls(root: Node, deadzone: int = TOUCH_SCROLL_DEADZONE) -> void:
+	if root == null:
+		return
+	if root is ScrollContainer:
+		configure_touch_scroll(root as ScrollContainer, deadzone)
+	for child: Node in root.get_children():
+		configure_all_touch_scrolls(child, deadzone)
+
+static func bind_tap_callback(ctrl: Control, callback: Callable, drag_threshold: float = 18.0) -> void:
+	if ctrl == null:
+		return
+	ctrl.mouse_filter = Control.MOUSE_FILTER_PASS
+	ctrl.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			if mb.button_index != MOUSE_BUTTON_LEFT:
+				return
+			if mb.pressed:
+				ctrl.set_meta("_tap_down_pos", mb.global_position)
+				ctrl.set_meta("_tap_active", true)
+			elif bool(ctrl.get_meta("_tap_active", false)):
+				ctrl.set_meta("_tap_active", false)
+				var down_pos: Vector2 = ctrl.get_meta("_tap_down_pos", mb.global_position) as Vector2
+				if mb.global_position.distance_to(down_pos) <= drag_threshold and ctrl.get_global_rect().has_point(mb.global_position):
+					callback.call()
+	)
 
 static func create_bold_font() -> SystemFont:
 	var font: SystemFont = SystemFont.new()

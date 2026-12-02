@@ -74,10 +74,6 @@ func reset_tracking() -> void:
 func bind_core_manager(core_manager: Node) -> void:
 	if core_manager == null:
 		return
-	if core_manager.has_signal("match_event_logged"):
-		var log_cb: Callable = Callable(self, "_on_match_event_logged")
-		if not core_manager.is_connected("match_event_logged", log_cb):
-			core_manager.connect("match_event_logged", log_cb)
 	if core_manager.has_signal("player_balance_changed"):
 		var bal_cb: Callable = Callable(self, "_on_player_balance_changed")
 		if not core_manager.is_connected("player_balance_changed", bal_cb):
@@ -113,7 +109,7 @@ func _on_player_balance_changed(player_id: int, new_balance: int, delta: int) ->
 	var screen_pos: Vector2 = _resolve_player_screen_pos(player_id)
 	spawn_floating_number(delta, screen_pos)
 
-func spawn_toast(event_text: String) -> PanelContainer:
+func spawn_toast(event_text: String, tone: String = "default") -> PanelContainer:
 	if not is_inside_tree():
 		return null
 	_ensure_toast_container()
@@ -128,13 +124,35 @@ func spawn_toast(event_text: String) -> PanelContainer:
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
+	var border_hex: String = UIStyleTokens.DS_PRIMARY
+	var bg_col: Color = Color(0.06, 0.12, 0.09, 0.94)
+	match tone:
+		"negative":
+			border_hex = "#FF6B6B"
+			bg_col = Color(0.20, 0.08, 0.09, 0.94)
+		"chance":
+			border_hex = "#F5CA5C"
+			bg_col = Color(0.16, 0.14, 0.06, 0.94)
+		"build":
+			border_hex = "#FFD166"
+			bg_col = Color(0.08, 0.18, 0.13, 0.94)
+		"turn":
+			border_hex = "#4EA8DE"
+			bg_col = Color(0.07, 0.13, 0.19, 0.93)
+		"warning":
+			border_hex = "#F57F17"
+			bg_col = Color(0.18, 0.12, 0.06, 0.94)
+		_:
+			border_hex = UIStyleTokens.DS_PRIMARY
+			bg_col = Color(0.06, 0.12, 0.09, 0.94)
+
 	var style: StyleBoxFlat = UIStyleTokens.make_panel_style(
 		UIStyleTokens.BG_CARD_DARK,
-		UIStyleTokens.DS_PRIMARY,
+		border_hex,
 		UIStyleTokens.ds_radius(10),
 		1
 	)
-	style.bg_color = Color(0.06, 0.12, 0.09, 0.93)
+	style.bg_color = bg_col
 	style.content_margin_left = 14.0
 	style.content_margin_right = 14.0
 	style.content_margin_top = 8.0

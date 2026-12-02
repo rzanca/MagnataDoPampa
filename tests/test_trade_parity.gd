@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_helper_parity_tiers()
 	_test_authoritative_rival_red_block(gm)
 	_test_authoritative_allied_team_trade(gm)
+	_test_multi_lot_trade_parity(gm)
 
 	if _failures.is_empty():
 		print("TRADE PARITY TESTS PASSED")
@@ -245,3 +246,93 @@ func _test_authoritative_allied_team_trade(gm: Node) -> void:
 	var ok_pending: bool = gm.execute_trade(rival_human_id, prop_a, prop_b, 0)
 	_check(ok_pending and gm._pending_trade_offer.has("parity"), "_pending_trade_offer inclui dicionário parity")
 	gm._pending_trade_offer.clear()
+
+func _test_multi_lot_trade_parity(gm: Node) -> void:
+	# a) Helper multi-lotes soma escrituras + Pilas corretamente
+	var mock_tiles: Array = [
+		{"type": "GO", "price": 0},
+		{"type": "PROPERTY", "price": 100},
+		{"type": "PROPERTY", "price": 120},
+		{"type": "PROPERTY", "price": 260}
+	]
+	var mock_off: Array[int] = [1, 2]
+	var mock_req: Array[int] = [3]
+	var multi_vals: Dictionary = TradeAndAuctionHelper.calculate_multi_trade_side_valuations(
+		mock_off, mock_req, 50, mock_tiles, {}
+	)
+	_check(int(multi_vals["val_offer"]) == 270 and int(multi_vals["val_request"]) == 260, "calculate_multi_trade_side_valuations soma 2 lotes + cash")
+
+	# b) execute_trade_multi bloqueia oferta Vermelha entre rivais
+	gm.set_rules_mode("classic")
+	gm.setup_match(_configs(3, false))
+	gm.current_player_index = 0
+	gm.current_state = gm.TurnState.MANAGEMENT
+
+	var sorted_props: Array[int] = _find_property_tiles_by_price(gm)
+	var cheap1: int = sorted_props[0]
+	var cheap2: int = sorted_props[1]
+	var expensive: int = sorted_props[sorted_props.size() - 1]
+	var p0_id: int = int(gm.players[0]["id"])
+	var p1_id: int = int(gm.players[1]["id"])
+	_assign_tile_owner(gm, cheap1, p0_id)
+	_assign_tile_owner(gm, cheap2, p0_id)
+	_assign_tile_owner(gm, expensive, p1_id)
+
+	var p0_money_before: int = int(gm.players[0]["money"])
+	var p1_money_before: int = int(gm.players[1]["money"])
+	var off_cheaps: Array[int] = [cheap1, cheap2]
+	var req_exp: Array[int] = [expensive]
+	var red_multi_ok: bool = gm.execute_trade_multi(p1_id, off_cheaps, req_exp, 0)
+	_check(not red_multi_ok, "execute_trade_multi bloqueia proposta Vermelha multi-lote entre rivais")
+	_check(int(gm.property_owners.get(cheap1, -1)) == p0_id and int(gm.property_owners.get(cheap2, -1)) == p0_id, "lotes ofertados permanecem intactos após bloqueio multi-lote")
+	_check(int(gm.property_owners.get(expensive, -1)) == p1_id, "lote pedido permanece intacto após bloqueio multi-lote")
+
+	# e) BotAI rejeita proposta multi-lote Vermelha
+	var bot_red_multi: bool = gm.bot_ai.evaluate_bot_multi_trade_offer(
+		gm.players[1],
+		gm.players[0],
+		off_cheaps,
+		req_exp,
+		0,
+		gm._build_bot_board_state(),
+		2,
+		true,
+		0
+	)
+	_check(not bot_red_multi, "BotAI rejeita proposta multi-lote tier red")
+
+	# c) execute_trade_multi executa transferência atômica equilibrada (2 lotes + Pilas por lote caro)
+	gm.players[1]["is_bot"] = false
+	var val_c1: int = int(gm.tiles[cheap1].get("price", 0))
+	var val_c2: int = int(gm.tiles[cheap2].get("price", 0))
+	var val_exp: int = int(gm.tiles[expensive].get("price", 0))
+	var cash_needed: int = maxi(0, val_exp - (val_c1 + val_c2))
+	var bal_ok: bool = gm.execute_trade_multi(p1_id, off_cheaps, req_exp, cash_needed)
+	_check(bal_ok and not gm._pending_trade_offer.is_empty(), "execute_trade_multi cria oferta equilibrada multi-lote")
+	var offer_id: int = int(gm._pending_trade_offer.get("offer_id", -1))
+	gm.respond_to_trade_offer(offer_id, true)
+	_check(int(gm.property_owners.get(cheap1, -1)) == p1_id and int(gm.property_owners.get(cheap2, -1)) == p1_id, "ambos os lotes ofertados transferidos ao destinatário")
+	_check(int(gm.property_owners.get(expensive, -1)) == p0_id, "lote pedido transferido ao remetente")
+	_check(int(gm.players[0]["money"]) == p0_money_before - cash_needed and int(gm.players[1]["money"]) == p1_money_before + cash_needed, "caixa ajustado corretamente após aceite multi-lote")
+
+	# d) execute_trade_multi consolida 2 lotes entre aliados (2x2) sem alterar caixa da equipe
+	gm.set_rules_mode("classic")
+	gm.setup_match(_configs(4, true))
+	gm.current_player_index = 0
+	gm.current_state = gm.TurnState.MANAGEMENT
+	var sender_id: int = int(gm.players[0]["id"])
+	var ally_id: int = -1
+	for p: Dictionary in gm.players:
+		var pid: int = int(p["id"])
+		if pid != sender_id and gm.are_allied_players(sender_id, pid):
+			ally_id = pid
+			break
+	_assign_tile_owner(gm, cheap1, sender_id)
+	_assign_tile_owner(gm, cheap2, sender_id)
+	var team_id: int = gm.get_player_team_id(sender_id)
+	var wallet_before: int = int(gm._team_wallets.get(team_id, 0))
+	var empty_req: Array[int] = []
+	var ok_ally_multi: bool = gm.execute_trade_multi(ally_id, off_cheaps, empty_req, 0)
+	_check(ok_ally_multi, "execute_trade_multi aprova consolidação de 2 lotes entre aliados")
+	_check(int(gm.property_owners.get(cheap1, -1)) == ally_id and int(gm.property_owners.get(cheap2, -1)) == ally_id, "2 lotes consolidados para o aliado")
+	_check(int(gm._team_wallets.get(team_id, -1)) == wallet_before, "caixa da equipe intacto após consolidação multi-lote")

@@ -237,6 +237,7 @@ func _ready() -> void:
 	_bold_font = UIStyleTokens.create_bold_font()
 	_preload_pawn_textures()
 	_build_ui()
+	UIStyleTokens.configure_all_touch_scrolls(self)
 	_refresh_count_buttons()
 	_refresh_visible_slots()
 	call_deferred("_check_for_updates_async")

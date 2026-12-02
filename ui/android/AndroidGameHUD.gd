@@ -649,6 +649,7 @@ func _build_action_dock_zone(parent: VBoxContainer) -> void:
 			player_inspected.emit(_cached_active_pid)
 	)
 	_secondary_action_row.add_child(_btn_deeds_jump)
+	UIStyleTokens.configure_all_touch_scrolls(self)
 
 func _update_responsive_layout() -> void:
 	if _side_panel == null:

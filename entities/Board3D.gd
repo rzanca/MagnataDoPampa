@@ -113,6 +113,7 @@ var _anim_card_label: Label3D
 
 var _is_2d_view: bool = false
 var _camera_follow_enabled: bool = true
+var _user_overrode_move_camera: bool = false
 var _user_zoom_scale: float = 1.0
 var _user_pan_offset: Vector3 = Vector3.ZERO
 var _cam_yaw_deg: float = DEFAULT_CAM_YAW_DEG
@@ -645,16 +646,18 @@ func set_viewport_rect(rect: Rect2) -> void:
 	if _camera != null and (_camera_tween == null or not _camera_tween.is_valid()):
 		_camera.size = _get_effective_cam_size(_is_2d_view)
 
-func _get_effective_cam_size(to_2d: bool) -> float:
+func _get_unscaled_cam_size(to_2d: bool) -> float:
 	var aspect: float = 1.36
 	if viewport_size.y > 0.0:
 		aspect = maxf(320.0, viewport_size.x - 8.0) / maxf(240.0, viewport_size.y - 8.0)
 	elif _sub_viewport != null and _sub_viewport.size.y > 0:
 		aspect = float(_sub_viewport.size.x) / float(_sub_viewport.size.y)
-	var base_size: float = maxf(ISO_CAM_SIZE, 20.8 / maxf(0.55, aspect))
 	if to_2d:
-		base_size = maxf(TOP_CAM_SIZE, 15.6 / maxf(0.55, aspect))
-	return base_size * clampf(_user_zoom_scale, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE)
+		return maxf(TOP_CAM_SIZE, 15.6 / maxf(0.55, aspect))
+	return maxf(ISO_CAM_SIZE, 20.8 / maxf(0.55, aspect))
+
+func _get_effective_cam_size(to_2d: bool) -> float:
+	return _get_unscaled_cam_size(to_2d) * clampf(_user_zoom_scale, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE)
 
 func _get_camera_base_pos(to_2d: bool) -> Vector3:
 	if to_2d:
@@ -700,7 +703,22 @@ func toggle_camera_follow() -> bool:
 	set_camera_follow_enabled(not _camera_follow_enabled)
 	return _camera_follow_enabled
 
+func _take_manual_camera_control() -> void:
+	if _moving_player_id >= 0 and not _user_overrode_move_camera and not _is_2d_view and _camera != null:
+		var current_pan: Vector3 = _camera.position - _get_iso_orbit_offset() - ISO_CAM_TARGET
+		_user_pan_offset = Vector3(
+			clampf(current_pan.x, -PAN_MAX_RADIUS, PAN_MAX_RADIUS),
+			0.0,
+			clampf(current_pan.z, -PAN_MAX_RADIUS, PAN_MAX_RADIUS)
+		)
+		var base_sz: float = maxf(0.1, _get_unscaled_cam_size(false))
+		_user_zoom_scale = clampf(_camera.size / base_sz, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE)
+		_user_overrode_move_camera = true
+	_kill_camera_tweens()
+
 func reset_camera_framing(animate: bool = true) -> void:
+	if _moving_player_id >= 0:
+		_user_overrode_move_camera = true
 	_user_zoom_scale = 1.0
 	_user_pan_offset = Vector3.ZERO
 	_cam_yaw_deg = DEFAULT_CAM_YAW_DEG
@@ -710,6 +728,8 @@ func reset_camera_framing(animate: bool = true) -> void:
 	set_camera_2d_mode(_is_2d_view, animate)
 
 func orbit_camera_by(delta_yaw_deg: float, delta_pitch_deg: float, animate: bool = false) -> void:
+	if _moving_player_id >= 0:
+		_user_overrode_move_camera = true
 	if _is_2d_view:
 		_is_2d_view = false
 		if _env_outer_root != null:
@@ -753,6 +773,7 @@ func zoom_out() -> void:
 	zoom_camera(1.16, true)
 
 func zoom_camera(factor: float, animate: bool = true) -> void:
+	_take_manual_camera_control()
 	_user_zoom_scale = clampf(_user_zoom_scale * factor, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE)
 	if _camera == null:
 		return
@@ -760,8 +781,6 @@ func zoom_camera(factor: float, animate: bool = true) -> void:
 	if not animate or not is_inside_tree():
 		_camera.size = target_size
 		return
-	if _camera_tween != null and _camera_tween.is_valid():
-		_camera_tween.kill()
 	_camera_tween = create_tween()
 	_camera_tween.set_trans(Tween.TRANS_SINE)
 	_camera_tween.set_ease(Tween.EASE_OUT)
@@ -770,6 +789,7 @@ func zoom_camera(factor: float, animate: bool = true) -> void:
 func pan_camera_by_screen_delta(screen_delta: Vector2) -> void:
 	if _camera == null or screen_delta.length_squared() < 0.01:
 		return
+	_take_manual_camera_control()
 	var view_h: float = maxf(240.0, viewport_size.y)
 	var world_per_px: float = _camera.size / view_h
 	var cam_right: Vector3 = _camera.global_basis.x
@@ -787,9 +807,7 @@ func pan_camera_by_screen_delta(screen_delta: Vector2) -> void:
 		0.0,
 		clampf(_user_pan_offset.z + move_xz.z, -PAN_MAX_RADIUS, PAN_MAX_RADIUS)
 	)
-	if _moving_player_id < 0:
-		_kill_camera_tweens()
-		_camera.position = _get_camera_base_pos(_is_2d_view)
+	_camera.position = _get_camera_base_pos(_is_2d_view)
 
 func _focus_camera_on_world_pos(world_pos: Vector3, zoom_factor: float = 0.50, duration: float = 0.22) -> void:
 	if _is_2d_view or not _camera_follow_enabled or _camera == null or not is_inside_tree():
@@ -832,6 +850,8 @@ func _schedule_camera_overview_return(delay_sec: float = 0.55) -> void:
 	)
 
 func set_camera_2d_mode(to_2d: bool, animate: bool = true) -> void:
+	if _moving_player_id >= 0:
+		_user_overrode_move_camera = true
 	_is_2d_view = to_2d
 	if _env_outer_root != null:
 		_env_outer_root.visible = not to_2d
@@ -2922,6 +2942,7 @@ func animate_token_move(player_id: int, from_pos: int, steps: int, players: Arra
 
 	var expected_token: int = _anim_token
 	_moving_player_id = player_id
+	_user_overrode_move_camera = false
 	_latest_players_snapshot = players.duplicate(true)
 	var token: Node3D = _token_nodes[player_id]
 	var board_len: int = _tile_centers_3d.size()
@@ -2940,8 +2961,8 @@ func animate_token_move(player_id: int, from_pos: int, steps: int, players: Arra
 		var mid_pos: Vector3 = start_pos.lerp(target_pos, 0.5)
 		mid_pos.y = TILE_TOP_Y + 0.72
 
-		# Câmera dinâmica acompanha bem de perto o peão na Vista Isométrica (nunca interfere na Conferência 2D)
-		if not _is_2d_view and _camera_follow_enabled:
+		# Câmera dinâmica acompanha bem de perto o peão na Vista Isométrica (nunca interfere na Conferência 2D ou controle manual)
+		if not _is_2d_view and _camera_follow_enabled and not _user_overrode_move_camera:
 			var is_last_hop: bool = (hop_idx == total_hops - 1)
 			_focus_camera_on_world_pos(target_pos, 0.48 if is_last_hop else 0.54, 0.22 if is_last_hop else 0.18)
 
@@ -2967,7 +2988,7 @@ func animate_token_move(player_id: int, from_pos: int, steps: int, players: Arra
 	if _moving_player_id == player_id:
 		_moving_player_id = -1
 	update_token_positions(_latest_players_snapshot if not _latest_players_snapshot.is_empty() else players)
-	if not _is_2d_view and _camera_follow_enabled:
+	if not _is_2d_view and _camera_follow_enabled and not _user_overrode_move_camera:
 		_schedule_camera_overview_return(0.55)
 	return true
 

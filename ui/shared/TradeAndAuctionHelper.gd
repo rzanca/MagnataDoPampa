@@ -9,6 +9,19 @@ static func apply_cash_step(current_cash: int, step: int, max_limit: int) -> int
 		return 0
 	return clampi(current_cash + step, 0, maxi(0, max_limit))
 
+static func normalize_tile_list(raw_tiles: Variant, fallback_single: int = -1) -> Array[int]:
+	var out: Array[int] = []
+	var seen: Dictionary[int, bool] = {}
+	if raw_tiles is Array:
+		for item: Variant in (raw_tiles as Array):
+			var tid: int = int(item)
+			if tid >= 0 and not seen.has(tid):
+				seen[tid] = true
+				out.append(tid)
+	if out.is_empty() and fallback_single >= 0:
+		out.append(fallback_single)
+	return out
+
 static func calculate_property_valuation(tile_idx: int, tiles_data: Array, mortgaged_map: Dictionary) -> int:
 	if tile_idx < 0 or tile_idx >= tiles_data.size():
 		return 0
@@ -21,6 +34,30 @@ static func calculate_property_valuation(tile_idx: int, tiles_data: Array, mortg
 		return floori(float(price) * 0.5)
 	return price
 
+static func calculate_properties_valuation(tile_indices: Array[int], tiles_data: Array, mortgaged_map: Dictionary) -> int:
+	var total: int = 0
+	var seen: Dictionary[int, bool] = {}
+	for tile_idx: int in tile_indices:
+		if tile_idx < 0 or seen.has(tile_idx):
+			continue
+		seen[tile_idx] = true
+		total += calculate_property_valuation(tile_idx, tiles_data, mortgaged_map)
+	return total
+
+static func calculate_multi_trade_side_valuations(
+	offer_tiles: Array[int],
+	request_tiles: Array[int],
+	cash_delta: int,
+	tiles_data: Array,
+	mortgaged_map: Dictionary
+) -> Dictionary:
+	var val_offer: int = calculate_properties_valuation(offer_tiles, tiles_data, mortgaged_map) + maxi(0, cash_delta)
+	var val_request: int = calculate_properties_valuation(request_tiles, tiles_data, mortgaged_map) + maxi(0, -cash_delta)
+	return {
+		"val_offer": val_offer,
+		"val_request": val_request
+	}
+
 static func calculate_trade_side_valuations(
 	offer_tile: int,
 	request_tile: int,
@@ -28,12 +65,13 @@ static func calculate_trade_side_valuations(
 	tiles_data: Array,
 	mortgaged_map: Dictionary
 ) -> Dictionary:
-	var val_offer: int = calculate_property_valuation(offer_tile, tiles_data, mortgaged_map) + maxi(0, cash_delta)
-	var val_request: int = calculate_property_valuation(request_tile, tiles_data, mortgaged_map) + maxi(0, -cash_delta)
-	return {
-		"val_offer": val_offer,
-		"val_request": val_request
-	}
+	return calculate_multi_trade_side_valuations(
+		normalize_tile_list(null, offer_tile),
+		normalize_tile_list(null, request_tile),
+		cash_delta,
+		tiles_data,
+		mortgaged_map
+	)
 
 static func evaluate_trade_parity(val_offer: int, val_request: int, is_allied: bool) -> Dictionary:
 	var disparity_ratio: float = float(absi(val_offer - val_request)) / maxf(float(maxi(val_offer, val_request)), 1.0)
@@ -71,50 +109,73 @@ static func evaluate_trade_parity(val_offer: int, val_request: int, is_allied: b
 		"is_team_trade": is_team_trade
 	}
 
-static func evaluate_trade_counterpart(
-	offer_tile: int,
-	request_tile: int,
+static func evaluate_multi_trade_counterpart(
+	offer_tiles: Array[int],
+	request_tiles: Array[int],
 	cash_delta: int,
 	is_allied: bool = false
 ) -> Dictionary:
-	if offer_tile < 0 and request_tile < 0:
+	var norm_offer: Array[int] = normalize_tile_list(offer_tiles)
+	var norm_request: Array[int] = normalize_tile_list(request_tiles)
+	if norm_offer.is_empty() and norm_request.is_empty():
 		return {
 			"valid": false,
-			"reason": "Selecione pelo menos uma escritura (troca unilateral só em dinheiro é bloqueada)."
+			"reason": "Selecione pelo menos uma escritura (transferência só em dinheiro é bloqueada)."
 		}
+	for tid: int in norm_offer:
+		if tid in norm_request:
+			return {
+				"valid": false,
+				"reason": "Não é possível oferecer e solicitar o mesmo lote simultaneamente."
+			}
 	if is_allied:
 		return {
 			"valid": true,
 			"reason": ""
 		}
-	if request_tile >= 0 and offer_tile < 0 and cash_delta <= 0:
+	if not norm_request.is_empty() and norm_offer.is_empty() and cash_delta <= 0:
 		return {
 			"valid": false,
-			"reason": "Inclua uma escritura em troca ou ofereça dinheiro positivo pelo imóvel pedido."
+			"reason": "Inclua ao menos uma escritura em troca ou ofereça Pilas pelo(s) lote(s) pedido(s)."
 		}
-	if offer_tile >= 0 and request_tile < 0 and cash_delta >= 0:
+	if not norm_offer.is_empty() and norm_request.is_empty() and cash_delta >= 0:
 		return {
 			"valid": false,
-			"reason": "Ao entregar um lote sem pedir outro, peça um valor em dinheiro (negativo) como pagamento."
+			"reason": "Ao entregar lote(s) sem pedir outro(s), informe um valor em Pilas a receber."
 		}
 	return {
 		"valid": true,
 		"reason": ""
 	}
 
-static func format_trade_sides(
-	offer_name: String,
-	request_name: String,
+static func evaluate_trade_counterpart(
+	offer_tile: int,
+	request_tile: int,
+	cash_delta: int,
+	is_allied: bool = false
+) -> Dictionary:
+	return evaluate_multi_trade_counterpart(
+		normalize_tile_list(null, offer_tile),
+		normalize_tile_list(null, request_tile),
+		cash_delta,
+		is_allied
+	)
+
+static func format_trade_sides_multi(
+	offer_names: Array[String],
+	request_names: Array[String],
 	cash_delta: int
 ) -> Dictionary:
 	var sender_items: Array[String] = []
 	var target_items: Array[String] = []
-	if offer_name != "":
-		sender_items.append(offer_name)
+	for o_name: String in offer_names:
+		if o_name != "":
+			sender_items.append(o_name)
 	if cash_delta > 0:
 		sender_items.append(UIStyleTokens.format_brl(cash_delta))
-	if request_name != "":
-		target_items.append(request_name)
+	for r_name: String in request_names:
+		if r_name != "":
+			target_items.append(r_name)
 	if cash_delta < 0:
 		target_items.append(UIStyleTokens.format_brl(absi(cash_delta)))
 
@@ -122,6 +183,19 @@ static func format_trade_sides(
 		"sender_text": " + ".join(sender_items) if not sender_items.is_empty() else "Nada ofertado",
 		"target_text": " + ".join(target_items) if not target_items.is_empty() else "Nada pedido"
 	}
+
+static func format_trade_sides(
+	offer_name: String,
+	request_name: String,
+	cash_delta: int
+) -> Dictionary:
+	var o_list: Array[String] = []
+	if offer_name != "":
+		o_list.append(offer_name)
+	var r_list: Array[String] = []
+	if request_name != "":
+		r_list.append(request_name)
+	return format_trade_sides_multi(o_list, r_list, cash_delta)
 
 const AUCTION_QUICK_INCREMENTS: Array[int] = [20, 50, 100]
 const AUCTION_MIN_TOUCH_HEIGHT: float = 48.0

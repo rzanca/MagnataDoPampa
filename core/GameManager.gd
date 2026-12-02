@@ -452,6 +452,8 @@ func _setup_visuals() -> void:
 	hud.mortgage_pressed.connect(_on_human_mortgage_pressed)
 	hud.end_turn_pressed.connect(_on_human_end_turn_pressed)
 	hud.trade_executed.connect(_on_human_trade_executed)
+	if hud.has_signal("trade_multi_executed"):
+		hud.connect("trade_multi_executed", Callable(self, "_on_human_trade_multi_executed"))
 	hud.trade_offer_responded.connect(_on_human_trade_offer_responded)
 	hud.auction_bid_submitted.connect(_on_human_auction_bid_submitted)
 	hud.auction_pass_submitted.connect(_on_human_auction_pass_submitted)
@@ -2120,20 +2122,33 @@ func _on_human_end_turn_pressed() -> void:
 	end_turn()
 
 func _on_human_trade_executed(target_id: int, offer_tile: int, request_tile: int, cash_delta: int, rent_waiver_rounds: int = 0) -> void:
+	_on_human_trade_multi_executed(
+		target_id,
+		TradeAndAuctionHelper.normalize_tile_list(null, offer_tile),
+		TradeAndAuctionHelper.normalize_tile_list(null, request_tile),
+		cash_delta,
+		rent_waiver_rounds
+	)
+
+func _on_human_trade_multi_executed(target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, rent_waiver_rounds: int = 0) -> void:
 	if _is_human_input_blocked():
 		return
+	var norm_offer: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer_tiles)
+	var norm_request: Array[int] = TradeAndAuctionHelper.normalize_tile_list(request_tiles)
 	var safe_waiver: int = clampi(rent_waiver_rounds, 0, DEFAULT_RENT_WAIVER_ROUNDS)
 	if _is_network_client():
 		_lock_client_action()
 		network.send_action_to_host("TRADE", {
 			"target_id": target_id,
-			"offer_tile": offer_tile,
-			"request_tile": request_tile,
+			"offer_tile": norm_offer[0] if not norm_offer.is_empty() else -1,
+			"request_tile": norm_request[0] if not norm_request.is_empty() else -1,
+			"offer_tiles": norm_offer,
+			"request_tiles": norm_request,
 			"cash_delta": cash_delta,
 			"rent_waiver_rounds": safe_waiver
 		})
 		return
-	execute_trade(target_id, offer_tile, request_tile, cash_delta, safe_waiver)
+	execute_trade_multi(target_id, norm_offer, norm_request, cash_delta, safe_waiver)
 
 func _log_both(msg: String) -> void:
 	print(msg)
@@ -3477,7 +3492,7 @@ func move_player(player: Dictionary, steps: int, allow_pass_go: bool = true, dic
 			player["debt_creditor_id"] = -1
 		_log_both("Cruzou o Galpão Central! Ganhou %d Pilas." % bonus)
 		if board_view != null:
-			_broadcast_tile_pulse(0, Color("#52B788"), "+P$ %d" % bonus)
+			_broadcast_tile_pulse(0, Color("#52B788"), "")
 		_broadcast_toast_event("Galpão Central!", "%s recebeu +%d Pilas pela volta." % [str(player["name"]), bonus], "positive")
 		_evaluate_secret_missions()
 
@@ -3618,7 +3633,7 @@ func evaluate_tile(player: Dictionary, tile: Dictionary, pos: int, dice_sum: int
 							_log_both(_last_tile_summary)
 							_play_sfx("pay")
 							if board_view != null:
-								_broadcast_tile_pulse(pos, Color("#FF6B6B"), "-P$ %d" % actual_paid)
+								_broadcast_tile_pulse(pos, Color("#FF6B6B"), "")
 							_broadcast_toast_event("Aluguel Pago!", "%s pagou %d Pilas para %s." % [str(player["name"]), actual_paid, owner_name], "negative")
 							_evaluate_secret_missions()
 					if current_state != TurnState.GAME_OVER:
@@ -3633,7 +3648,7 @@ func evaluate_tile(player: Dictionary, tile: Dictionary, pos: int, dice_sum: int
 			_log_both(_last_tile_summary)
 			_play_sfx("pay")
 			if board_view != null:
-				_broadcast_tile_pulse(pos, Color("#FF6B6B"), "-P$ %d" % tax)
+				_broadcast_tile_pulse(pos, Color("#FF6B6B"), "")
 			_broadcast_toast_event(str(tile["name"]), "%s pagou %d Pilas ao Banco." % [str(player["name"]), tax], "negative")
 			_check_bankruptcy(player, false)
 			if current_state != TurnState.GAME_OVER:
@@ -3844,7 +3859,7 @@ func _draw_chance_card(player: Dictionary) -> void:
 				player["debt_creditor_id"] = -1
 			if board_view != null:
 				board_view.update_token_positions(players)
-				_broadcast_tile_pulse(0, Color("#52B788"), "+P$ %d" % bonus)
+				_broadcast_tile_pulse(0, Color("#52B788"), "")
 			_log_both("%s recebeu %d Pilas no Galpão Central!" % [str(player["name"]), bonus])
 			_evaluate_secret_missions()
 			current_state = TurnState.MANAGEMENT
@@ -4276,7 +4291,7 @@ func buy_current_property() -> void:
 	property_purchased.emit(int(player["id"]), pos, price)
 	if board_view != null:
 		board_view.update_ownership(property_owners, mortgaged_tiles)
-		_broadcast_tile_pulse(pos, board_view.get_player_color(int(player["id"])), "COMPRADO! -P$ %d" % price)
+		_broadcast_tile_pulse(pos, board_view.get_player_color(int(player["id"])), "COMPRADO!")
 	_finish_post_move_step(player)
 	_evaluate_secret_missions()
 	_sync_hud()
@@ -4401,6 +4416,21 @@ func _validate_trade_proposal(
 	request_tile: int,
 	cash_delta: int
 ) -> Dictionary:
+	return _validate_trade_proposal_multi(
+		sender_id,
+		target_id,
+		TradeAndAuctionHelper.normalize_tile_list(null, offer_tile),
+		TradeAndAuctionHelper.normalize_tile_list(null, request_tile),
+		cash_delta
+	)
+
+func _validate_trade_proposal_multi(
+	sender_id: int,
+	target_id: int,
+	offer_tiles: Array[int],
+	request_tiles: Array[int],
+	cash_delta: int
+) -> Dictionary:
 	if not _match_active or _is_animating or _is_auction_active() or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
 		return { "ok": false, "reason": "Negociação indisponível neste momento." }
 
@@ -4411,19 +4441,20 @@ func _validate_trade_proposal(
 	if bool(sender.get("bankrupt", false)) or bool(target.get("bankrupt", false)):
 		return { "ok": false, "reason": "Troca negada: participante falido." }
 
+	var norm_offer: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer_tiles)
+	var norm_req: Array[int] = TradeAndAuctionHelper.normalize_tile_list(request_tiles)
 	var is_allied: bool = is_team_mode() and are_allied_players(sender_id, target_id)
 
-	if offer_tile < 0 and request_tile < 0:
-		return { "ok": false, "reason": "Troca negada: selecione pelo menos uma escritura (transferência só em dinheiro é bloqueada)." }
-	if offer_tile >= 0 and offer_tile == request_tile:
-		return { "ok": false, "reason": "Troca negada: selecione escrituras distintas." }
-	if not is_allied:
-		if request_tile >= 0 and offer_tile < 0 and cash_delta <= 0:
-			return { "ok": false, "reason": "Troca negada: ofereça uma escritura ou dinheiro pelo lote pedido." }
-		if offer_tile >= 0 and request_tile < 0 and cash_delta >= 0:
-			return { "ok": false, "reason": "Troca negada: peça uma escritura ou pagamento em dinheiro pelo lote ofertado." }
+	var counterpart: Dictionary = TradeAndAuctionHelper.evaluate_multi_trade_counterpart(
+		norm_offer,
+		norm_req,
+		cash_delta,
+		is_allied
+	)
+	if not bool(counterpart.get("valid", false)):
+		return { "ok": false, "reason": str(counterpart.get("reason", "Troca negada: selecione escrituras válidas.")) }
 
-	if offer_tile >= 0:
+	for offer_tile: int in norm_offer:
 		if offer_tile >= tiles.size() or not _is_owned_by_player_or_team(offer_tile, sender_id):
 			return { "ok": false, "reason": "Troca negada: você não é dono dessa escritura." }
 		if is_allied and int(property_owners.get(offer_tile, -1)) == target_id:
@@ -4431,7 +4462,7 @@ func _validate_trade_proposal(
 		if _group_has_buildings(offer_tile):
 			return { "ok": false, "reason": "Troca negada: remova as construções do grupo antes de trocar." }
 
-	if request_tile >= 0:
+	for request_tile: int in norm_req:
 		if request_tile >= tiles.size() or not _is_owned_by_player_or_team(request_tile, target_id):
 			return { "ok": false, "reason": "Troca negada: o outro jogador não possui essa escritura." }
 		if is_allied and int(property_owners.get(request_tile, -1)) == sender_id:
@@ -4447,9 +4478,9 @@ func _validate_trade_proposal(
 			return { "ok": false, "reason": "Troca negada: %s não tem %d Pilas em caixa." % [str(target["name"]), abs_cash] }
 
 	var effective_cash: int = 0 if is_allied else cash_delta
-	var valuations: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
-		offer_tile,
-		request_tile,
+	var valuations: Dictionary = TradeAndAuctionHelper.calculate_multi_trade_side_valuations(
+		norm_offer,
+		norm_req,
 		effective_cash,
 		tiles,
 		mortgaged_tiles
@@ -4471,16 +4502,30 @@ func _validate_trade_proposal(
 func execute_trade(target_id: int, offer_tile: int, request_tile: int, cash_delta: int, rent_waiver_rounds: int = 0) -> bool:
 	return propose_trade(target_id, offer_tile, request_tile, cash_delta, rent_waiver_rounds)
 
+func execute_trade_multi(target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, rent_waiver_rounds: int = 0) -> bool:
+	return propose_trade_multi(target_id, offer_tiles, request_tiles, cash_delta, rent_waiver_rounds)
+
 func propose_trade(target_id: int, offer_tile: int, request_tile: int, cash_delta: int, rent_waiver_rounds: int = 0) -> bool:
+	return propose_trade_multi(
+		target_id,
+		TradeAndAuctionHelper.normalize_tile_list(null, offer_tile),
+		TradeAndAuctionHelper.normalize_tile_list(null, request_tile),
+		cash_delta,
+		rent_waiver_rounds
+	)
+
+func propose_trade_multi(target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, rent_waiver_rounds: int = 0) -> bool:
 	if not _match_active or players.is_empty():
 		return false
 	if not _pending_trade_offer.is_empty():
 		_log_both("Já existe uma proposta de troca aguardando confirmação.")
 		return false
+	var norm_offer: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer_tiles)
+	var norm_req: Array[int] = TradeAndAuctionHelper.normalize_tile_list(request_tiles)
 	var safe_waiver: int = clampi(rent_waiver_rounds, 0, DEFAULT_RENT_WAIVER_ROUNDS)
 	var sender: Dictionary = players[current_player_index]
 	var sender_id: int = int(sender["id"])
-	var check: Dictionary = _validate_trade_proposal(sender_id, target_id, offer_tile, request_tile, cash_delta)
+	var check: Dictionary = _validate_trade_proposal_multi(sender_id, target_id, norm_offer, norm_req, cash_delta)
 	if not bool(check.get("ok", false)):
 		_log_both(str(check.get("reason", "Troca inválida.")))
 		return false
@@ -4492,11 +4537,11 @@ func propose_trade(target_id: int, offer_tile: int, request_tile: int, cash_delt
 
 	var target: Dictionary = _get_player_by_id(target_id)
 	if bool(target.get("is_bot", false)):
-		var accepted_by_bot: bool = bot_ai.evaluate_bot_trade_offer(
+		var accepted_by_bot: bool = bot_ai.evaluate_bot_multi_trade_offer(
 			target,
 			sender,
-			offer_tile,
-			request_tile,
+			norm_offer,
+			norm_req,
 			effective_cash,
 			_build_bot_board_state(),
 			current_round,
@@ -4504,7 +4549,7 @@ func propose_trade(target_id: int, offer_tile: int, request_tile: int, cash_delt
 			safe_waiver
 		)
 		if accepted_by_bot:
-			_commit_trade_agreement(sender_id, target_id, offer_tile, request_tile, effective_cash, safe_waiver)
+			_commit_trade_agreement_multi(sender_id, target_id, norm_offer, norm_req, effective_cash, safe_waiver)
 			return true
 		_log_both("%s [BOT] recusou a proposta de troca." % str(target["name"]))
 		_broadcast_toast_event("Proposta Recusada", "%s [BOT] não aceitou os termos da negociação." % str(target["name"]), "warning")
@@ -4512,19 +4557,21 @@ func propose_trade(target_id: int, offer_tile: int, request_tile: int, cash_delt
 
 	var offer_id: int = _next_trade_offer_id
 	_next_trade_offer_id += 1
-	var offer_name: String = str(tiles[offer_tile]["name"]) if (offer_tile >= 0 and offer_tile < tiles.size()) else ""
-	var req_name: String = str(tiles[request_tile]["name"]) if (request_tile >= 0 and request_tile < tiles.size()) else ""
-	var abs_cash: int = absi(effective_cash)
-	var sender_items: Array[String] = []
-	var target_items: Array[String] = []
-	if offer_name != "":
-		sender_items.append(offer_name)
-	if effective_cash > 0:
-		sender_items.append("P$ %d" % effective_cash)
-	if req_name != "":
-		target_items.append(req_name)
-	if effective_cash < 0:
-		target_items.append("P$ %d" % abs_cash)
+	var offer_names: Array[String] = []
+	var offer_mort_map: Dictionary = {}
+	for otid: int in norm_offer:
+		if otid >= 0 and otid < tiles.size():
+			offer_names.append(str(tiles[otid]["name"]))
+			offer_mort_map[otid] = bool(mortgaged_tiles.get(otid, false))
+	var req_names: Array[String] = []
+	var req_mort_map: Dictionary = {}
+	for rtid: int in norm_req:
+		if rtid >= 0 and rtid < tiles.size():
+			req_names.append(str(tiles[rtid]["name"]))
+			req_mort_map[rtid] = bool(mortgaged_tiles.get(rtid, false))
+	var formatted_sides: Dictionary = TradeAndAuctionHelper.format_trade_sides_multi(offer_names, req_names, effective_cash)
+	var first_off: int = norm_offer[0] if not norm_offer.is_empty() else -1
+	var first_req: int = norm_req[0] if not norm_req.is_empty() else -1
 
 	_pending_trade_offer = {
 		"offer_id": offer_id,
@@ -4533,14 +4580,18 @@ func propose_trade(target_id: int, offer_tile: int, request_tile: int, cash_delt
 		"sender_name": str(sender["name"]),
 		"target_name": str(target["name"]),
 		"target_peer_id": int(target.get("peer_id", 1)),
-		"offer_tile": offer_tile,
-		"request_tile": request_tile,
+		"offer_tile": first_off,
+		"request_tile": first_req,
+		"offer_tiles": norm_offer.duplicate(),
+		"request_tiles": norm_req.duplicate(),
 		"cash_delta": effective_cash,
 		"rent_waiver_rounds": 0 if is_allied else safe_waiver,
-		"offer_mortgaged": mortgaged_tiles.get(offer_tile, false) if offer_tile >= 0 else false,
-		"request_mortgaged": mortgaged_tiles.get(request_tile, false) if request_tile >= 0 else false,
-		"gives_text": " + ".join(sender_items) if not sender_items.is_empty() else "Nada",
-		"receives_text": " + ".join(target_items) if not target_items.is_empty() else "Nada",
+		"offer_mortgaged": bool(mortgaged_tiles.get(first_off, false)) if first_off >= 0 else false,
+		"request_mortgaged": bool(mortgaged_tiles.get(first_req, false)) if first_req >= 0 else false,
+		"offer_mortgaged_map": offer_mort_map,
+		"request_mortgaged_map": req_mort_map,
+		"gives_text": str(formatted_sides.get("sender_text", "Nada")),
+		"receives_text": str(formatted_sides.get("target_text", "Nada")),
 		"parity": parity
 	}
 
@@ -4577,24 +4628,30 @@ func respond_to_trade_offer(offer_id: int, accepted: bool) -> void:
 		_broadcast_toast_event("Proposta Recusada", "%s recusou a negociação." % target_name, "warning")
 		return
 
-	var offer_tile: int = int(offer.get("offer_tile", -1))
-	var req_tile: int = int(offer.get("request_tile", -1))
+	var offer_tiles: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer.get("offer_tiles", null), int(offer.get("offer_tile", -1)))
+	var req_tiles: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer.get("request_tiles", null), int(offer.get("request_tile", -1)))
 	var cash_delta: int = int(offer.get("cash_delta", 0))
 	var offer_waiver: int = int(offer.get("rent_waiver_rounds", 0))
-	if offer_tile >= 0 and mortgaged_tiles.get(offer_tile, false) != bool(offer.get("offer_mortgaged", false)):
-		_log_both("Troca cancelada: estado de hipoteca de %s foi alterado durante a negociação." % str(tiles[offer_tile].get("name", "Lote")))
-		_sync_hud()
-		return
-	if req_tile >= 0 and mortgaged_tiles.get(req_tile, false) != bool(offer.get("request_mortgaged", false)):
-		_log_both("Troca cancelada: estado de hipoteca de %s foi alterado durante a negociação." % str(tiles[req_tile].get("name", "Lote")))
-		_sync_hud()
-		return
-	var check: Dictionary = _validate_trade_proposal(sender_id, target_id, offer_tile, req_tile, cash_delta)
+	var off_mort_map: Dictionary = offer.get("offer_mortgaged_map", {}) as Dictionary if offer.get("offer_mortgaged_map", null) is Dictionary else {}
+	var req_mort_map: Dictionary = offer.get("request_mortgaged_map", {}) as Dictionary if offer.get("request_mortgaged_map", null) is Dictionary else {}
+	for otid: int in offer_tiles:
+		var prev_mort: bool = bool(off_mort_map.get(otid, offer.get("offer_mortgaged", false)))
+		if bool(mortgaged_tiles.get(otid, false)) != prev_mort:
+			_log_both("Troca cancelada: estado de hipoteca de %s foi alterado durante a negociação." % str(tiles[otid].get("name", "Lote")))
+			_sync_hud()
+			return
+	for rtid: int in req_tiles:
+		var prev_req_mort: bool = bool(req_mort_map.get(rtid, offer.get("request_mortgaged", false)))
+		if bool(mortgaged_tiles.get(rtid, false)) != prev_req_mort:
+			_log_both("Troca cancelada: estado de hipoteca de %s foi alterado durante a negociação." % str(tiles[rtid].get("name", "Lote")))
+			_sync_hud()
+			return
+	var check: Dictionary = _validate_trade_proposal_multi(sender_id, target_id, offer_tiles, req_tiles, cash_delta)
 	if not bool(check.get("ok", false)):
 		_log_both(str(check.get("reason", "Proposta expirou ou ficou inválida.")))
 		return
 
-	_commit_trade_agreement(sender_id, target_id, offer_tile, req_tile, cash_delta, offer_waiver)
+	_commit_trade_agreement_multi(sender_id, target_id, offer_tiles, req_tiles, cash_delta, offer_waiver)
 
 func _resolve_pending_trade_for_new_bot(new_bot_pid: int) -> void:
 	if _pending_trade_offer.is_empty():
@@ -4613,25 +4670,25 @@ func _resolve_pending_trade_for_new_bot(new_bot_pid: int) -> void:
 		var target_bot: Dictionary = _get_player_by_id(target_id)
 		var sender_p: Dictionary = _get_player_by_id(sender_id)
 		if not target_bot.is_empty() and not sender_p.is_empty() and bool(target_bot.get("is_bot", false)):
-			var accepted: bool = bot_ai.evaluate_bot_trade_offer(
+			var off_tiles: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer.get("offer_tiles", null), int(offer.get("offer_tile", -1)))
+			var req_tiles: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer.get("request_tiles", null), int(offer.get("request_tile", -1)))
+			var c_delta: int = int(offer.get("cash_delta", 0))
+			var w_rounds: int = int(offer.get("rent_waiver_rounds", 0))
+			var accepted: bool = bot_ai.evaluate_bot_multi_trade_offer(
 				target_bot,
 				sender_p,
-				int(offer.get("offer_tile", -1)),
-				int(offer.get("request_tile", -1)),
-				int(offer.get("cash_delta", 0)),
+				off_tiles,
+				req_tiles,
+				c_delta,
 				_build_bot_board_state(),
 				current_round,
 				is_market_push_round(),
-				int(offer.get("rent_waiver_rounds", 0))
+				w_rounds
 			)
 			if accepted:
-				var check: Dictionary = _validate_trade_proposal(
-					sender_id, target_id, int(offer.get("offer_tile", -1)), int(offer.get("request_tile", -1)), int(offer.get("cash_delta", 0))
-				)
+				var check: Dictionary = _validate_trade_proposal_multi(sender_id, target_id, off_tiles, req_tiles, c_delta)
 				if bool(check.get("ok", false)):
-					_commit_trade_agreement(
-						sender_id, target_id, int(offer.get("offer_tile", -1)), int(offer.get("request_tile", -1)), int(offer.get("cash_delta", 0)), int(offer.get("rent_waiver_rounds", 0))
-					)
+					_commit_trade_agreement_multi(sender_id, target_id, off_tiles, req_tiles, c_delta, w_rounds)
 					return
 	_log_both("Proposta de troca encerrada após alteração de jogador na mesa.")
 
@@ -4643,11 +4700,30 @@ func _commit_trade_agreement(
 	cash_delta: int,
 	rent_waiver_rounds: int = 0
 ) -> void:
+	_commit_trade_agreement_multi(
+		sender_id,
+		target_id,
+		TradeAndAuctionHelper.normalize_tile_list(null, offer_tile),
+		TradeAndAuctionHelper.normalize_tile_list(null, request_tile),
+		cash_delta,
+		rent_waiver_rounds
+	)
+
+func _commit_trade_agreement_multi(
+	sender_id: int,
+	target_id: int,
+	offer_tiles: Array[int],
+	request_tiles: Array[int],
+	cash_delta: int,
+	rent_waiver_rounds: int = 0
+) -> void:
 	var sender: Dictionary = _get_player_by_id(sender_id)
 	var target: Dictionary = _get_player_by_id(target_id)
 	if sender.is_empty() or target.is_empty():
 		return
 
+	var norm_offer: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer_tiles)
+	var norm_req: Array[int] = TradeAndAuctionHelper.normalize_tile_list(request_tiles)
 	var is_allied: bool = is_team_mode() and are_allied_players(sender_id, target_id)
 	var effective_cash: int = 0 if is_allied else cash_delta
 	var abs_cash: int = absi(effective_cash)
@@ -4663,7 +4739,7 @@ func _commit_trade_agreement(
 
 	var sender_props: Array = sender["properties"]
 	var target_props: Array = target["properties"]
-	if offer_tile >= 0:
+	for offer_tile: int in norm_offer:
 		var old_off_owner: Dictionary = _get_player_by_id(property_owners.get(offer_tile, sender_id))
 		if not old_off_owner.is_empty():
 			(old_off_owner["properties"] as Array).erase(offer_tile)
@@ -4672,7 +4748,7 @@ func _commit_trade_agreement(
 			target_props.append(offer_tile)
 		property_owners[offer_tile] = target_id
 
-	if request_tile >= 0:
+	for request_tile: int in norm_req:
 		var old_req_owner: Dictionary = _get_player_by_id(property_owners.get(request_tile, target_id))
 		if not old_req_owner.is_empty():
 			(old_req_owner["properties"] as Array).erase(request_tile)
@@ -4683,12 +4759,12 @@ func _commit_trade_agreement(
 
 	var sender_gives: Array[String] = []
 	var target_gives: Array[String] = []
-	if offer_tile >= 0:
-		sender_gives.append(str(tiles[offer_tile]["name"]))
+	for otid: int in norm_offer:
+		sender_gives.append(str(tiles[otid]["name"]))
 	if effective_cash > 0:
 		sender_gives.append("P$ %d" % effective_cash)
-	if request_tile >= 0:
-		target_gives.append(str(tiles[request_tile]["name"]))
+	for rtid: int in norm_req:
+		target_gives.append(str(tiles[rtid]["name"]))
 	if effective_cash < 0:
 		target_gives.append("P$ %d" % abs_cash)
 
@@ -4699,21 +4775,24 @@ func _commit_trade_agreement(
 
 	var completed_mono: bool = false
 	if not is_allied:
-		if request_tile >= 0:
+		for request_tile: int in norm_req:
 			var req_g: String = str(tiles[request_tile].get("group", ""))
 			if req_g != "" and _has_monopoly(sender_id, req_g):
 				completed_mono = true
-		if offer_tile >= 0:
-			var off_g: String = str(tiles[offer_tile].get("group", ""))
-			if off_g != "" and _has_monopoly(target_id, off_g):
-				completed_mono = true
+				break
+		if not completed_mono:
+			for offer_tile: int in norm_offer:
+				var off_g: String = str(tiles[offer_tile].get("group", ""))
+				if off_g != "" and _has_monopoly(target_id, off_g):
+					completed_mono = true
+					break
 
 	if board_view != null:
 		board_view.update_ownership(property_owners, mortgaged_tiles)
 		var pulse_lbl: String = "GALPÃO!" if is_allied else "TROCA!"
-		if offer_tile >= 0:
+		for offer_tile: int in norm_offer:
 			_broadcast_tile_pulse(offer_tile, board_view.get_player_color(target_id), pulse_lbl)
-		if request_tile >= 0:
+		for request_tile: int in norm_req:
 			_broadcast_tile_pulse(request_tile, board_view.get_player_color(sender_id), "MONOPÓLIO!" if completed_mono else pulse_lbl)
 	_inc_match_stat(sender_id, "trades_completed", 1)
 	_inc_match_stat(target_id, "trades_completed", 1)
@@ -4727,10 +4806,10 @@ func _commit_trade_agreement(
 
 	var trade_msg: String = ""
 	if is_allied:
-		if offer_tile >= 0 and request_tile < 0:
-			trade_msg = "Parceria de Galpão: %s repassou a escritura de %s para %s." % [sender_label, s_part, target_label]
-		elif request_tile >= 0 and offer_tile < 0:
-			trade_msg = "Parceria de Galpão: %s recebeu a escritura de %s de %s." % [sender_label, t_part, target_label]
+		if not norm_offer.is_empty() and norm_req.is_empty():
+			trade_msg = "Parceria de Galpão: %s repassou %s para %s." % [sender_label, s_part, target_label]
+		elif not norm_req.is_empty() and norm_offer.is_empty():
+			trade_msg = "Parceria de Galpão: %s recebeu %s de %s." % [sender_label, t_part, target_label]
 		else:
 			trade_msg = "Parceria de Galpão: %s e %s reorganizaram escrituras (%s ⇄ %s)." % [sender_label, target_label, s_part, t_part]
 	else:
@@ -5090,7 +5169,7 @@ func _finalize_auction() -> void:
 			_broadcast_toast_event("Leilão Arrematado!", "%s levou %s por P$ %d." % [str(winner["name"]), tile_name, winning_bid], "positive")
 			if board_view != null:
 				board_view.update_ownership(property_owners, mortgaged_tiles)
-				_broadcast_tile_pulse(tile_idx, board_view.get_player_color(winner_id), "LEILÃO P$%d" % winning_bid)
+				_broadcast_tile_pulse(tile_idx, board_view.get_player_color(winner_id), "ARREMATADO!")
 		else:
 			_log_both("Leilão encerrado sem arremate válido para %s." % tile_name)
 	else:
@@ -5759,10 +5838,18 @@ func _on_network_client_action(sender_peer_id: int, session_id: int, action_name
 		"AUCTION_OWNED":
 			start_owned_property_auction(int(params.get("tile_index", -1)))
 		"TRADE":
-			propose_trade(
+			var net_offer_tiles: Array[int] = TradeAndAuctionHelper.normalize_tile_list(
+				params.get("offer_tiles", null),
+				int(params.get("offer_tile", -1))
+			)
+			var net_req_tiles: Array[int] = TradeAndAuctionHelper.normalize_tile_list(
+				params.get("request_tiles", null),
+				int(params.get("request_tile", -1))
+			)
+			propose_trade_multi(
 				int(params.get("target_id", -1)),
-				int(params.get("offer_tile", -1)),
-				int(params.get("request_tile", -1)),
+				net_offer_tiles,
+				net_req_tiles,
 				int(params.get("cash_delta", 0)),
 				int(params.get("rent_waiver_rounds", 0))
 			)

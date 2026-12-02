@@ -12,6 +12,7 @@ signal mortgage_pressed(tile_index: int)
 signal build_cart_applied(target_levels: Dictionary)
 signal end_turn_pressed
 signal trade_executed(target_id: int, offer_tile: int, request_tile: int, cash_delta: int, rent_waiver_rounds: int)
+signal trade_multi_executed(target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, rent_waiver_rounds: int)
 signal trade_offer_responded(offer_id: int, accepted: bool)
 signal auction_bid_submitted(bid_amount: int)
 signal auction_pass_submitted
@@ -175,6 +176,8 @@ var _trade_drag_pill_row: HBoxContainer
 var _trade_close_top_btn: Button
 var _trade_ally_header_pill: PanelContainer
 var _trade_target_select: OptionButton
+var _trade_offer_title_label: Label
+var _trade_request_title_label: Label
 var _trade_offer_total_label: Label
 var _trade_request_total_label: Label
 var _trade_offer_lots_box: VBoxContainer
@@ -183,6 +186,8 @@ var _trade_offer_cash_box: VBoxContainer
 var _trade_request_cash_box: VBoxContainer
 var _trade_offer_cash_label: Label
 var _trade_request_cash_label: Label
+var _trade_offer_cash_input: LineEdit
+var _trade_request_cash_input: LineEdit
 var _trade_offer_step_grid: GridContainer
 var _trade_request_step_grid: GridContainer
 var _trade_offer_step_btns: Array[Button] = []
@@ -190,6 +195,7 @@ var _trade_request_step_btns: Array[Button] = []
 var _trade_ally_wallet_panel: PanelContainer
 var _trade_waiver_btn: Button
 var _trade_balance_summary_label: Label
+var _trade_balance_equalize_btn: Button
 var _trade_balance_pill: PanelContainer
 var _trade_balance_pill_style: StyleBoxFlat
 var _trade_balance_pill_label: Label
@@ -200,12 +206,13 @@ var _trade_summary_label: Label
 var _trade_shortcut_hint_label: Label
 var _trade_cancel_btn: Button
 var _trade_confirm_btn: Button
-var _trade_selected_offer_tile: int = -1
-var _trade_selected_request_tile: int = -1
+var _trade_selected_offer_tiles: Array[int] = []
+var _trade_selected_request_tiles: Array[int] = []
 var _trade_offer_cash: int = 0
 var _trade_request_cash: int = 0
 var _trade_cash_value: int = 0
 var _trade_waiver_enabled: bool = false
+var _updating_trade_cash_inputs: bool = false
 
 var _trade_confirm_overlay: Control
 var _trade_confirm_card: PanelContainer
@@ -445,6 +452,7 @@ func _ready() -> void:
 	_build_ui()
 	_build_modals()
 	_setup_floating_spawner()
+	UIStyleTokens.configure_all_touch_scrolls(self)
 	_switch_tab(TAB_PLAYERS)
 	if get_parent() != null:
 		_connect_core_auction_signal(get_parent())
@@ -628,6 +636,10 @@ func _input(event: InputEvent) -> void:
 			if key_event.keycode == KEY_ESCAPE:
 				hide_trade_modal()
 				get_viewport().set_input_as_handled()
+				return
+			var vp_focus: Viewport = get_viewport()
+			var focus_ctrl: Control = vp_focus.gui_get_focus_owner() if vp_focus != null else null
+			if focus_ctrl != null and focus_ctrl.is_visible_in_tree() and (focus_ctrl is LineEdit or focus_ctrl is TextEdit):
 				return
 			if key_event.keycode == KEY_SPACE or key_event.keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER:
 				if _trade_confirm_btn != null and not _trade_confirm_btn.disabled:
@@ -2284,9 +2296,9 @@ func _layout_trade_modal() -> void:
 	if _trade_shortcut_hint_label != null:
 		_trade_shortcut_hint_label.visible = not is_mobile
 	if _trade_offer_step_grid != null:
-		_trade_offer_step_grid.columns = 2 if is_mobile else 4
+		_trade_offer_step_grid.columns = 3 if is_mobile else 5
 	if _trade_request_step_grid != null:
-		_trade_request_step_grid.columns = 2 if is_mobile else 4
+		_trade_request_step_grid.columns = 3 if is_mobile else 5
 
 	if is_mobile:
 		_trade_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2312,35 +2324,90 @@ func _build_trade_cash_ladder_box(is_offer_side: bool, is_mobile: bool) -> VBoxC
 
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 6)
+	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(top_row)
 
 	var lbl_title: Label = Label.new()
-	lbl_title.text = "Pilas" if is_mobile else "Escada Monetária (Pilas)"
-	lbl_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_title.text = "Pilas:" if is_mobile else "Ajuste em Pilas:"
 	lbl_title.add_theme_font_size_override("font_size", _fs(11.5 if is_mobile else 12.5))
 	lbl_title.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 	top_row.add_child(lbl_title)
 
-	var val_lbl: Label = Label.new()
-	val_lbl.text = "P$ 0"
+	var prefix_lbl: Label = Label.new()
+	prefix_lbl.text = "P$"
 	if _bold_font != null:
-		val_lbl.add_theme_font_override("font", _bold_font)
-	val_lbl.add_theme_font_size_override("font_size", _fs(13.5 if is_mobile else 14.5))
-	val_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+		prefix_lbl.add_theme_font_override("font", _bold_font)
+	prefix_lbl.add_theme_font_size_override("font_size", _fs(13.0 if is_mobile else 14.0))
+	prefix_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	top_row.add_child(prefix_lbl)
+
+	var input_h: float = 48.0 if is_mobile else 38.0
+	var cash_edit: LineEdit = LineEdit.new()
+	cash_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cash_edit.custom_minimum_size = Vector2(72.0, input_h)
+	cash_edit.placeholder_text = "0"
+	cash_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cash_edit.max_length = 6
+	cash_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	if _bold_font != null:
+		cash_edit.add_theme_font_override("font", _bold_font)
+	cash_edit.add_theme_font_size_override("font_size", _fs(14.0 if is_mobile else 15.0))
+	cash_edit.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	cash_edit.add_theme_color_override("font_placeholder_color", Color(UIStyleTokens.DS_OUTLINE_VARIANT))
+	var edit_norm: StyleBoxFlat = _make_panel_style("#0D1611", UIStyleTokens.DS_OUTLINE, 6, 1)
+	edit_norm.content_margin_left = 8.0
+	edit_norm.content_margin_right = 8.0
+	var edit_focus: StyleBoxFlat = _make_panel_style("#101D16", UIStyleTokens.DS_PRIMARY, 6, 2)
+	edit_focus.content_margin_left = 8.0
+	edit_focus.content_margin_right = 8.0
+	cash_edit.add_theme_stylebox_override("normal", edit_norm)
+	cash_edit.add_theme_stylebox_override("focus", edit_focus)
+	var edit_offer_flag: bool = is_offer_side
+	cash_edit.text_changed.connect(func(new_txt: String) -> void: _on_trade_cash_text_changed(edit_offer_flag, new_txt))
+	cash_edit.text_submitted.connect(func(_new_txt: String) -> void: cash_edit.release_focus())
+	top_row.add_child(cash_edit)
+
+	var val_lbl: Label = Label.new()
+	val_lbl.text = "Máx P$ 0"
+	val_lbl.visible = not is_mobile
+	val_lbl.add_theme_font_size_override("font_size", _fs(11.0))
+	val_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 	top_row.add_child(val_lbl)
 
 	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2 if is_mobile else 4
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.columns = 3 if is_mobile else 5
+	grid.add_theme_constant_override("h_separation", 5)
+	grid.add_theme_constant_override("v_separation", 5)
 	box.add_child(grid)
 
-	var step_h: float = 48.0 if is_mobile else 44.0
-	var step_fs: int = _fs(12.0 if is_mobile else 12.5)
+	var step_h: float = 44.0
+	var step_fs: int = _fs(11.5 if is_mobile else 12.0)
 	var step_btns: Array[Button] = []
+
+	var sub_btn: Button = Button.new()
+	sub_btn.text = "-50"
+	sub_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_btn.custom_minimum_size = Vector2(0.0, step_h)
+	_apply_button_theme(
+		sub_btn,
+		UIStyleTokens.DS_SURFACE_DIM,
+		"#382422",
+		"#1A1110",
+		UIStyleTokens.DS_OUTLINE,
+		Color(UIStyleTokens.DS_ON_SURFACE),
+		true,
+		step_h,
+		step_fs,
+		6.0,
+		true
+	)
+	sub_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(edit_offer_flag, -50))
+	grid.add_child(sub_btn)
+	step_btns.append(sub_btn)
+
 	for step_val: int in TradeAndAuctionHelper.TRADE_CASH_STEPS:
 		var s_btn: Button = Button.new()
-		s_btn.text = "+P$ %d" % step_val
+		s_btn.text = "+%d" % step_val
 		s_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		s_btn.custom_minimum_size = Vector2(0.0, step_h)
 		_apply_button_theme(
@@ -2357,8 +2424,7 @@ func _build_trade_cash_ladder_box(is_offer_side: bool, is_mobile: bool) -> VBoxC
 			true
 		)
 		var captured_step: int = step_val
-		var captured_offer: bool = is_offer_side
-		s_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(captured_offer, captured_step))
+		s_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(edit_offer_flag, captured_step))
 		grid.add_child(s_btn)
 		step_btns.append(s_btn)
 
@@ -2380,16 +2446,18 @@ func _build_trade_cash_ladder_box(is_offer_side: bool, is_mobile: bool) -> VBoxC
 		6.0,
 		true
 	)
-	var clear_offer_flag: bool = is_offer_side
-	clear_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(clear_offer_flag, 0))
+	clear_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(edit_offer_flag, 0))
 	grid.add_child(clear_btn)
+	step_btns.append(clear_btn)
 
 	if is_offer_side:
 		_trade_offer_cash_label = val_lbl
+		_trade_offer_cash_input = cash_edit
 		_trade_offer_step_grid = grid
 		_trade_offer_step_btns = step_btns
 	else:
 		_trade_request_cash_label = val_lbl
+		_trade_request_cash_input = cash_edit
 		_trade_request_step_grid = grid
 		_trade_request_step_btns = step_btns
 
@@ -2608,6 +2676,7 @@ func _build_trade_modal() -> void:
 	l_lbl.add_theme_font_size_override("font_size", _fs(13.5 if is_mobile else 16.0))
 	l_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
 	left_hdr.add_child(l_lbl)
+	_trade_offer_title_label = l_lbl
 
 	_trade_offer_total_label = Label.new()
 	_trade_offer_total_label.text = "P$ 0" if is_mobile else "Total: P$ 0"
@@ -2663,6 +2732,7 @@ func _build_trade_modal() -> void:
 	r_lbl.add_theme_font_size_override("font_size", _fs(13.5 if is_mobile else 16.0))
 	r_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
 	right_hdr.add_child(r_lbl)
+	_trade_request_title_label = r_lbl
 
 	_trade_request_total_label = Label.new()
 	_trade_request_total_label.text = "P$ 0" if is_mobile else "Total: P$ 0"
@@ -2768,6 +2838,26 @@ func _build_trade_modal() -> void:
 	_trade_balance_summary_label.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 13.5))
 	_trade_balance_summary_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 	bal_top.add_child(_trade_balance_summary_label)
+
+	_trade_balance_equalize_btn = Button.new()
+	_trade_balance_equalize_btn.text = "Equilibrar" if is_mobile else "⚖ Equilibrar"
+	var eq_h: float = 44.0 if is_mobile else 34.0
+	_trade_balance_equalize_btn.custom_minimum_size = Vector2(0.0, eq_h)
+	_apply_button_theme(
+		_trade_balance_equalize_btn,
+		UIStyleTokens.DS_SURFACE_LOW,
+		UIStyleTokens.DS_SURFACE_HIGH,
+		"#101A14",
+		UIStyleTokens.DS_PRIMARY,
+		Color(UIStyleTokens.DS_PRIMARY),
+		true,
+		eq_h,
+		_fs(11.0 if is_mobile else 12.0),
+		8.0,
+		true
+	)
+	_trade_balance_equalize_btn.pressed.connect(_on_trade_equalize_pressed)
+	bal_top.add_child(_trade_balance_equalize_btn)
 
 	_trade_balance_pill = PanelContainer.new()
 	_trade_balance_pill_style = _make_panel_style(UIStyleTokens.BALANCE_FAIR, UIStyleTokens.BALANCE_FAIR, 6, 1)
@@ -2956,12 +3046,13 @@ func show_trade_modal(pre_target_id: int = -1, pre_request_tile: int = -1, pre_o
 	_trade_offer_cash = 0
 	_trade_request_cash = 0
 	_trade_cash_value = 0
-	_trade_selected_offer_tile = -1
-	_trade_selected_request_tile = -1
+	_trade_selected_offer_tiles.clear()
+	_trade_selected_request_tiles.clear()
 	_trade_waiver_enabled = false
 	if _trade_waiver_btn != null:
 		_trade_waiver_btn.set_pressed_no_signal(false)
 		_sync_trade_waiver_btn_visual()
+	_sync_trade_cash_inputs(true)
 	_layout_trade_modal()
 	_refresh_trade_targets(pre_target_id, pre_request_tile, pre_offer_tile)
 	_trade_overlay.move_to_front()
@@ -3040,11 +3131,59 @@ func _get_trade_side_max_cash(is_offer_side: bool) -> int:
 		return maxi(0, int(target_p.get("money", 0)))
 	return 0
 
+func _sync_trade_cash_inputs(force_update: bool = false) -> void:
+	_updating_trade_cash_inputs = true
+	if _trade_offer_cash_input != null and (force_update or not _trade_offer_cash_input.has_focus()):
+		_trade_offer_cash_input.text = str(_trade_offer_cash) if _trade_offer_cash > 0 else ""
+	if _trade_request_cash_input != null and (force_update or not _trade_request_cash_input.has_focus()):
+		_trade_request_cash_input.text = str(_trade_request_cash) if _trade_request_cash > 0 else ""
+	_updating_trade_cash_inputs = false
+
+func _on_trade_cash_text_changed(is_offer_side: bool, raw_text: String) -> void:
+	if _updating_trade_cash_inputs:
+		return
+	if _is_selected_trade_target_allied():
+		_trade_offer_cash = 0
+		_trade_request_cash = 0
+		_trade_cash_value = 0
+		_sync_trade_cash_inputs(true)
+		_refresh_trade_summary()
+		return
+	var digits: String = ""
+	for i: int in range(raw_text.length()):
+		var ch: String = raw_text.substr(i, 1)
+		if ch >= "0" and ch <= "9":
+			digits += ch
+	var max_limit: int = _get_trade_side_max_cash(is_offer_side)
+	var parsed_val: int = clampi(int(digits) if digits != "" else 0, 0, max_limit)
+	if is_offer_side:
+		_trade_offer_cash = parsed_val
+		if parsed_val > 0:
+			_trade_request_cash = 0
+	else:
+		_trade_request_cash = parsed_val
+		if parsed_val > 0:
+			_trade_offer_cash = 0
+	_trade_cash_value = _trade_offer_cash - _trade_request_cash
+
+	var target_edit: LineEdit = _trade_offer_cash_input if is_offer_side else _trade_request_cash_input
+	var normalized_str: String = str(parsed_val) if parsed_val > 0 else ""
+	_updating_trade_cash_inputs = true
+	if target_edit != null and target_edit.text != normalized_str:
+		target_edit.text = normalized_str
+		target_edit.caret_column = normalized_str.length()
+	var opposite_edit: LineEdit = _trade_request_cash_input if is_offer_side else _trade_offer_cash_input
+	if opposite_edit != null and parsed_val > 0 and opposite_edit.text != "":
+		opposite_edit.text = ""
+	_updating_trade_cash_inputs = false
+	_refresh_trade_summary()
+
 func _on_trade_cash_step_pressed(is_offer_side: bool, step_val: int) -> void:
 	if _is_selected_trade_target_allied():
 		_trade_offer_cash = 0
 		_trade_request_cash = 0
 		_trade_cash_value = 0
+		_sync_trade_cash_inputs(true)
 		_refresh_trade_summary()
 		return
 	var max_limit: int = _get_trade_side_max_cash(is_offer_side)
@@ -3057,6 +3196,30 @@ func _on_trade_cash_step_pressed(is_offer_side: bool, step_val: int) -> void:
 			_trade_offer_cash = 0
 		_trade_request_cash = TradeAndAuctionHelper.apply_cash_step(_trade_request_cash, step_val, max_limit)
 	_trade_cash_value = _trade_offer_cash - _trade_request_cash
+	_sync_trade_cash_inputs(true)
+	_refresh_trade_summary()
+
+func _on_trade_equalize_pressed() -> void:
+	if _is_selected_trade_target_allied() or _get_selected_trade_target_id() < 0:
+		return
+	var offer_deeds_val: int = TradeAndAuctionHelper.calculate_properties_valuation(
+		_trade_selected_offer_tiles, _cached_tiles, _cached_mortgaged_map
+	)
+	var req_deeds_val: int = TradeAndAuctionHelper.calculate_properties_valuation(
+		_trade_selected_request_tiles, _cached_tiles, _cached_mortgaged_map
+	)
+	var diff: int = offer_deeds_val - req_deeds_val
+	if diff > 0:
+		_trade_request_cash = clampi(diff, 0, _get_trade_side_max_cash(false))
+		_trade_offer_cash = 0
+	elif diff < 0:
+		_trade_offer_cash = clampi(-diff, 0, _get_trade_side_max_cash(true))
+		_trade_request_cash = 0
+	else:
+		_trade_offer_cash = 0
+		_trade_request_cash = 0
+	_trade_cash_value = _trade_offer_cash - _trade_request_cash
+	_sync_trade_cash_inputs(true)
 	_refresh_trade_summary()
 
 func _refresh_trade_targets(pre_target_id: int = -1, pre_request_tile: int = -1, pre_offer_tile: int = -1) -> void:
@@ -3160,7 +3323,7 @@ func _get_tile_stripe_color(tile_idx: int) -> Color:
 			return Color("#4EA8DE")
 	return Color(UIStyleTokens.DS_PRIMARY)
 
-func _populate_trade_deeds_list(container: VBoxContainer, prop_indices: Array[int], selected_tile: int, is_offer_side: bool) -> void:
+func _populate_trade_deeds_list(container: VBoxContainer, prop_indices: Array[int], selected_tiles: Array[int], is_offer_side: bool) -> void:
 	if container == null:
 		return
 	for ch: Node in container.get_children():
@@ -3179,7 +3342,7 @@ func _populate_trade_deeds_list(container: VBoxContainer, prop_indices: Array[in
 
 	var row_h: float = 48.0 if is_mobile else 44.0
 	for tile_idx: int in prop_indices:
-		var is_sel: bool = (tile_idx == selected_tile)
+		var is_sel: bool = (tile_idx in selected_tiles)
 		var tile: Dictionary = _cached_tiles[tile_idx]
 		var is_mort: bool = bool(_cached_mortgaged_map.get(tile_idx, false))
 		var val: int = TradeAndAuctionHelper.calculate_property_valuation(tile_idx, _cached_tiles, _cached_mortgaged_map)
@@ -3261,9 +3424,15 @@ func _populate_trade_deeds_list(container: VBoxContainer, prop_indices: Array[in
 
 func _on_trade_deed_toggled(is_offer_side: bool, tile_idx: int) -> void:
 	if is_offer_side:
-		_trade_selected_offer_tile = -1 if _trade_selected_offer_tile == tile_idx else tile_idx
+		if tile_idx in _trade_selected_offer_tiles:
+			_trade_selected_offer_tiles.erase(tile_idx)
+		else:
+			_trade_selected_offer_tiles.append(tile_idx)
 	else:
-		_trade_selected_request_tile = -1 if _trade_selected_request_tile == tile_idx else tile_idx
+		if tile_idx in _trade_selected_request_tiles:
+			_trade_selected_request_tiles.erase(tile_idx)
+		else:
+			_trade_selected_request_tiles.append(tile_idx)
 	_rebuild_trade_deed_columns()
 	_refresh_trade_summary()
 
@@ -3284,20 +3453,31 @@ func _rebuild_trade_deed_columns() -> void:
 	var offer_props: Array[int] = _collect_filtered_trade_deeds(active_p, is_allied)
 	var req_props: Array[int] = _collect_filtered_trade_deeds(target_p, is_allied)
 
-	if not (_trade_selected_offer_tile in offer_props):
-		_trade_selected_offer_tile = -1
-	if not (_trade_selected_request_tile in req_props):
-		_trade_selected_request_tile = -1
+	var filtered_offer: Array[int] = []
+	for otid: int in _trade_selected_offer_tiles:
+		if otid in offer_props and not (otid in filtered_offer):
+			filtered_offer.append(otid)
+	_trade_selected_offer_tiles = filtered_offer
 
-	_populate_trade_deeds_list(_trade_offer_lots_box, offer_props, _trade_selected_offer_tile, true)
-	_populate_trade_deeds_list(_trade_request_lots_box, req_props, _trade_selected_request_tile, false)
+	var filtered_req: Array[int] = []
+	for rtid: int in _trade_selected_request_tiles:
+		if rtid in req_props and not (rtid in filtered_req):
+			filtered_req.append(rtid)
+	_trade_selected_request_tiles = filtered_req
+
+	_populate_trade_deeds_list(_trade_offer_lots_box, offer_props, _trade_selected_offer_tiles, true)
+	_populate_trade_deeds_list(_trade_request_lots_box, req_props, _trade_selected_request_tiles, false)
+	if _trade_offer_lots_box != null and _trade_offer_lots_box.get_parent() is ScrollContainer:
+		UIStyleTokens.configure_touch_scroll(_trade_offer_lots_box.get_parent() as ScrollContainer)
+	if _trade_request_lots_box != null and _trade_request_lots_box.get_parent() is ScrollContainer:
+		UIStyleTokens.configure_touch_scroll(_trade_request_lots_box.get_parent() as ScrollContainer)
 
 func _refresh_trade_dropdowns(pre_request_tile: int = -1, pre_offer_tile: int = -1) -> void:
 	var is_allied: bool = _is_selected_trade_target_allied()
-	if pre_offer_tile >= 0:
-		_trade_selected_offer_tile = pre_offer_tile
-	if pre_request_tile >= 0:
-		_trade_selected_request_tile = pre_request_tile
+	if pre_offer_tile >= 0 and not (pre_offer_tile in _trade_selected_offer_tiles):
+		_trade_selected_offer_tiles.append(pre_offer_tile)
+	if pre_request_tile >= 0 and not (pre_request_tile in _trade_selected_request_tiles):
+		_trade_selected_request_tiles.append(pre_request_tile)
 
 	if is_allied:
 		_trade_offer_cash = 0
@@ -3312,6 +3492,7 @@ func _refresh_trade_dropdowns(pre_request_tile: int = -1, pre_offer_tile: int = 
 		_trade_request_cash = clampi(_trade_request_cash, 0, _get_trade_side_max_cash(false))
 		_trade_cash_value = _trade_offer_cash - _trade_request_cash
 
+	_sync_trade_cash_inputs(true)
 	_rebuild_trade_deed_columns()
 	_refresh_trade_summary()
 
@@ -3395,18 +3576,36 @@ func _refresh_trade_summary() -> void:
 		_trade_cash_value = 0
 
 	if _trade_offer_cash_label != null:
-		_trade_offer_cash_label.text = _format_brl(_trade_offer_cash)
+		_trade_offer_cash_label.text = "Máx %s" % _format_brl(max_offer_cash)
 	if _trade_request_cash_label != null:
-		_trade_request_cash_label.text = _format_brl(_trade_request_cash)
+		_trade_request_cash_label.text = "Máx %s" % _format_brl(max_req_cash)
+	_sync_trade_cash_inputs(false)
 
-	for b_off: Button in _trade_offer_step_btns:
-		b_off.disabled = is_allied or (not has_target) or (_trade_offer_cash >= max_offer_cash)
-	for b_req: Button in _trade_request_step_btns:
-		b_req.disabled = is_allied or (not has_target) or (_trade_request_cash >= max_req_cash)
+	for b_idx_o: int in range(_trade_offer_step_btns.size()):
+		var b_off: Button = _trade_offer_step_btns[b_idx_o]
+		if b_idx_o == 0 or b_idx_o == _trade_offer_step_btns.size() - 1:
+			b_off.disabled = is_allied or (not has_target) or (_trade_offer_cash <= 0)
+		else:
+			b_off.disabled = is_allied or (not has_target) or (_trade_offer_cash >= max_offer_cash)
+	for b_idx_r: int in range(_trade_request_step_btns.size()):
+		var b_req: Button = _trade_request_step_btns[b_idx_r]
+		if b_idx_r == 0 or b_idx_r == _trade_request_step_btns.size() - 1:
+			b_req.disabled = is_allied or (not has_target) or (_trade_request_cash <= 0)
+		else:
+			b_req.disabled = is_allied or (not has_target) or (_trade_request_cash >= max_req_cash)
 
-	var valuations: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
-		_trade_selected_offer_tile,
-		_trade_selected_request_tile,
+	if _trade_offer_title_label != null:
+		_trade_offer_title_label.text = ("Seu Oferecimento (%d)" % _trade_selected_offer_tiles.size()) if not _trade_selected_offer_tiles.is_empty() else "Seu Oferecimento"
+	if _trade_request_title_label != null:
+		_trade_request_title_label.text = ("Sua Solicitação (%d)" % _trade_selected_request_tiles.size()) if not _trade_selected_request_tiles.is_empty() else "Sua Solicitação"
+
+	if _trade_balance_equalize_btn != null:
+		_trade_balance_equalize_btn.visible = not is_allied
+		_trade_balance_equalize_btn.disabled = (not has_target) or (_trade_selected_offer_tiles.is_empty() and _trade_selected_request_tiles.is_empty())
+
+	var valuations: Dictionary = TradeAndAuctionHelper.calculate_multi_trade_side_valuations(
+		_trade_selected_offer_tiles,
+		_trade_selected_request_tiles,
 		_trade_cash_value,
 		_cached_tiles,
 		_cached_mortgaged_map
@@ -3427,7 +3626,7 @@ func _refresh_trade_summary() -> void:
 	var badge_label: String = str(parity.get("label", "Proposta Inaceitável"))
 	var diff_pct: int = roundi(float(parity.get("disparity_ratio", 0.0)) * 100.0)
 
-	var nothing_selected: bool = (_trade_selected_offer_tile < 0 and _trade_selected_request_tile < 0 and _trade_cash_value == 0)
+	var nothing_selected: bool = (_trade_selected_offer_tiles.is_empty() and _trade_selected_request_tiles.is_empty() and _trade_cash_value == 0)
 	if nothing_selected and not is_allied:
 		badge_color = Color(UIStyleTokens.DS_OUTLINE_VARIANT)
 		badge_label = "Aguardando Itens"
@@ -3454,9 +3653,9 @@ func _refresh_trade_summary() -> void:
 	if _trade_balance_diff_label != null:
 		_trade_balance_diff_label.text = "Caixa Compartilhado" if is_allied else ("Diferença: %d%%" % diff_pct)
 
-	var check: Dictionary = TradeAndAuctionHelper.evaluate_trade_counterpart(
-		_trade_selected_offer_tile,
-		_trade_selected_request_tile,
+	var check: Dictionary = TradeAndAuctionHelper.evaluate_multi_trade_counterpart(
+		_trade_selected_offer_tiles,
+		_trade_selected_request_tiles,
 		_trade_cash_value,
 		is_allied
 	)
@@ -3472,7 +3671,7 @@ func _refresh_trade_summary() -> void:
 		_trade_summary_label.text = str(check.get("reason", "Selecione ao menos uma escritura."))
 		_trade_summary_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT if nothing_selected else "#FF9999"))
 	elif not parity_ok:
-		_trade_summary_label.text = "Disparidade acima de 50% bloqueada pela Balança Campeira — equilibre as escrituras ou as Pilas."
+		_trade_summary_label.text = "Disparidade acima de 50% bloqueada pela Balança Campeira — clique em Equilibrar ou ajuste os lotes/Pilas."
 		_trade_summary_label.add_theme_color_override("font_color", Color("#FF9999"))
 	elif is_allied:
 		_trade_summary_label.text = "Parceria de Galpão pronta: repasse ou troca direta entre aliados da mesma equipe."
@@ -3488,17 +3687,19 @@ func _emit_trade() -> void:
 		return
 	var is_allied: bool = _is_selected_trade_target_allied()
 	var effective_cash: int = 0 if is_allied else _trade_cash_value
-	var check: Dictionary = TradeAndAuctionHelper.evaluate_trade_counterpart(
-		_trade_selected_offer_tile,
-		_trade_selected_request_tile,
+	var offer_copy: Array[int] = _trade_selected_offer_tiles.duplicate()
+	var req_copy: Array[int] = _trade_selected_request_tiles.duplicate()
+	var check: Dictionary = TradeAndAuctionHelper.evaluate_multi_trade_counterpart(
+		offer_copy,
+		req_copy,
 		effective_cash,
 		is_allied
 	)
 	if not bool(check.get("valid", false)):
 		return
-	var valuations: Dictionary = TradeAndAuctionHelper.calculate_trade_side_valuations(
-		_trade_selected_offer_tile,
-		_trade_selected_request_tile,
+	var valuations: Dictionary = TradeAndAuctionHelper.calculate_multi_trade_side_valuations(
+		offer_copy,
+		req_copy,
 		effective_cash,
 		_cached_tiles,
 		_cached_mortgaged_map
@@ -3511,10 +3712,8 @@ func _emit_trade() -> void:
 	if not bool(parity.get("is_acceptable", false)):
 		return
 	var waiver_rounds: int = 0 if is_allied else (3 if _trade_waiver_enabled else 0)
-	var off_tile: int = _trade_selected_offer_tile
-	var req_tile: int = _trade_selected_request_tile
 	hide_trade_modal()
-	trade_executed.emit(target_id, off_tile, req_tile, effective_cash, waiver_rounds)
+	trade_multi_executed.emit(target_id, offer_copy, req_copy, effective_cash, waiver_rounds)
 
 # 2B. Modal de Confirmação Obrigatória de Proposta de Troca (Local ou Remoto P2P)
 func _resolve_parity_badge_color(parity_dict: Dictionary) -> Color:
@@ -4353,17 +4552,17 @@ func _build_help_modal() -> void:
 
 	var is_mobile_help: bool = _is_mobile_auction_ui()
 	var controls_text: String = (
-		"Lobby touch-first em 3 etapas com alvos amplos e sem rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote, abra a gaveta da Feira de Negócios (com Escada Monetária +P$ 50/+P$ 100/+P$ 250 e Balança Campeira), use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
+		"Lobby touch-first em 3 etapas com alvos amplos, rolagem por arraste direto e zero rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote, abra a gaveta da Feira de Negócios (múltiplos lotes em cada lado, digitação direta em Pilas, atalhos -50/+50/+100/+250/× e botão Equilibrar na Balança Campeira), use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom (livre inclusive durante o deslocamento do peão) e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
 		if is_mobile_help
-		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa (Carta do Lote) ou nos dados 3D para rolar. Câmera: arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Feira de Negócios ([Espaço] Confirmar, [ESC] Cancelar) • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
+		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa (Carta do Lote) ou nos dados 3D para rolar. Câmera (livre mesmo durante o movimento do peão): arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Feira de Negócios ([Espaço] Confirmar, [ESC] Cancelar) • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
 	)
 
 	var rules_items: Array[Array] = [
 		["1. Modos de Partida & Regras da Casa", "Estância Dinâmica: ritmo ágil onde o Host pode ligar/desligar Draft inicial (2 lotes até P$ 200), Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de Rodadas, Monopólios ou Patrimônio. Tropeiro Express: partida turbo de 18 rodadas com 3 lotes no Draft inicial e leilão imediato ao recusar compra. Clássico Tradicional: sem escrituras iniciais nem metas extras — vence o último solvente. Regras da Casa permitem ajustar Saldo Inicial, Leilão ao Recusar e aluguel no Xadrez, além de Auto-Save Local para retomar partidas offline direto do Lobby."],
-		["2. Modo de Times (2x2, 3x3 e 2x2x2)", "Dispute em duplas 2x2 (4 jogadores), trios 3x3 (6 jogadores) ou 3 duplas 2x2x2 (6 jogadores: Maragatos, Chimangos e Farrapos). Cada integrante move seu próprio peão com a cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, aliados podem repassar ou trocar escrituras livremente via Parceria de Galpão na Feira de Negócios e não disputam leilão contra o próprio time."],
+		["2. Modo de Times (2x2, 3x3 e 2x2x2)", "Dispute em duplas 2x2 (4 jogadores), trios 3x3 (6 jogadores) ou 3 duplas 2x2x2 (6 jogadores: Maragatos, Chimangos e Farrapos). Cada integrante move seu próprio peão com a cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, aliados podem repassar ou trocar múltiplos lotes livremente via Parceria de Galpão na Feira de Negócios e não disputam leilão contra o próprio time."],
 		["3. Economia, Monopólios & Obras", "Saldo inicial padrão de P$ 2.558 (Pilas, ajustável nas Regras da Casa), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
 		["4. Companhias, Hipotecas & Liquidação", "Companhias cobram (soma dos dados × fator 40x ou 50x). Hipotecar exige lote sem construções; desipotecar custa +10%. Em dívida, abra a Carteira para liquidar imóveis/obras ou declare falência (ou passe a vaga para [BOT] pelo Menu da Partida)."],
-		["5. Feira de Negócios, Balança Campeira & Leilão Dinâmico", "Na Feira de Negócios, monte propostas entre 'Seu Oferecimento' e 'Sua Solicitação' usando a Escada Monetária tátil (+P$ 50, +P$ 100, +P$ 250 e reset ×). O motor da Balança Campeira avalia os lotes (hipotecados a 50%) + Pilas: Acordo Justo (verde, ≤20%), Proposta Desigual (amarelo, 20.1%–50%) e Proposta Inaceitável (vermelho, >50%, bloqueando o envio contra rivais), além da cláusula opcional de Parceria Campeira (3 rodadas sem aluguel). Entre aliados [ALIADO • EQUIPE], ativa-se a Parceria de Galpão (caixa compartilhado e repasse livre de escrituras diretas). Todo Leilão Dinâmico abre em 50% do valor com relógio anti-snipe de 5.0s (+P$ 20, +P$ 50, +P$ 100 e Pular)."],
+		["5. Feira de Negócios, Balança Campeira & Leilão Dinâmico", "Na Feira de Negócios, selecione um ou vários lotes em 'Seu Oferecimento' e 'Sua Solicitação', digite o ajuste em Pilas diretamente ou use -50/+50/+100/+250/× e 'Equilibrar'. O motor da Balança Campeira avalia todos os lotes selecionados (hipotecados a 50%) + Pilas: Acordo Justo (verde, ≤20%), Proposta Desigual (amarelo, 20.1%–50%) e Proposta Inaceitável (vermelho, >50%, bloqueando o envio contra rivais), além da cláusula opcional de Parceria Campeira (3 rodadas sem aluguel). Entre aliados [ALIADO • EQUIPE], ativa-se a Parceria de Galpão (caixa compartilhado e repasse livre de escrituras diretas). Todo Leilão Dinâmico abre em 50% do valor com relógio anti-snipe de 5.0s (+P$ 20, +P$ 50, +P$ 100 e Pular)."],
 		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria (com Destaques do Galpão ao final da partida)."],
 		["7. Multiplayer & Reações Gaúchas", "Jogue offline contra [BOT]s secretos, via P2P LAN (IP/porta 7777) ou Servidor Web multiplataforma com código de sala e Reações Gaúchas em tempo real ('Bah!', 'Tchê!', 'Barbaridade!', 'Capaz!', 'Baita negócio!'). Apenas o Host configura regras e equipe; se um convidado cair, um [BOT] assume e permite reconexão sem travar a mesa."],
 		["8. Lobby, Controles & Câmera", controls_text]
@@ -4554,6 +4753,7 @@ func show_trophies_modal(trophies: Array[Dictionary]) -> void:
 
 	if _trophies_summary_label != null:
 		_trophies_summary_label.text = "%d de %d troféus conquistados" % [unlocked_cnt, trophies.size()]
+	UIStyleTokens.configure_touch_scroll(_trophies_scroll)
 	_trophies_overlay.move_to_front()
 	_trophies_overlay.visible = true
 
@@ -6412,12 +6612,10 @@ func _render_portfolio_modal_contents() -> void:
 		row_card.add_theme_stylebox_override("panel", rc_sb)
 		row_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var tile_ref: int = tid
-		row_card.gui_input.connect(func(ev: InputEvent) -> void:
-			if ev is InputEventMouseButton:
-				var mb: InputEventMouseButton = ev
-				if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and tile_ref >= 0:
-					hide_player_portfolio_modal()
-					inspect_tile_requested.emit(tile_ref)
+		UIStyleTokens.bind_tap_callback(row_card, func() -> void:
+			if tile_ref >= 0:
+				hide_player_portfolio_modal()
+				inspect_tile_requested.emit(tile_ref)
 		)
 		_portfolio_list_box.add_child(row_card)
 
@@ -6517,6 +6715,7 @@ func _render_portfolio_modal_contents() -> void:
 			and not monopolies.is_empty()
 		)
 		_portfolio_cart_btn.visible = can_cart_here
+	UIStyleTokens.configure_touch_scroll(_portfolio_scroll)
 
 func _make_status_pill(txt: String, bg_hex: String, border_hex: String, text_col: Color) -> PanelContainer:
 	var pill: PanelContainer = PanelContainer.new()
@@ -6903,6 +7102,7 @@ func _rebuild_construction_cart_ui() -> void:
 		_cart_summary_label.add_theme_color_override("font_color", Color("#A8FF78"))
 		_cart_confirm_btn.text = "Confirmar (%d lote%s)" % [changed_count, "" if changed_count == 1 else "s"]
 		_cart_confirm_btn.disabled = false
+	UIStyleTokens.configure_touch_scroll(_cart_scroll)
 
 func hide_all_modals() -> void:
 	hide_chance_card_modal(true)
@@ -6955,63 +7155,18 @@ func hide_event_toast() -> void:
 		_toast_panel.visible = false
 
 func show_event_toast(title: String, detail: String, tone: String = "positive") -> void:
-	if not _show_event_toasts:
-		return
-	if _toast_panel == null or not is_inside_tree():
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+		_toast_tween = null
+	if _toast_panel != null:
+		_toast_panel.visible = false
+	if not _show_event_toasts or not is_inside_tree():
 		return
 	if _hud_root != null and not _hud_root.visible:
 		return
-	if _toast_tween != null and _toast_tween.is_valid():
-		_toast_tween.kill()
-
-	var border_hex: String = "#52B788"
-	var bg_col: Color = Color(0.07, 0.16, 0.11, 0.94)
-	var title_hex: String = "#A8FF78"
-	match tone:
-		"negative":
-			border_hex = "#FF6B6B"
-			bg_col = Color(0.20, 0.08, 0.09, 0.94)
-			title_hex = "#FF9999"
-		"chance":
-			border_hex = "#F5CA5C"
-			bg_col = Color(0.16, 0.14, 0.06, 0.95)
-			title_hex = "#FFE28A"
-		"build":
-			border_hex = "#FFD166"
-			bg_col = Color(0.08, 0.18, 0.13, 0.95)
-			title_hex = "#FFE28A"
-		"turn":
-			border_hex = "#4EA8DE"
-			bg_col = Color(0.07, 0.13, 0.19, 0.92)
-			title_hex = "#9BE0FF"
-		_:
-			border_hex = "#52B788"
-			bg_col = Color(0.07, 0.16, 0.11, 0.94)
-			title_hex = "#A8FF78"
-
-	_toast_style.border_color = Color(border_hex)
-	_toast_style.bg_color = bg_col
-	_toast_title_label.text = title
-	_toast_title_label.add_theme_color_override("font_color", Color(title_hex))
-	_toast_detail_label.text = detail
-	_toast_detail_label.visible = (detail != "")
-
-	_layout_event_toast()
-	var base_y: float = _last_board_rect.position.y + 58.0
-	_toast_panel.position.y = base_y - 12.0
-	_toast_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
-	_toast_panel.visible = true
-
-	_toast_tween = create_tween()
-	_toast_tween.set_parallel(true)
-	_toast_tween.tween_property(_toast_panel, "position:y", base_y, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.14)
-	_toast_tween.chain().tween_interval(1.30)
-	_toast_tween.chain().tween_property(_toast_panel, "modulate:a", 0.0, 0.22)
-	_toast_tween.chain().tween_callback(func() -> void:
-		if _toast_panel != null:
-			_toast_panel.visible = false
-	)
+	var msg: String = ("%s — %s" % [title, detail]) if (title != "" and detail != "") else (title if title != "" else detail)
+	if msg != "" and _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("spawn_toast", msg, tone)
 
 func _get_house_cost_multiplier() -> float:
 	if str(_cached_season_info.get("id", "")) == "OUTONO":
@@ -7812,15 +7967,11 @@ func _rebuild_players_list(players: Array[Dictionary], current_idx: int, player_
 				m_sb.content_margin_top = 4.0
 				m_sb.content_margin_bottom = 4.0
 				m_btn_card.add_theme_stylebox_override("panel", m_sb)
-				m_btn_card.mouse_filter = Control.MOUSE_FILTER_STOP
 				m_btn_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 				m_btn_card.tooltip_text = "Inspecionar escrituras e obras de %s" % team_name
 				var inspected_pid: int = pid
-				m_btn_card.gui_input.connect(func(ev: InputEvent) -> void:
-					if ev is InputEventMouseButton:
-						var mb: InputEventMouseButton = ev
-						if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-							player_inspected.emit(inspected_pid)
+				UIStyleTokens.bind_tap_callback(m_btn_card, func() -> void:
+					player_inspected.emit(inspected_pid)
 				)
 				team_vb.add_child(m_btn_card)
 
@@ -7899,6 +8050,8 @@ func _rebuild_players_list(players: Array[Dictionary], current_idx: int, player_
 				m_chev.add_theme_font_size_override("font_size", _fs(13.0))
 				m_chev.add_theme_color_override("font_color", Color("#F5D06F") if is_active else Color("#8EA89A"))
 				m_row.add_child(m_chev)
+		if _players_box != null and _players_box.get_parent() is ScrollContainer:
+			UIStyleTokens.configure_touch_scroll(_players_box.get_parent() as ScrollContainer)
 		return
 
 	for i: int in range(players.size()):
@@ -7922,15 +8075,11 @@ func _rebuild_players_list(players: Array[Dictionary], current_idx: int, player_
 		sb.content_margin_top = 6.0
 		sb.content_margin_bottom = 6.0
 		card.add_theme_stylebox_override("panel", sb)
-		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		card.tooltip_text = "Toque para inspecionar escrituras, construções e monopólios"
 		var inspected_pid: int = pid
-		card.gui_input.connect(func(ev: InputEvent) -> void:
-			if ev is InputEventMouseButton:
-				var mb: InputEventMouseButton = ev
-				if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-					player_inspected.emit(inspected_pid)
+		UIStyleTokens.bind_tap_callback(card, func() -> void:
+			player_inspected.emit(inspected_pid)
 		)
 		_players_box.add_child(card)
 
@@ -8069,3 +8218,5 @@ func _rebuild_players_list(players: Array[Dictionary], current_idx: int, player_
 		chevron_lbl.add_theme_font_size_override("font_size", _fs(15.0))
 		chevron_lbl.add_theme_color_override("font_color", Color("#8EA89A"))
 		row.add_child(chevron_lbl)
+	if _players_box != null and _players_box.get_parent() is ScrollContainer:
+		UIStyleTokens.configure_touch_scroll(_players_box.get_parent() as ScrollContainer)
