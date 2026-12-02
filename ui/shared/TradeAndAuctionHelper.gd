@@ -44,11 +44,35 @@ static func format_trade_sides(
 		"target_text": " + ".join(target_items) if not target_items.is_empty() else "Nada pedido"
 	}
 
+const AUCTION_QUICK_INCREMENTS: Array[int] = [20, 50, 100]
+const AUCTION_MIN_TOUCH_HEIGHT: float = 48.0
+
+static func auction_opening_bid(face_value: int) -> int:
+	return maxi(1, floori(float(face_value) * 0.5))
+
+static func auction_quick_bid_amounts(current_bid: int, min_next_bid: int) -> Array[int]:
+	var base: int = current_bid if current_bid > 0 else min_next_bid
+	var result: Array[int] = []
+	for inc: int in AUCTION_QUICK_INCREMENTS:
+		result.append(base + inc)
+	return result
+
+static func format_quick_bid_label(increment: int, resulting_bid: int) -> String:
+	return "+P$ %d (%s)" % [increment, UIStyleTokens.format_brl(resulting_bid)]
+
+static func format_auction_clock(time_remaining_seconds: float) -> String:
+	return "%.1fs" % maxf(0.0, time_remaining_seconds)
+
 static func format_auction_status(
 	current_bid: int,
 	min_bid: int,
-	highest_bidder_name: String
+	highest_bidder_name: String,
+	time_remaining_seconds: float = -1.0
 ) -> String:
+	var clock_suffix: String = ""
+	if time_remaining_seconds >= 0.0:
+		clock_suffix = " • ⏱ %s" % format_auction_clock(time_remaining_seconds)
 	if current_bid <= 0 or highest_bidder_name == "":
-		return "Nenhum lance ainda • Lance inicial mínimo: %s" % UIStyleTokens.format_brl(min_bid)
-	return "Maior lance: %s por %s" % [UIStyleTokens.format_brl(current_bid), highest_bidder_name]
+		return "Nenhum lance ainda • Lance inicial mínimo: %s%s" % [UIStyleTokens.format_brl(min_bid), clock_suffix]
+	return "Maior lance: %s por %s%s" % [UIStyleTokens.format_brl(current_bid), highest_bidder_name, clock_suffix]
+

@@ -1,0 +1,415 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Feira de Negócios — Modal Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="relative min-h-[1024px] w-full bg-surface flex items-center justify-center p-6" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Fundo sutil simulando o tabuleiro em segundo plano -->
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrAYNT0TQdNmjlz1GWtG9OcF95md-_1Uejb5HXsgRU7CqiffDZgCmzOIDE2qzfUQZc3PLj-M__FPvGSqR0ezXyIlLRRbM6jxla5rNcNrT0x19fMvd-36dLYm4F90GGFiuZPDB7rdkqeKjH5eak8Nh0Ga-zaizOo49Y6AtBalV8DPHJX61GXwTHyM7WUDcnmFwvhFFRo6dJScfDquMVOwZhUod6l8oFc7bqy6FY0nU4c7WtzHLQEzshyu_Lbw" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none">
+    <!-- Overlay escuro semitransparente -->
+    <div class="absolute inset-0 bg-surface-dim/85 pointer-events-none"></div>
+
+    <!-- MODAL CENTRALIZADO (920x620px) -->
+    <section role="dialog" aria-modal="true" aria-labelledby="trade-modal-title" class="relative z-10 w-[920px] min-h-[620px] rounded-md bg-surface-container-low border border-primary flex flex-col justify-between overflow-hidden">
+
+      <!-- CABEÇALHO -->
+      <header class="px-6 py-4 bg-surface-dim border-b border-outline flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-sm bg-surface-container-low border border-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">handshake</span>
+            </div>
+            <div class="flex flex-col">
+              <h1 id="trade-modal-title" class="font-headline text-headline-md text-on-surface leading-none" data-design-text-token="headline-md">Feira de Negócios</h1>
+              <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Troca direta de escrituras e Pilas entre estanceiros</span>
+            </div>
+          </div>
+
+          <button type="button" aria-label="Fechar Feira de Negócios" class="min-h-11 px-3.5 py-2 rounded-sm bg-surface-container-low border border-outline hover:border-primary text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1.5 font-mono text-mono-sm cursor-pointer">
+            <span>Fechar [ESC]</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <!-- Seletor Horizontal do Estanceiro Destinatário -->
+        <div class="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="Selecionar destinatário">
+          <button type="button" onclick="selectRecipient(0)" id="rec-btn-0" class="p-2.5 rounded bg-surface-container-high border-2 border-primary flex items-center justify-between gap-2 text-left cursor-pointer">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrByRf8mlDCcT1YhAKrz9WIaaVT_SfqmBJySIYcTyPzgSrOeMriEZHFUFlHo4cWQZwL7zTL4e5w3FJ9Yd3pcd-D-9miXxt2OB3BT9kxFgTbWe4Tqd7tV4DZbMqKLKp_079lbVUgIO8vJYccxK2V0zrR8yYp8YjuZXyXhhLmehgHKd18V__mtFm7XiW_eHmQFkFOIYbD5B7nNKt_290kfjXnnvM39p-6bEubh_KbWiaeuWh7uNRWM2Ssl" alt="Peão Quero-Quero" class="w-9 h-9 rounded-full border border-primary object-cover shrink-0">
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-label-md text-on-surface">[BOT]</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-faction-maragatos text-on-surface font-body text-label-sm">Rival</span>
+                </div>
+                <span class="font-mono text-mono-sm text-primary tabular-nums">P$ 3.640</span>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-primary text-[18px]">check_circle</span>
+          </button>
+
+          <button type="button" onclick="selectRecipient(1)" id="rec-btn-1" class="p-2.5 rounded bg-surface-container border border-outline hover:border-outline-variant flex items-center justify-between gap-2 text-left cursor-pointer">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCl7lnTtADN72zPJQFZWe-kFcMOmzpfytCi6ifxMDYRqj2NpWPgx3nxT-BfJUcKbo1Ot_Z3Revr1jpYljyKaQDID1pTU9mz1M4GNUA1I8RK7ivIBB5sBxuIQF6yyqjkc4bK_RQJXnLIXysaERb68xzr7DWW4kSOp_sSTQT-Ey_1fpxPRjTMjxs8Ruuu9Y7KSqZkzrJKy3pDaCTYx6S0qTbu3jzxb6voTHZ06AvAniyaLEPtgA" alt="Peão Cavalo" class="w-9 h-9 rounded-full border border-outline object-cover shrink-0">
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-label-md text-on-surface">[BOT]</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-primary text-on-primary font-body text-label-sm whitespace-nowrap">Parceria de Galpão</span>
+                </div>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 2.150</span>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-outline text-[18px]">radio_button_unchecked</span>
+          </button>
+
+          <button type="button" onclick="selectRecipient(2)" id="rec-btn-2" class="p-2.5 rounded bg-surface-container border border-outline hover:border-outline-variant flex items-center justify-between gap-2 text-left cursor-pointer">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBg5z0TL469AJJ1EVCGCu6qq_-eRnSiSMgsVuz1h8a5hNF-pumpOy4kHyqWWybPQwFP-87gINo-osR0oV0Q5rEu-NhcEC2yackWpwOTyDLm2oDAv2uyaPC3cz-WJragcSKz17Lm9IOznkPiR5r8iKc-OBoyQOeF6RKRk_rDgj1BGAfga9WxRKCCH1YaFIDllmMnhb60epODcimBFXl7m31p2uyyzdXGWXgCBNVeAI1ZEyv-lw" alt="Peão Espeto" class="w-9 h-9 rounded-full border border-outline object-cover shrink-0">
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-label-md text-on-surface">[BOT]</span>
+                  <span class="px-1.5 py-0.5 rounded-sm bg-faction-chimangos text-on-surface font-body text-label-sm">Rival</span>
+                </div>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 2.910</span>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-outline text-[18px]">radio_button_unchecked</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- CORPO EM DUAS COLUNAS SIMÉTRICAS -->
+      <main class="px-6 py-4 grid grid-cols-2 gap-5">
+
+        <!-- COLUNA ESQUERDA: SEU OFERECIMENTO -->
+        <section class="p-4 rounded bg-surface-container border border-outline flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Seu Oferecimento</h2>
+            <span id="offer-total-badge" class="font-mono text-mono-md text-primary tabular-nums">Total: P$ 420</span>
+          </div>
+
+          <!-- Lista rolável de escrituras -->
+          <div id="offer-lots" class="flex flex-col gap-2 max-h-44 overflow-y-auto pr-1">
+            <!-- Renderizado via JS -->
+          </div>
+
+          <!-- Escada Monetária Tátil (sem input de texto) -->
+          <div class="pt-3 border-t border-outline flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-label-md text-on-surface-variant">Escada Monetária (Pilas)</span>
+              <span id="offer-cash-display" class="font-mono text-title-md text-primary tabular-nums">P$ 100</span>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              <button type="button" onclick="addCash(&#39;offer&#39;, 50)" class="min-h-11 rounded-sm bg-surface-dim border border-outline hover:border-primary font-mono text-label-md text-on-surface tabular-nums cursor-pointer">+P$ 50</button>
+              <button type="button" onclick="addCash(&#39;offer&#39;, 100)" class="min-h-11 rounded-sm bg-surface-dim border border-outline hover:border-primary font-mono text-label-md text-on-surface tabular-nums cursor-pointer">+P$ 100</button>
+              <button type="button" onclick="addCash(&#39;offer&#39;, 250)" class="min-h-11 rounded-sm bg-surface-dim border border-outline hover:border-primary font-mono text-label-md text-on-surface tabular-nums cursor-pointer">+P$ 250</button>
+              <button type="button" onclick="clearCash(&#39;offer&#39;)" aria-label="Limpar Pilas ofertadas" class="min-h-11 rounded-sm bg-surface-dim border border-secondary text-on-surface hover:bg-secondary font-mono text-label-md cursor-pointer">×</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUNA DIREITA: SUA SOLICITAÇÃO -->
+        <section class="p-4 rounded bg-surface-container border border-outline flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Sua Solicitação</h2>
+            <span id="request-total-badge" class="font-mono text-mono-md text-primary tabular-nums">Total: P$ 450</span>
+          </div>
+
+          <!-- Lista rolável de escrituras -->
+          <div id="request-lots" class="flex flex-col gap-2 max-h-44 overflow-y-auto pr-1">
+            <!-- Renderizado via JS -->
+          </div>
+
+          <!-- Escada Monetária Tátil (sem input de texto) -->
+          <div class="pt-3 border-t border-outline flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-label-md text-on-surface-variant">Escada Monetária (Pilas)</span>
+              <span id="request-cash-display" class="font-mono text-title-md text-primary tabular-nums">P$ 150</span>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              <button type="button" onclick="addCash(&#39;request&#39;, 50)" class="min-h-11 rounded-sm bg-surface-dim border border-outline hover:border-primary font-mono text-label-md text-on-surface tabular-nums cursor-pointer">+P$ 50</button>
+              <button type="button" onclick="addCash(&#39;request&#39;, 100)" class="min-h-11 rounded-sm bg-surface-dim border border-outline hover:border-primary font-mono text-label-md text-on-surface tabular-nums cursor-pointer">+P$ 100</button>
+              <button type="button" onclick="addCash(&#39;request&#39;, 250)" class="min-h-11 rounded-sm bg-surface-dim border border-outline hover:border-primary font-mono text-label-md text-on-surface tabular-nums cursor-pointer">+P$ 250</button>
+              <button type="button" onclick="clearCash(&#39;request&#39;)" aria-label="Limpar Pilas solicitadas" class="min-h-11 rounded-sm bg-surface-dim border border-secondary text-on-surface hover:bg-secondary font-mono text-label-md cursor-pointer">×</button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+
+      <!-- COMPONENTE CENTRAL: BALANÇA CAMPEIRA -->
+      <section class="mx-6 mb-4 p-4 rounded bg-surface-dim border border-outline flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">balance</span>
+            <span class="font-headline text-title-md text-on-surface">Balança Campeira</span>
+            <span id="balance-summary" class="font-mono text-mono-md text-on-surface-variant tabular-nums">P$ 420 vs P$ 450</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span id="ally-badge" class="hidden px-2.5 py-1 rounded-sm bg-primary text-on-primary font-body text-label-sm">Parceria de Galpão — Transferência Livre</span>
+            <span id="balance-status-pill" class="px-3 py-1 rounded-sm bg-balance-fair text-on-error font-body text-label-md">Acordo Justo</span>
+          </div>
+        </div>
+
+        <!-- Barra Horizontal de Equilíbrio com Agulha Dinâmica -->
+        <div class="relative w-full h-3 rounded-full bg-surface-container border border-outline overflow-hidden flex">
+          <div class="w-1/4 h-full bg-balance-blocked opacity-70"></div>
+          <div class="w-1/4 h-full bg-balance-warn opacity-70"></div>
+          <div class="w-1/4 h-full bg-balance-fair opacity-90"></div>
+          <div class="w-1/4 h-full bg-balance-warn opacity-70"></div>
+        </div>
+        <div class="relative w-full h-2 -mt-4 pointer-events-none">
+          <div id="balance-needle" class="absolute top-0 -translate-x-1/2 w-3 h-4 rounded-sm bg-on-surface border border-surface-dim" style="left: 52%;"></div>
+        </div>
+
+        <!-- Mini Legenda dos 3 Estados -->
+        <div class="flex items-center justify-between gap-4 pt-1 font-body text-body-sm text-on-surface-variant">
+          <div class="flex items-center gap-4">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-balance-fair"></span>Acordo Justo (≤20%)</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-balance-warn"></span>Proposta Desigual (21–50%)</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-balance-blocked"></span>Inaceitável (&gt;50% · Bloqueia envio)</span>
+          </div>
+          <span id="balance-diff-pct" class="font-mono text-mono-sm text-on-surface tabular-nums">Diferença: 6.7%</span>
+        </div>
+      </section>
+
+      <!-- RODAPÉ (30% Cancelar / 70% Enviar) -->
+      <footer class="px-6 py-4 bg-surface-dim border-t border-outline flex items-center gap-4">
+        <button type="button" class="w-[30%] min-h-12 px-4 py-2.5 rounded bg-secondary text-on-secondary border border-secondary hover:opacity-90 font-body text-label-lg cursor-pointer">
+          <span data-design-text-token="label-lg">Cancelar Troca [ESC]</span>
+        </button>
+
+        <button id="btn-send-offer" type="button" class="w-[70%] min-h-12 px-6 py-2.5 rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-hover font-body text-label-lg cursor-pointer transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Enviar Oferta [Enter]</span>
+        </button>
+      </footer>
+
+    </section>
+  </div>
+
+  <script>
+    let offerCash = 100;
+    let requestCash = 150;
+    let isAlly = false;
+
+    const myLots = [
+      { id: 'sborja', name: 'Estância São Borja', val: 320, color: 'bg-primary', selected: true },
+      { id: 'bage', name: 'Estância Bagé', val: 220, color: 'bg-faction-farrapos', selected: false },
+      { id: 'alegrete', name: 'Estância Alegrete', val: 200, color: 'bg-faction-farrapos', selected: false }
+    ];
+
+    const targetLots = [
+      { id: 'pfundo', name: 'Passo Fundo', val: 300, color: 'bg-primary', selected: true },
+      { id: 'caxias', name: 'Caxias do Sul', val: 340, color: 'bg-faction-maragatos', selected: false },
+      { id: 'bento', name: 'Bento Gonçalves', val: 360, color: 'bg-faction-maragatos', selected: false }
+    ];
+
+    function renderLots() {
+      const renderList = (arr, side) => arr.map((lot, i) => `
+        <button type="button" onclick="toggleLot('${side}', ${i})"
+                class="w-full p-2.5 rounded-sm ${lot.selected ? 'bg-surface-container-high border-2 border-primary' : 'bg-surface-dim border border-outline'} flex items-center justify-between gap-3 text-left cursor-pointer">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-2 h-7 rounded-sm ${lot.color} shrink-0"></span>
+            <span class="font-body text-body-md text-on-surface truncate">${lot.name}</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="font-mono text-mono-sm text-primary tabular-nums">P$ ${lot.val}</span>
+            <span class="material-symbols-outlined text-[18px] ${lot.selected ? 'text-primary' : 'text-outline'}">${lot.selected ? 'check_box' : 'check_box_outline_blank'}</span>
+          </div>
+        </button>
+      `).join('');
+
+      document.getElementById('offer-lots').innerHTML = renderList(myLots, 'offer');
+      document.getElementById('request-lots').innerHTML = renderList(targetLots, 'request');
+      updateBalance();
+    }
+
+    function toggleLot(side, idx) {
+      const arr = side === 'offer' ? myLots : targetLots;
+      arr[idx].selected = !arr[idx].selected;
+      renderLots();
+    }
+
+    function addCash(side, amt) {
+      if (side === 'offer') offerCash += amt; else requestCash += amt;
+      updateBalance();
+    }
+
+    function clearCash(side) {
+      if (side === 'offer') offerCash = 0; else requestCash = 0;
+      updateBalance();
+    }
+
+    function selectRecipient(idx) {
+      isAlly = idx === 1;
+      [0, 1, 2].forEach(i => {
+        const b = document.getElementById('rec-btn-' + i);
+        const icon = b.querySelector('.material-symbols-outlined');
+        if (i === idx) {
+          b.className = 'p-2.5 rounded bg-surface-container-high border-2 border-primary flex items-center justify-between gap-2 text-left cursor-pointer';
+          icon.textContent = 'check_circle';
+          icon.className = 'material-symbols-outlined text-primary text-[18px]';
+        } else {
+          b.className = 'p-2.5 rounded bg-surface-container border border-outline hover:border-outline-variant flex items-center justify-between gap-2 text-left cursor-pointer';
+          icon.textContent = 'radio_button_unchecked';
+          icon.className = 'material-symbols-outlined text-outline text-[18px]';
+        }
+      });
+      updateBalance();
+    }
+
+    function updateBalance() {
+      const offerLotsSum = myLots.filter(l => l.selected).reduce((s, l) => s + l.val, 0);
+      const reqLotsSum = targetLots.filter(l => l.selected).reduce((s, l) => s + l.val, 0);
+      const totalOffer = offerLotsSum + offerCash;
+      const totalReq = reqLotsSum + requestCash;
+
+      document.getElementById('offer-cash-display').textContent = 'P$ ' + offerCash;
+      document.getElementById('request-cash-display').textContent = 'P$ ' + requestCash;
+      document.getElementById('offer-total-badge').textContent = 'Total: P$ ' + totalOffer;
+      document.getElementById('request-total-badge').textContent = 'Total: P$ ' + totalReq;
+      document.getElementById('balance-summary').textContent = `P$ ${totalOffer} vs P$ ${totalReq}`;
+
+      const maxVal = Math.max(totalOffer, totalReq, 1);
+      const diffPct = Math.round((Math.abs(totalOffer - totalReq) / maxVal) * 100);
+      document.getElementById('balance-diff-pct').textContent = `Diferença: ${diffPct}%`;
+
+      const ratio = totalOffer + totalReq === 0 ? 50 : Math.min(92, Math.max(8, (totalOffer / (totalOffer + totalReq)) * 100));
+      document.getElementById('balance-needle').style.left = ratio + '%';
+
+      const pill = document.getElementById('balance-status-pill');
+      const allyBadge = document.getElementById('ally-badge');
+      const sendBtn = document.getElementById('btn-send-offer');
+
+      if (isAlly) {
+        allyBadge.classList.remove('hidden');
+        pill.className = 'px-3 py-1 rounded-sm bg-balance-fair text-on-error font-body text-label-md';
+        pill.textContent = 'Acordo Justo';
+        sendBtn.disabled = false;
+        sendBtn.className = 'w-[70%] min-h-12 px-6 py-2.5 rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-hover font-body text-label-lg cursor-pointer transition-colors duration-state-change';
+      } else {
+        allyBadge.classList.add('hidden');
+        if (diffPct <= 20) {
+          pill.className = 'px-3 py-1 rounded-sm bg-balance-fair text-on-error font-body text-label-md';
+          pill.textContent = 'Acordo Justo';
+          sendBtn.disabled = false;
+          sendBtn.className = 'w-[70%] min-h-12 px-6 py-2.5 rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-hover font-body text-label-lg cursor-pointer transition-colors duration-state-change';
+        } else if (diffPct <= 50) {
+          pill.className = 'px-3 py-1 rounded-sm bg-balance-warn text-on-primary font-body text-label-md';
+          pill.textContent = 'Proposta Desigual';
+          sendBtn.disabled = false;
+          sendBtn.className = 'w-[70%] min-h-12 px-6 py-2.5 rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-hover font-body text-label-lg cursor-pointer transition-colors duration-state-change';
+        } else {
+          pill.className = 'px-3 py-1 rounded-sm bg-balance-blocked text-on-surface font-body text-label-md';
+          pill.textContent = 'Proposta Inaceitável';
+          sendBtn.disabled = true;
+          sendBtn.className = 'w-[70%] min-h-12 px-6 py-2.5 rounded-md bg-surface-container text-on-surface-variant border border-outline opacity-50 font-body text-label-lg cursor-not-allowed';
+        }
+      }
+    }
+
+    renderLots();
+  </script>
+
+
+</body></html>

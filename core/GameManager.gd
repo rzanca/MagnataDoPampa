@@ -7,6 +7,9 @@ signal hud_state_synced(snapshot: Dictionary)
 signal property_purchased(player_id: int, tile_index: int, price: int)
 signal match_event_logged(message: String)
 signal match_finished(victory_info: Dictionary)
+signal auction_state_synced(auction_data: Dictionary)
+
+const AUCTION_CLOCK_SECONDS: float = 5.0
 
 const Board3DClass = preload("res://entities/Board3D.gd")
 const GameHUDClass = preload("res://ui/GameHUD.gd")
@@ -157,6 +160,7 @@ var achievements_file_path: String = ACHIEVEMENTS_FILE_PATH
 var _auction_state: Dictionary = {}
 var _pending_periodic_auction: bool = false
 var _auction_bot_token: int = 0
+var _auction_clock_emit_accum: float = 0.0
 var _player_auctioned_this_turn: bool = false
 
 var _last_tile_summary: String = "Configure a partida para começar"
@@ -1847,6 +1851,33 @@ func _on_human_trade_offer_responded(offer_id: int, accepted: bool) -> void:
 		return
 	respond_to_trade_offer(offer_id, accepted)
 
+func _get_human_auction_actor_id() -> int:
+	if _is_online_match():
+		var local_pid: int = _get_local_player_id()
+		return local_pid if _is_auction_bidder_eligible(local_pid) else -1
+	var eligible_humans: Array[int] = []
+	for pid_var: Variant in (_auction_state.get("eligible_ids", []) as Array):
+		var pid: int = int(pid_var)
+		var p: Dictionary = _get_player_by_id(pid)
+		if not p.is_empty() and not bool(p.get("is_bot", false)) and not bool(p.get("bankrupt", false)):
+			eligible_humans.append(pid)
+	if eligible_humans.is_empty():
+		return -1
+	if eligible_humans.size() == 1:
+		return eligible_humans[0]
+	var cur_id: int = _get_auction_current_bidder_id()
+	if cur_id in eligible_humans:
+		return cur_id
+	for h_id: int in eligible_humans:
+		if not _auction_side_is_winning(h_id):
+			return h_id
+	return eligible_humans[0]
+
+func _get_auction_viewer_player_id() -> int:
+	if _is_online_match():
+		return _get_local_player_id()
+	return _get_human_auction_actor_id()
+
 func _on_human_auction_bid_submitted(bid_amount: int) -> void:
 	if not _match_active or not _is_auction_active():
 		return
@@ -1856,8 +1887,7 @@ func _on_human_auction_bid_submitted(bid_amount: int) -> void:
 		_lock_client_action()
 		network.send_action_to_host("AUCTION_BID", { "amount": bid_amount })
 		return
-	var bidder_id: int = _get_auction_current_bidder_id()
-	submit_auction_bid(bidder_id, bid_amount)
+	submit_auction_bid(_get_human_auction_actor_id(), bid_amount)
 
 func _on_human_auction_pass_submitted() -> void:
 	if not _match_active or not _is_auction_active():
@@ -1868,8 +1898,7 @@ func _on_human_auction_pass_submitted() -> void:
 		_lock_client_action()
 		network.send_action_to_host("AUCTION_PASS", {})
 		return
-	var bidder_id: int = _get_auction_current_bidder_id()
-	pass_auction_turn(bidder_id)
+	pass_auction_turn(_get_human_auction_actor_id())
 
 func _on_human_roll_pressed() -> void:
 	if _is_human_input_blocked():
@@ -4704,7 +4733,7 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 	var tile: Dictionary = tiles[tile_idx]
 	var t_type: String = str(tile.get("type", ""))
 	var base_price: int = int(tile.get("price", 100))
-	var min_bid: int = maxi(20, roundi((float(base_price) * 0.5) / 10.0) * 10)
+	var min_bid: int = maxi(1, floori(float(base_price) * 0.5))
 	var eligible: Array[int] = []
 	var total_p: int = players.size()
 	for offset: int in range(total_p):
@@ -4738,7 +4767,10 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 		"seller_name": str(seller.get("name", "Estanceiro")),
 		"eligible_ids": eligible,
 		"passed_ids": [],
-		"turn_bidder_index": 0
+		"turn_bidder_index": 0,
+		"property_id": tile_idx,
+		"time_remaining_seconds": AUCTION_CLOCK_SECONDS,
+		"is_allied_winning": false
 	}
 
 	_log_both("=== LEILÃO PARTICULAR: %s ofertou %s (lance inicial %d Pilas)! ===" % [str(seller.get("name", "Estanceiro")), str(tile["name"]), min_bid])
@@ -4761,7 +4793,7 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 		return false
 
 	var base_price: int = int(tile.get("price", 100))
-	var min_bid: int = maxi(20, roundi((float(base_price) * 0.5) / 10.0) * 10)
+	var min_bid: int = maxi(1, floori(float(base_price) * 0.5))
 	var eligible: Array[int] = []
 	var total_p: int = players.size()
 	var start_idx: int = clampi(current_player_index, 0, maxi(0, total_p - 1))
@@ -4799,7 +4831,10 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 		"highest_bidder_name": "",
 		"eligible_ids": eligible,
 		"passed_ids": [],
-		"turn_bidder_index": 0
+		"turn_bidder_index": 0,
+		"property_id": tile_idx,
+		"time_remaining_seconds": AUCTION_CLOCK_SECONDS,
+		"is_allied_winning": false
 	}
 
 	if custom_title != "":
@@ -4838,20 +4873,33 @@ func _get_auction_min_next_bid() -> int:
 	var min_open: int = int(_auction_state.get("min_bid", 20))
 	return min_open if cur <= 0 else (cur + 10)
 
+func _is_auction_bidder_eligible(bidder_id: int) -> bool:
+	if bidder_id < 0:
+		return false
+	for pid_var: Variant in (_auction_state.get("eligible_ids", []) as Array):
+		if int(pid_var) == bidder_id:
+			return true
+	return false
+
+func _auction_side_is_winning(bidder_id: int) -> bool:
+	var high_id: int = int(_auction_state.get("highest_bidder_id", -1))
+	if high_id < 0 or bidder_id < 0:
+		return false
+	return bidder_id == high_id or are_allied_players(bidder_id, high_id)
+
+func _restart_auction_clock() -> void:
+	_auction_state["time_remaining_seconds"] = AUCTION_CLOCK_SECONDS
+	_auction_clock_emit_accum = 0.0
+
 func submit_auction_bid(bidder_id: int, bid_amount: int) -> void:
-	if not _is_auction_active():
-		return
-	var expected_id: int = _get_auction_current_bidder_id()
-	if bidder_id != expected_id or bidder_id < 0:
+	if not _is_auction_active() or not _is_auction_bidder_eligible(bidder_id):
 		return
 	var bidder: Dictionary = _get_player_by_id(bidder_id)
 	if bidder.is_empty() or bool(bidder.get("bankrupt", false)):
 		pass_auction_turn(bidder_id)
 		return
-	var current_high_id: int = int(_auction_state.get("highest_bidder_id", -1))
-	if current_high_id >= 0 and are_allied_players(bidder_id, current_high_id):
-		_log_both("Leilão: equipe de %s já lidera o lance atual!" % str(bidder["name"]))
-		_advance_auction_turn(-1)
+	if _auction_side_is_winning(bidder_id):
+		# Proteção de Equipe: quem lidera (ou seu aliado) não cobre o próprio lance.
 		return
 
 	var min_next: int = _get_auction_min_next_bid()
@@ -4864,19 +4912,24 @@ func submit_auction_bid(bidder_id: int, bid_amount: int) -> void:
 	_auction_state["highest_bidder_id"] = bidder_id
 	_auction_state["highest_bidder_name"] = "%s [BOT]" % str(bidder["name"]) if bool(bidder.get("is_bot", false)) else str(bidder["name"])
 
+	# Anti-snipe: cada lance válido reinicia o relógio e invalida decisões de bot pendentes.
+	_restart_auction_clock()
+	_auction_bot_token += 1
 	_log_both("Leilão: %s cobriu para %d Pilas!" % [str(_auction_state["highest_bidder_name"]), bid_amount])
 	_play_sfx("auction_bid")
 	_advance_auction_turn(bidder_id)
 
 func pass_auction_turn(bidder_id: int) -> void:
-	if not _is_auction_active():
+	if not _is_auction_active() or not _is_auction_bidder_eligible(bidder_id):
 		return
-	var expected_id: int = _get_auction_current_bidder_id()
-	if bidder_id != expected_id:
+	if _auction_side_is_winning(bidder_id):
+		# Proteção de Equipe: quem lidera (ou seu aliado) não passa nem abandona a disputa.
 		return
 
 	var bidder: Dictionary = _get_player_by_id(bidder_id)
 	var b_name: String = str(bidder.get("name", "Estanceiro"))
+	if bool(bidder.get("is_bot", false)):
+		b_name += " [BOT]"
 	var elig: Array = _auction_state.get("eligible_ids", [])
 	var passed: Array = _auction_state.get("passed_ids", [])
 	if not (bidder_id in passed):
@@ -4944,6 +4997,14 @@ func _finalize_auction() -> void:
 	var winning_bid: int = int(_auction_state.get("current_bid", 0))
 	var seller_id: int = int(_auction_state.get("seller_id", -1))
 	_auction_state.clear()
+	auction_state_synced.emit({
+		"active": false,
+		"property_id": tile_idx,
+		"current_bid": winning_bid,
+		"highest_bidder_id": winner_id,
+		"time_remaining_seconds": 0.0,
+		"is_allied_winning": false
+	})
 
 	if winner_id >= 0 and winning_bid > 0 and tile_idx >= 0 and tile_idx < tiles.size():
 		var winner: Dictionary = _get_player_by_id(winner_id)
@@ -4991,30 +5052,35 @@ func _finalize_auction() -> void:
 func _maybe_step_auction_bot() -> void:
 	if not _is_auction_active() or _is_network_client():
 		return
-	var bidder_id: int = _get_auction_current_bidder_id()
-	if bidder_id < 0:
+	var min_next: int = _get_auction_min_next_bid()
+	var focus_id: int = _get_auction_current_bidder_id()
+	var chosen_id: int = -1
+	for pid_var: Variant in (_auction_state.get("eligible_ids", []) as Array):
+		var pid: int = int(pid_var)
+		var cand: Dictionary = _get_player_by_id(pid)
+		if cand.is_empty() or not bool(cand.get("is_bot", false)) or bool(cand.get("bankrupt", false)):
+			continue
+		if _auction_side_is_winning(pid) or int(cand.get("money", 0)) < min_next:
+			continue
+		if chosen_id < 0 or pid == focus_id:
+			chosen_id = pid
+	if chosen_id < 0:
 		return
-	var bidder: Dictionary = _get_player_by_id(bidder_id)
-	if bidder.is_empty() or not bool(bidder.get("is_bot", false)):
-		return
-	var my_token: int = _auction_bot_token
-	_run_auction_bot_step(my_token, bidder_id)
+	_auction_bot_token += 1
+	_run_auction_bot_step(_auction_bot_token, chosen_id)
 
 func _run_auction_bot_step(expected_token: int, bidder_id: int) -> void:
 	if not is_inside_tree():
 		return
-	await get_tree().create_timer(minf(0.45, _get_bot_action_delay())).timeout
+	# Micro-pausa humanizada (0.6s a 1.2s) enquanto o bot avalia o lote; o relógio segue correndo.
+	await get_tree().create_timer(bot_ai.get_auction_think_delay()).timeout
 	if not is_inside_tree() or not _match_active or expected_token != _auction_bot_token or not _is_auction_active():
 		return
-	if _get_auction_current_bidder_id() != bidder_id:
+	if not _is_auction_bidder_eligible(bidder_id) or _auction_side_is_winning(bidder_id):
 		return
 	var bidder: Dictionary = _get_player_by_id(bidder_id)
 	var tile_idx: int = int(_auction_state.get("tile_index", -1))
 	if bidder.is_empty() or tile_idx < 0 or tile_idx >= tiles.size():
-		pass_auction_turn(bidder_id)
-		return
-	var high_id: int = int(_auction_state.get("highest_bidder_id", -1))
-	if high_id >= 0 and are_allied_players(bidder_id, high_id):
 		pass_auction_turn(bidder_id)
 		return
 	var bid_val: int = bot_ai.choose_auction_bid(
@@ -5030,11 +5096,42 @@ func _run_auction_bot_step(expected_token: int, bidder_id: int) -> void:
 	else:
 		pass_auction_turn(bidder_id)
 
+func _build_auction_payload() -> Dictionary:
+	var focus_id: int = _get_auction_current_bidder_id()
+	_auction_state["property_id"] = int(_auction_state.get("tile_index", -1))
+	_auction_state["is_allied_winning"] = _auction_side_is_winning(focus_id)
+	return _auction_state.duplicate(true)
+
+# Cópia do estado para a HUD local: em partida online, o painel passa a agir pelo jogador local.
+func _auction_state_for_viewer(local_pid: int) -> Dictionary:
+	var view: Dictionary = _build_auction_payload()
+	if local_pid >= 0 and _is_auction_bidder_eligible(local_pid):
+		var elig: Array = view.get("eligible_ids", [])
+		view["turn_bidder_index"] = elig.find(local_pid)
+		view["is_allied_winning"] = _auction_side_is_winning(local_pid)
+	return view
+
 func _sync_auction_ui_and_network() -> void:
+	var viewer_pid: int = _get_auction_viewer_player_id()
+	var view_payload: Dictionary = _auction_state_for_viewer(viewer_pid)
 	if hud != null:
-		var local_pid: int = _get_local_player_id() if _is_online_match() else -1
-		hud.refresh_auction_modal(_auction_state, local_pid, _is_online_match())
+		var local_pid: int = _get_local_player_id() if _is_online_match() else viewer_pid
+		hud.refresh_auction_modal(view_payload, local_pid, _is_online_match())
+	auction_state_synced.emit(view_payload)
 	_sync_hud()
+
+func _process(delta: float) -> void:
+	if not _match_active or not _is_auction_active():
+		return
+	var remaining: float = maxf(0.0, float(_auction_state.get("time_remaining_seconds", AUCTION_CLOCK_SECONDS)) - delta)
+	_auction_state["time_remaining_seconds"] = remaining
+	if remaining <= 0.0 and not _is_network_client():
+		_finalize_auction()
+		return
+	_auction_clock_emit_accum += delta
+	if _auction_clock_emit_accum >= 0.2:
+		_auction_clock_emit_accum = 0.0
+		auction_state_synced.emit(_auction_state_for_viewer(_get_auction_viewer_player_id()))
 
 # --- Camada de Multiplayer P2P (ENet • Host Autoritativo) ---
 
@@ -5397,7 +5494,7 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 		sound_manager.set_ambient_season(get_current_season_id())
 	if hud != null:
 		if _is_auction_active():
-			hud.refresh_auction_modal(_auction_state, _get_local_player_id(), _is_online_match())
+			hud.refresh_auction_modal(_auction_state_for_viewer(_get_local_player_id()), _get_local_player_id(), _is_online_match())
 		else:
 			hud.hide_auction_modal()
 
@@ -5559,9 +5656,13 @@ func _on_network_client_action(sender_peer_id: int, session_id: int, action_name
 	if action_name == "AUCTION_BID" or action_name == "AUCTION_PASS":
 		if not _is_auction_active():
 			return
-		var bidder_id: int = _get_auction_current_bidder_id()
-		var bidder_p: Dictionary = _get_player_by_id(bidder_id)
-		if bidder_p.is_empty() or bool(bidder_p.get("is_bot", false)) or int(bidder_p.get("peer_id", 1)) != sender_peer_id:
+		var bidder_id: int = -1
+		for net_p: Dictionary in players:
+			var net_pid: int = int(net_p.get("id", -1))
+			if not bool(net_p.get("is_bot", false)) and int(net_p.get("peer_id", 1)) == sender_peer_id and _is_auction_bidder_eligible(net_pid):
+				bidder_id = net_pid
+				break
+		if bidder_id < 0:
 			return
 		if action_name == "AUCTION_BID":
 			submit_auction_bid(bidder_id, int(params.get("amount", 0)))

@@ -14,11 +14,10 @@ config/name="MagnataDoPampa"
 config/version="1.0.0"
 run/main_scene="uid://c8r3v51jyti2o"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://assets/brand/magnata_emblem.png"
-boot_splash/image="res://assets/brand/magnata_emblem.png"
 boot_splash/bg_color=Color(0.0392, 0.0706, 0.0549, 1)
-boot_splash/fullsize=false
-boot_splash/use_filter=true
+boot_splash/stretch_mode=0
+boot_splash/image="res://assets/brand/magnata_emblem.png"
+config/icon="res://assets/brand/magnata_emblem.png"
 
 [autoload]
 

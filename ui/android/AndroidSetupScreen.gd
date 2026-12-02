@@ -236,9 +236,9 @@ func _build_ui() -> void:
 	_step1_panel.add_child(_btn_resume_autosave)
 
 	_btn_step1_next = Button.new()
-	_btn_step1_next.text = "Avançar →"
+	_btn_step1_next.text = "AVANÇAR →"
 	_btn_step1_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_step1_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 18, Vector2(0.0, 62.0), 12, 2)
+	_style_button(_btn_step1_next, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), 18, Vector2(0.0, 62.0), 12, 2)
 	_btn_step1_next.pressed.connect(func() -> void: _set_wizard_step(1))
 	_step1_panel.add_child(_btn_step1_next)
 
@@ -420,7 +420,7 @@ func _build_ui() -> void:
 		q_btn.text = str(qp[0])
 		q_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var q_count: int = int(qp[1])
-		_style_button(q_btn, "#1B3429", "#25493A", "#14261E", "#4A7D65", Color("#E4F5EC"), 13, Vector2(0.0, 40.0), 8, 1)
+		_style_button(q_btn, "#1B3429", "#25493A", "#14261E", "#4A7D65", Color("#E4F5EC"), 13, Vector2(0.0, 44.0), 8, 1)
 		q_btn.pressed.connect(func() -> void: _apply_quick_solo_preset(q_count))
 		quick_row.add_child(q_btn)
 		_quick_buttons.append(q_btn)
@@ -604,7 +604,7 @@ func _build_ui() -> void:
 
 	_btn_web_adv_toggle = Button.new()
 	_btn_web_adv_toggle.text = "⚙ Endereço do Servidor Relay ▾"
-	_style_button(_btn_web_adv_toggle, "#15232E", "#1E3242", "#101B24", "#375B73", Color("#9EC2D6"), 12, Vector2(0.0, 36.0), 8, 1)
+	_style_button(_btn_web_adv_toggle, "#15232E", "#1E3242", "#101B24", "#375B73", Color("#9EC2D6"), 12, Vector2(0.0, 44.0), 8, 1)
 	_btn_web_adv_toggle.pressed.connect(func() -> void:
 		if _web_adv_box != null:
 			_web_adv_box.visible = not _web_adv_box.visible
@@ -618,14 +618,14 @@ func _build_ui() -> void:
 
 	_web_sig_url_edit = LineEdit.new()
 	_web_sig_url_edit.text = "wss://magnata-do-pampa-signaling.onrender.com"
-	_web_sig_url_edit.custom_minimum_size = Vector2(0.0, 40.0)
+	_web_sig_url_edit.custom_minimum_size = Vector2(0.0, 44.0)
 	_web_sig_url_edit.add_theme_font_size_override("font_size", 12)
 	_web_adv_box.add_child(_web_sig_url_edit)
 
 	_btn_turn_toggle = Button.new()
 	_btn_turn_toggle.text = "STUN / TURN ▾"
 	_btn_turn_toggle.visible = false
-	_style_button(_btn_turn_toggle, "#1A2C38", "#243E4F", "#121F28", "#4B7A96", Color("#D3ECF9"), 12, Vector2(0.0, 36.0), 8, 1)
+	_style_button(_btn_turn_toggle, "#1A2C38", "#243E4F", "#121F28", "#4B7A96", Color("#D3ECF9"), 12, Vector2(0.0, 44.0), 8, 1)
 	_btn_turn_toggle.pressed.connect(_on_turn_toggle_pressed)
 	_web_adv_box.add_child(_btn_turn_toggle)
 
@@ -669,10 +669,10 @@ func _build_ui() -> void:
 	s2_nav.add_child(_btn_step2_back)
 
 	_btn_step2_next = Button.new()
-	_btn_step2_next.text = "Avançar: Mesa →"
+	_btn_step2_next.text = "AVANÇAR: MESA →"
 	_btn_step2_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_step2_next.size_flags_stretch_ratio = 1.3
-	_style_button(_btn_step2_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 18, Vector2(0.0, 62.0), 12, 2)
+	_style_button(_btn_step2_next, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), 18, Vector2(0.0, 62.0), 12, 2)
 	_btn_step2_next.pressed.connect(func() -> void: _set_wizard_step(2))
 	s2_nav.add_child(_btn_step2_next)
 
@@ -712,7 +712,7 @@ func _build_ui() -> void:
 	_btn_step3_copy.text = "Copiar Código"
 	_btn_step3_copy.visible = false
 	_btn_step3_copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_step3_copy, "#3E351A", "#574A24", "#2B2411", "#F5D06F", Color("#FFF3C4"), 13, Vector2(0.0, 38.0), 8, 1)
+	_style_button(_btn_step3_copy, "#3E351A", "#574A24", "#2B2411", "#F5D06F", Color("#FFF3C4"), 13, Vector2(0.0, 44.0), 8, 1)
 	_btn_step3_copy.pressed.connect(_on_web_copy_code_pressed)
 	s3b_btns.add_child(_btn_step3_copy)
 
@@ -720,7 +720,7 @@ func _build_ui() -> void:
 	_btn_step3_leave.text = "Sair da Sala"
 	_btn_step3_leave.visible = false
 	_btn_step3_leave.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(_btn_step3_leave, "#592528", "#753135", "#401A1C", "#FF758F", Color("#FFE8E8"), 13, Vector2(0.0, 38.0), 8, 1)
+	_style_button(_btn_step3_leave, "#592528", "#753135", "#401A1C", "#FF758F", Color("#FFE8E8"), 13, Vector2(0.0, 44.0), 8, 1)
 	_btn_step3_leave.pressed.connect(_on_disconnect_pressed)
 	s3b_btns.add_child(_btn_step3_leave)
 
@@ -782,10 +782,10 @@ func _build_ui() -> void:
 	footer_row.add_child(_btn_step3_back)
 
 	_btn_start = Button.new()
-	_btn_start.text = "Iniciar Partida"
+	_btn_start.text = "INICIAR PARTIDA"
 	_btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_start.size_flags_stretch_ratio = 1.45
-	_style_button(_btn_start, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 19, Vector2(0.0, 62.0), 12, 2)
+	_style_button(_btn_start, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), 19, Vector2(0.0, 62.0), 12, 2)
 	_btn_start.pressed.connect(_on_start_pressed)
 	footer_row.add_child(_btn_start)
 
@@ -882,7 +882,7 @@ func _build_slot_card(slot_idx: int, _f_scale: float, _ctrl_h: float) -> PanelCo
 
 	var name_edit: LineEdit = LineEdit.new()
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_edit.custom_minimum_size = Vector2(0.0, 42.0)
+	name_edit.custom_minimum_size = Vector2(0.0, 44.0)
 	name_edit.add_theme_font_size_override("font_size", 15)
 	name_edit.placeholder_text = "Nome..."
 	var name_style: StyleBoxFlat = _make_box("#0D1611", "#2E4639", 8, 1)
@@ -908,14 +908,14 @@ func _build_slot_card(slot_idx: int, _f_scale: float, _ctrl_h: float) -> PanelCo
 
 	var btn_up: Button = Button.new()
 	btn_up.text = "↑"
-	_style_button(btn_up, "#1A2B22", "#263E31", "#111D17", "#486858", Color("#E4F5EC"), 15, Vector2(36.0, 42.0), 8, 1)
+	_style_button(btn_up, "#1A2B22", "#263E31", "#111D17", "#486858", Color("#E4F5EC"), 15, Vector2(44.0, 44.0), 8, 1)
 	btn_up.pressed.connect(func() -> void: _move_slot(slot_idx, -1))
 	top_hb.add_child(btn_up)
 	_slot_up_btns.append(btn_up)
 
 	var btn_down: Button = Button.new()
 	btn_down.text = "↓"
-	_style_button(btn_down, "#1A2B22", "#263E31", "#111D17", "#486858", Color("#E4F5EC"), 15, Vector2(36.0, 42.0), 8, 1)
+	_style_button(btn_down, "#1A2B22", "#263E31", "#111D17", "#486858", Color("#E4F5EC"), 15, Vector2(44.0, 44.0), 8, 1)
 	btn_down.pressed.connect(func() -> void: _move_slot(slot_idx, 1))
 	top_hb.add_child(btn_down)
 	_slot_down_btns.append(btn_down)
@@ -923,7 +923,7 @@ func _build_slot_card(slot_idx: int, _f_scale: float, _ctrl_h: float) -> PanelCo
 	# Linha 2 Mobile: Seletor de Peão largo + Linha Tátil de Cores embaixo
 	var pawn_sel: OptionButton = OptionButton.new()
 	pawn_sel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pawn_sel.custom_minimum_size = Vector2(0.0, 40.0)
+	pawn_sel.custom_minimum_size = Vector2(0.0, 44.0)
 	pawn_sel.clip_text = true
 	pawn_sel.add_theme_font_size_override("font_size", 14)
 	for p_i: int in range(PAWN_OPTIONS.size()):
@@ -1021,7 +1021,7 @@ func _refresh_count_buttons() -> void:
 		var n: int = MIN_PLAYERS + i
 		var active: bool = (n == _player_count)
 		if active:
-			_style_button(_count_buttons[i], "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), 16, Vector2(0.0, 46.0), 9, 2)
+			_style_button(_count_buttons[i], UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), 16, Vector2(0.0, 46.0), 9, 2)
 		else:
 			_style_button(_count_buttons[i], "#1D2E25", "#294034", "#15221B", "#375244", Color("#DCE8E0"), 16, Vector2(0.0, 46.0), 9, 1)
 
@@ -1050,7 +1050,7 @@ func _refresh_team_controls() -> void:
 		_btn_team_theme.visible = (_team_mode != "ffa")
 		var preset_lbl: String = str(TEAM_PRESETS[clampi(_team_preset_idx, 0, TEAM_PRESETS.size() - 1)].get("label", "Equipes"))
 		_btn_team_theme.text = "Tema: %s" % preset_lbl
-		_style_button(_btn_team_theme, "#1B2E3B", "#254052", "#13212B", "#4EA8DE", Color("#DDF4FF"), 13, Vector2(0.0, 40.0), 8, 1)
+		_style_button(_btn_team_theme, "#1B2E3B", "#254052", "#13212B", "#4EA8DE", Color("#DDF4FF"), 13, Vector2(0.0, 44.0), 8, 1)
 	for i: int in range(_slot_team_badges.size()):
 		var lbl: Label = _slot_team_badges[i]
 		if lbl == null:
@@ -1073,26 +1073,26 @@ func _refresh_slot_type_button(slot_idx: int) -> void:
 	var peer_status: String = _slot_peer_statuses[slot_idx] if slot_idx < _slot_peer_statuses.size() else "connected"
 	if _net_mode != 0:
 		if is_bot:
-			btn.text = "BOT"
-			_style_button(btn, "#1B3647", "#244960", "#132733", "#4EA8DE", Color("#D8F3FF"), 12, Vector2(78.0, 42.0), 8, 1)
+			btn.text = "[BOT]"
+			_style_button(btn, "#1B3647", "#244960", "#132733", "#4EA8DE", Color("#D8F3FF"), 12, Vector2(78.0, 44.0), 8, 1)
 		elif peer_status == "connecting":
 			btn.text = "..."
-			_style_button(btn, "#423318", "#594520", "#2E2311", "#F3C969", Color("#FFF0B8"), 12, Vector2(78.0, 42.0), 8, 1)
+			_style_button(btn, "#423318", "#594520", "#2E2311", "#F3C969", Color("#FFF0B8"), 12, Vector2(78.0, 44.0), 8, 1)
 		elif peer_id == _local_peer_id:
 			btn.text = "VOCÊ"
-			_style_button(btn, "#205941", "#2B7556", "#163F2E", "#FFD166", Color("#FFF8D6"), 12, Vector2(78.0, 42.0), 8, 2)
+			_style_button(btn, "#205941", "#2B7556", "#163F2E", "#FFD166", Color("#FFF8D6"), 12, Vector2(78.0, 44.0), 8, 2)
 		elif peer_id == 1:
 			btn.text = "HOST"
-			_style_button(btn, "#1D4A38", "#27634B", "#143528", "#E9C46A", Color("#FFF3C4"), 12, Vector2(78.0, 42.0), 8, 1)
+			_style_button(btn, "#1D4A38", "#27634B", "#143528", "#E9C46A", Color("#FFF3C4"), 12, Vector2(78.0, 44.0), 8, 1)
 		else:
 			btn.text = "ONLINE"
-			_style_button(btn, "#1D4A38", "#27634B", "#143528", "#52B788", Color("#E8FFF2"), 12, Vector2(78.0, 42.0), 8, 1)
+			_style_button(btn, "#1D4A38", "#27634B", "#143528", "#52B788", Color("#E8FFF2"), 12, Vector2(78.0, 44.0), 8, 1)
 		btn.disabled = true
 	else:
 		btn.disabled = false
 		if is_bot:
-			btn.text = "Bot"
-			_style_button(btn, "#1B3647", "#244960", "#132733", "#4EA8DE", Color("#D8F3FF"), 13, Vector2(76.0, 42.0), 8, 1)
+			btn.text = "[BOT]"
+			_style_button(btn, "#1B3647", "#244960", "#132733", "#4EA8DE", Color("#D8F3FF"), 13, Vector2(76.0, 44.0), 8, 1)
 		else:
 			btn.text = "Humano"
-			_style_button(btn, "#1D4A38", "#27634B", "#143528", "#52B788", Color("#E8FFF2"), 13, Vector2(76.0, 42.0), 8, 1)
+			_style_button(btn, "#1D4A38", "#27634B", "#143528", "#52B788", Color("#E8FFF2"), 13, Vector2(76.0, 44.0), 8, 1)

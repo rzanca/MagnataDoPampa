@@ -1,0 +1,696 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Magnata do Pampa — Lobby Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- CABEÇALHO SUPERIOR -->
+    <header class="min-h-22 w-full bg-surface-dim border-b border-outline px-8 py-3 flex flex-wrap items-center justify-between gap-6 z-20">
+      <!-- Brasão & Título -->
+      <div class="flex items-center gap-4 shrink-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDWvGHNLINfoFT1bCsFsPzbjeooGZNov_-E8PuTf9uAiI5NYYvYKFVgRracYLkYRAAXG7zEHdl0KWHDAr3lqZwqd8rTgQTdTMRK2G59HqUvL6xvrsAOEVscZ59Ld28Nb5NcjpkkwVBimeWRIbqhoA4SinQuQVEpEAIyPeWuQY9UAZwdDtQSn6nH22R2Uq_4ys8b08jbwzzI5YLh0avQ1sCMviEsiRzQroWyk164VSYr1e81Ue117g" alt="Brasão Oficial Magnata do Pampa" class="w-12 h-12 rounded-sm object-cover border border-primary">
+        <div class="flex flex-col">
+          <h1 class="font-headline text-headline-lg text-on-surface tracking-tight leading-none" data-design-text-token="headline-lg">MAGNATA DO PAMPA</h1>
+          <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Preparação da Peleia · Estância Central</span>
+        </div>
+      </div>
+
+      <!-- Stepper Horizontal do Wizard em 3 Etapas -->
+      <nav aria-label="Etapas de configuração" class="flex flex-wrap items-center gap-3">
+        <button type="button" onclick="goToStep(1)" id="stepper-btn-1" class="flex items-center gap-2.5 px-4 py-2 rounded bg-surface-container-high border-2 border-primary text-on-surface transition-colors duration-state-change cursor-pointer">
+          <span id="stepper-num-1" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary text-on-primary font-mono text-label-sm">1</span>
+          <span class="font-body text-label-md whitespace-nowrap" data-design-text-token="label-md">1. Modo de Partida</span>
+        </button>
+
+        <span class="material-symbols-outlined text-on-surface-variant text-[18px]" aria-hidden="true">arrow_forward</span>
+
+        <button type="button" onclick="goToStep(2)" id="stepper-btn-2" class="flex items-center gap-2.5 px-4 py-2 rounded bg-surface-container-low border border-outline text-on-surface-variant hover:text-on-surface hover:border-outline-variant transition-colors duration-state-change cursor-pointer">
+          <span id="stepper-num-2" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-dim border border-outline text-on-surface-variant font-mono text-label-sm">2</span>
+          <span class="font-body text-label-md whitespace-nowrap" data-design-text-token="label-md">2. Regras &amp; Conexão</span>
+        </button>
+
+        <span class="material-symbols-outlined text-on-surface-variant text-[18px]" aria-hidden="true">arrow_forward</span>
+
+        <button type="button" onclick="goToStep(3)" id="stepper-btn-3" class="flex items-center gap-2.5 px-4 py-2 rounded bg-surface-container-low border border-outline text-on-surface-variant hover:text-on-surface hover:border-outline-variant transition-colors duration-state-change cursor-pointer">
+          <span id="stepper-num-3" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-dim border border-outline text-on-surface-variant font-mono text-label-sm">3</span>
+          <span class="font-body text-label-md whitespace-nowrap" data-design-text-token="label-md">3. Mesa &amp; Estanceiros</span>
+        </button>
+      </nav>
+
+      <!-- Ações Secundárias -->
+      <div class="flex flex-wrap items-center gap-3 shrink-0">
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" onclick="toggleModal(&#39;modal-ajustes&#39;)" class="inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2 rounded bg-surface-container-low text-on-surface border border-outline hover:bg-surface-container-high hover:border-primary transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">tune</span>
+          <span class="font-body text-label-md whitespace-nowrap" data-design-text-token="label-md">Ajustes / Áudio</span>
+        </button>
+
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" onclick="toggleModal(&#39;modal-regras&#39;)" class="inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2 rounded bg-surface-container-low text-on-surface border border-outline hover:bg-surface-container-high hover:border-primary transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">menu_book</span>
+          <span class="font-body text-label-md whitespace-nowrap" data-design-text-token="label-md">Guia de Regras</span>
+        </button>
+
+        <button data-component-id="button-destructive" data-component-type="button" data-component-variant="destructive" type="button" class="inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2 rounded bg-secondary text-on-secondary border border-secondary hover:opacity-90 transition-opacity duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          <span class="font-body text-label-md whitespace-nowrap" data-design-text-token="label-md">Fechar Jogo</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- BLOCO CENTRAL DINÂMICO POR ETAPA -->
+    <main class="flex-1 w-full max-w-[1680px] mx-auto px-6 lg:px-10 py-8 flex flex-col justify-center">
+
+      <!-- ETAPA 1: MODOS DE JOGO -->
+      <section id="step-1" class="flex flex-col gap-8">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <h2 class="font-headline text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">Escolha o Modo da Partida</h2>
+            <p class="font-body text-body-lg text-on-surface-variant text-pretty" data-design-text-token="body-lg">Defina o ritmo e a profundidade estratégica antes de ajustar as regras da estância.</p>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant px-3 py-1.5 rounded bg-surface-container-low border border-outline" data-design-text-token="mono-sm">Etapa 1 de 3</span>
+        </div>
+
+        <!-- 3 Grandes Cards Horizontais -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+          <!-- Card 1: Estância Dinâmica -->
+          <div role="button" tabindex="0" onclick="selectMode(&#39;dinamica&#39;)" id="mode-card-dinamica" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full p-7 rounded-md bg-surface-container-high border-2 border-primary flex flex-col justify-between gap-6 cursor-pointer transition-colors duration-state-change">
+            <div class="flex flex-col gap-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="w-14 h-14 rounded bg-surface-dim border border-primary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-primary text-[30px]" aria-hidden="true">landscape</span>
+                </div>
+                <span data-component-id="badge-recommended" data-component-type="badge" data-component-variant="status" class="inline-flex items-center px-3 py-1 rounded-sm bg-primary text-on-primary shrink-0">
+                  <span class="font-body text-label-sm whitespace-nowrap" data-design-text-token="label-sm">Recomendado</span>
+                </span>
+              </div>
+              <div class="flex flex-col gap-2">
+                <h3 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Estância Dinâmica</h3>
+                <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+                  Draft inicial de escrituras, rotação das 4 Estações do Pampa e Missões Secretas.
+                </p>
+              </div>
+            </div>
+            <div class="pt-4 border-t border-outline flex items-center justify-between">
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Duração: 35–50 min</span>
+              <span id="mode-check-dinamica" class="material-symbols-outlined text-primary text-[24px]">check_circle</span>
+            </div>
+          </div>
+
+          <!-- Card 2: Tropeiro Express -->
+          <div role="button" tabindex="0" onclick="selectMode(&#39;express&#39;)" id="mode-card-express" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full p-7 rounded-md bg-surface-container-low border border-outline hover:border-outline-variant hover:bg-surface-container-high flex flex-col justify-between gap-6 cursor-pointer transition-colors duration-state-change">
+            <div class="flex flex-col gap-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="w-14 h-14 rounded bg-surface-dim border border-outline flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-primary text-[30px]" aria-hidden="true">bolt</span>
+                </div>
+                <span class="inline-flex items-center px-3 py-1 rounded-sm bg-surface-dim text-on-surface-variant border border-outline">
+                  <span class="font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">Turbo 15-20 min</span>
+                </span>
+              </div>
+              <div class="flex flex-col gap-2">
+                <h3 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Tropeiro Express</h3>
+                <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+                  18 rodadas, 3 escrituras iniciais e leilão dinâmico obrigatório.
+                </p>
+              </div>
+            </div>
+            <div class="pt-4 border-t border-outline flex items-center justify-between">
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Limite: 18 rodadas</span>
+              <span id="mode-check-express" class="material-symbols-outlined text-outline text-[24px]">radio_button_unchecked</span>
+            </div>
+          </div>
+
+          <!-- Card 3: Clássico Tradicional -->
+          <div role="button" tabindex="0" onclick="selectMode(&#39;classico&#39;)" id="mode-card-classico" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full p-7 rounded-md bg-surface-container-low border border-outline hover:border-outline-variant hover:bg-surface-container-high flex flex-col justify-between gap-6 cursor-pointer transition-colors duration-state-change">
+            <div class="flex flex-col gap-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="w-14 h-14 rounded bg-surface-dim border border-outline flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-primary text-[30px]" aria-hidden="true">home_work</span>
+                </div>
+                <span class="inline-flex items-center px-3 py-1 rounded-sm bg-surface-dim text-on-surface-variant border border-outline">
+                  <span class="font-body text-label-sm" data-design-text-token="label-sm">Puro</span>
+                </span>
+              </div>
+              <div class="flex flex-col gap-2">
+                <h3 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Clássico Tradicional</h3>
+                <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+                  Sem estações, sem draft, disputa até a falência do último estanceiro.
+                </p>
+              </div>
+            </div>
+            <div class="pt-4 border-t border-outline flex items-center justify-between">
+              <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Eliminação direta</span>
+              <span id="mode-check-classico" class="material-symbols-outlined text-outline text-[24px]">radio_button_unchecked</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra inferior de Auto-Save -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="w-full p-5 rounded-md bg-surface-container border border-primary flex items-center justify-between gap-6">
+          <div class="flex items-center gap-4">
+            <div class="w-11 h-11 rounded bg-surface-dim border border-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">save</span>
+            </div>
+            <div class="flex flex-col gap-0.5">
+              <div class="flex items-center gap-2.5">
+                <h3 class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Auto-Save Local Ativo</h3>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-sm bg-success text-on-success font-mono text-label-sm" data-design-text-token="label-sm">Salvo há 12 min</span>
+              </div>
+              <p class="font-body text-body-md text-on-surface-variant tabular-nums" data-design-text-token="body-md">
+                Estância Dinâmica · Rodada 14 · 4 Estanceiros · Patrimônio líder: P$ 4.820
+              </p>
+            </div>
+          </div>
+          <button type="button" class="inline-flex items-center gap-2 min-h-[48px] px-6 py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-body text-label-lg transition-colors duration-state-change cursor-pointer shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_arrow</span>
+            <span data-design-text-token="label-lg">Retomar Partida Salva</span>
+          </button>
+        </article>
+      </section>
+
+      <!-- ETAPA 2: CONFIGURAÇÃO DE SALA E REGRAS DA CASA -->
+      <section id="step-2" class="hidden flex-col gap-6">
+        <div class="flex items-end justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <h2 class="font-headline text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">Regras da Casa &amp; Conexão</h2>
+            <p class="font-body text-body-lg text-on-surface-variant text-pretty" data-design-text-token="body-lg">Selecione como os estanceiros vão se conectar e personalize os parâmetros da mesa.</p>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant px-3 py-1.5 rounded bg-surface-container-low border border-outline" data-design-text-token="mono-sm">Etapa 2 de 3</span>
+        </div>
+
+        <div class="grid grid-cols-12 gap-6 items-stretch">
+          <!-- Coluna Esquerda: Tipo de Sala (7 cols) -->
+          <article class="col-span-7 p-6 rounded-md bg-surface-container-low border border-outline flex flex-col gap-5">
+            <header class="flex flex-col gap-1">
+              <h3 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Tipo de Sala</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Escolha entre jogo presencial, rede local ou servidor Web Relay.</p>
+            </header>
+
+            <div data-component-id="tabs-with-icon" data-component-type="tabs" data-component-variant="with-icon" class="flex flex-col gap-4 flex-1">
+              <div role="tablist" aria-label="Tipo de Sala" class="grid grid-cols-3 gap-2 p-1.5 rounded-md bg-surface-dim border border-outline">
+                <button role="tab" id="room-tab-local" aria-selected="true" onclick="selectRoomTab(&#39;local&#39;)" class="min-h-[48px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-sm bg-primary text-on-primary transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">group</span>
+                  <span class="font-body text-label-md" data-design-text-token="label-md">Partida Local / Passa-e-Joga</span>
+                </button>
+                <button role="tab" id="room-tab-lan" aria-selected="false" onclick="selectRoomTab(&#39;lan&#39;)" class="min-h-[48px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">lan</span>
+                  <span class="font-body text-label-md" data-design-text-token="label-md">Rede Local LAN ENet</span>
+                </button>
+                <button role="tab" id="room-tab-wss" aria-selected="false" onclick="selectRoomTab(&#39;wss&#39;)" class="min-h-[48px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">public</span>
+                  <span class="font-body text-label-md" data-design-text-token="label-md">Multiplayer Web Relay WSS</span>
+                </button>
+              </div>
+
+              <!-- Painel Local -->
+              <div id="room-panel-local" role="tabpanel" class="flex-1 p-5 rounded bg-surface-container border border-outline flex flex-col justify-between gap-4">
+                <div class="flex flex-col gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">devices</span>
+                    <h4 class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Mesa Presencial no Mesmo Dispositivo</h4>
+                  </div>
+                  <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                    Ideal para jogar no mesmo monitor ou TV com amigos e completar as vagas restantes com estanceiros controlados pelo computador.
+                  </p>
+                </div>
+                <div class="grid grid-cols-2 gap-4 pt-3 border-t border-outline">
+                  <div class="p-3.5 rounded-sm bg-surface-dim border border-outline flex flex-col gap-1">
+                    <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Ocultar Cartas de Missão</span>
+                    <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Tela de transição entre turnos</span>
+                  </div>
+                  <div class="p-3.5 rounded-sm bg-surface-dim border border-outline flex flex-col gap-1">
+                    <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Latência</span>
+                    <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">0 ms · Offline</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Painel LAN ENet -->
+              <div id="room-panel-lan" role="tabpanel" class="hidden flex-1 p-5 rounded bg-surface-container border border-outline flex flex-col justify-between gap-4">
+                <div class="flex flex-col gap-3">
+                  <div class="flex items-center justify-between">
+                    <h4 class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Host / Conectar via ENet UDP</h4>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-surface-dim border border-outline font-mono text-mono-sm text-on-surface">
+                      <span class="w-2 h-2 rounded-full bg-success"></span> Porta 7777
+                    </span>
+                  </div>
+                  <div class="grid grid-cols-2 gap-4">
+                    <label class="flex flex-col gap-1.5">
+                      <span class="font-label text-label-sm text-on-surface-variant">Endereço IP do Anfitrião</span>
+                      <input type="text" value="192.168.1.42" class="px-3 py-2.5 rounded-sm bg-surface-dim border border-outline text-on-surface font-mono text-mono-md focus:border-primary focus:ring-0">
+                    </label>
+                    <label class="flex flex-col gap-1.5">
+                      <span class="font-label text-label-sm text-on-surface-variant">Porta ENet</span>
+                      <input type="text" value="7777" class="px-3 py-2.5 rounded-sm bg-surface-dim border border-outline text-on-surface font-mono text-mono-md focus:border-primary focus:ring-0">
+                    </label>
+                  </div>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant">Descoberta automática via broadcast na mesma rede Wi-Fi ou cabo.</p>
+              </div>
+
+              <!-- Painel Web WSS -->
+              <div id="room-panel-wss" role="tabpanel" class="hidden flex-1 p-5 rounded bg-surface-container border border-outline flex flex-col justify-between gap-4">
+                <div class="flex flex-col gap-3">
+                  <div class="flex items-center justify-between">
+                    <h4 class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Sala Privada Web Relay (WSS)</h4>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-surface-dim border border-outline font-mono text-mono-sm text-primary">
+                      Sul-BR · 24 ms
+                    </span>
+                  </div>
+                  <div class="p-4 rounded-sm bg-surface-dim border border-outline flex items-center justify-between">
+                    <div class="flex flex-col">
+                      <span class="font-label text-label-sm text-on-surface-variant">Código de Convite da Sala</span>
+                      <span class="font-mono text-title-lg text-primary tracking-wider">PAMPA-8492</span>
+                    </div>
+                    <button type="button" class="px-4 py-2 rounded-sm bg-surface-container-low border border-outline text-on-surface font-body text-label-md hover:border-primary cursor-pointer">
+                      Copiar Código
+                    </button>
+                  </div>
+                </div>
+                <p class="font-body text-body-sm text-on-surface-variant">Conexão criptografada via WebSocket Secure sem abertura de portas no roteador.</p>
+              </div>
+            </div>
+          </article>
+
+          <!-- Coluna Direita: Regras da Casa (5 cols) -->
+          <article class="col-span-5 p-6 rounded-md bg-surface-container-low border border-outline flex flex-col gap-5">
+            <header class="flex flex-col gap-1">
+              <h3 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Regras da Casa</h3>
+              <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ajustes econômicos e cláusulas de mesa.</p>
+            </header>
+
+            <!-- Saldo Inicial -->
+            <div class="flex flex-col gap-2">
+              <span class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Saldo Inicial</span>
+              <div class="grid grid-cols-3 gap-2.5">
+                <button type="button" onclick="selectBalance(1800)" id="bal-1800" class="min-h-[48px] px-3 py-2.5 rounded bg-surface-dim border border-outline text-on-surface-variant hover:text-on-surface font-mono text-mono-md tabular-nums transition-colors duration-state-change cursor-pointer">
+                  P$ 1.800
+                </button>
+                <button type="button" onclick="selectBalance(2558)" id="bal-2558" class="min-h-[48px] px-3 py-2.5 rounded bg-surface-container-high border-2 border-primary text-primary font-mono text-mono-md tabular-nums transition-colors duration-state-change cursor-pointer">
+                  P$ 2.558
+                </button>
+                <button type="button" onclick="selectBalance(3500)" id="bal-3500" class="min-h-[48px] px-3 py-2.5 rounded bg-surface-dim border border-outline text-on-surface-variant hover:text-on-surface font-mono text-mono-md tabular-nums transition-colors duration-state-change cursor-pointer">
+                  P$ 3.500
+                </button>
+              </div>
+            </div>
+
+            <!-- Toggles -->
+            <div class="flex flex-col gap-3">
+              <label data-component-id="toggle-description" data-component-type="toggle" data-component-variant="with-description" class="min-h-[64px] p-4 rounded bg-surface-container border border-outline flex items-center justify-between gap-4 cursor-pointer">
+                <div class="flex flex-col gap-0.5">
+                  <span class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Leilão ao Recusar</span>
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Propriedade não comprada vai a leilão aberto imediatamente.</span>
+                </div>
+                <button type="button" role="switch" aria-checked="true" onclick="toggleSwitch(this)" class="relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-primary border border-primary transition-colors duration-state-change cursor-pointer">
+                  <span class="inline-block w-5 h-5 translate-x-6 rounded-full bg-on-primary transition-transform duration-state-change"></span>
+                </button>
+              </label>
+
+              <label data-component-id="toggle-description" data-component-type="toggle" data-component-variant="with-description" class="min-h-[64px] p-4 rounded bg-surface-container border border-outline flex items-center justify-between gap-4 cursor-pointer">
+                <div class="flex flex-col gap-0.5">
+                  <span class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Aluguel no Xadrez</span>
+                  <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Ativo permite cobrar aluguel mesmo com o dono detido.</span>
+                </div>
+                <button type="button" role="switch" aria-checked="false" onclick="toggleSwitch(this)" class="relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-surface-dim border border-outline transition-colors duration-state-change cursor-pointer">
+                  <span class="inline-block w-5 h-5 translate-x-1 rounded-full bg-on-surface-variant transition-transform duration-state-change"></span>
+                </button>
+              </label>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ETAPA 3: MESA & ESTANCEIROS -->
+      <section id="step-3" class="hidden flex-col gap-5">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <h2 class="font-headline text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">Mesa &amp; Estanceiros</h2>
+            <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">Configure até 6 participantes, escolha os peões 3D e defina a formação das facções.</p>
+          </div>
+
+          <!-- Formação de Equipes -->
+          <div class="flex items-center gap-2 p-1.5 rounded bg-surface-dim border border-outline">
+            <span class="font-label text-label-sm text-on-surface-variant px-2">Formato:</span>
+            <button type="button" onclick="selectFormat(&#39;FFA&#39;)" id="fmt-FFA" class="px-3.5 py-1.5 rounded-sm bg-primary text-on-primary font-mono text-label-md cursor-pointer">FFA</button>
+            <button type="button" onclick="selectFormat(&#39;2x2&#39;)" id="fmt-2x2" class="px-3.5 py-1.5 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-label-md cursor-pointer">2x2</button>
+            <button type="button" onclick="selectFormat(&#39;3x3&#39;)" id="fmt-3x3" class="px-3.5 py-1.5 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-label-md cursor-pointer">3x3</button>
+            <button type="button" onclick="selectFormat(&#39;2x2x2&#39;)" id="fmt-2x2x2" class="px-3.5 py-1.5 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-label-md cursor-pointer">2x2x2</button>
+          </div>
+        </div>
+
+        <!-- Grade Ampla de 3 Colunas para até 6 Estanceiros -->
+        <div id="players-grid-desktop" class="grid grid-cols-3 gap-4">
+          <!-- Renderizado via JS para suportar troca de Peão, Humano/[BOT], Facção e Reordenação -->
+        </div>
+      </section>
+
+    </main>
+
+    <!-- BARRA INFERIOR / RODAPÉ DE AÇÕES (80px) -->
+    <footer class="min-h-[80px] w-full bg-surface-dim border-t border-outline px-8 py-3 flex items-center justify-between gap-6 z-20">
+      <div class="flex items-center gap-3 w-[240px]">
+        <button id="btn-back-desktop" onclick="prevStep()" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded bg-surface-container-low text-on-surface border border-outline hover:bg-surface-container-high hover:border-outline-variant transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span class="font-body text-label-lg whitespace-nowrap" data-design-text-token="label-lg">Voltar (ESC)</span>
+        </button>
+      </div>
+
+      <!-- Indicador de atalhos rápidos de teclado -->
+      <div class="flex items-center gap-6 text-on-surface-variant">
+        <div class="flex items-center gap-2">
+          <kbd class="px-2 py-1 rounded-sm bg-surface-container-low border border-outline font-mono text-mono-sm text-primary">Espaço</kbd>
+          <span class="font-body text-body-sm" data-design-text-token="body-sm">Avançar / Iniciar</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <kbd class="px-2 py-1 rounded-sm bg-surface-container-low border border-outline font-mono text-mono-sm text-on-surface">ESC</kbd>
+          <span class="font-body text-body-sm" data-design-text-token="body-sm">Voltar</span>
+        </div>
+      </div>
+
+      <!-- Botão de Ação Primária (240px, Ouro Campeiro, sans-serif bold) -->
+      <div class="flex justify-end">
+        <button id="btn-next-desktop" onclick="nextStep()" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-[240px] min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-primary text-on-primary border border-primary hover:bg-primary-hover transition-colors duration-state-change cursor-pointer">
+          <span id="btn-next-desktop-label" class="font-body text-label-lg" data-design-text-token="label-lg">Avançar ➔</span>
+        </button>
+      </div>
+    </footer>
+
+  </div>
+
+  <script data-stitch-original-script="b2799ad8b4d1b47f===../../images/pawn_cuia.jpg|||d9b8f59f8de548bc===../../images/pawn_quero_quero.jpg|||bf08a26698f66a24===../../images/pawn_espeto.jpg|||cb1996061d254b63===../../images/pawn_cavalo.jpg|||dca1c4ea0c01c95b===../../images/pawn_chapeu.jpg|||4d6b48dff6d97ced===../../images/pawn_facao.jpg">
+    let currentStep = 1;
+    let selectedMode = 'dinamica';
+    let selectedBalance = 2558;
+    let selectedFormat = 'FFA';
+
+    const pawns = [
+      { id: 'cuia', name: 'Cuia', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCpuaUTz7YZh8zxD1IFTJ1s1LYNGEc8anil7Hr4j5QXrI4PB6SVvFIesUXbwzu83q7q3epX0JSzxy6vPTs9r2ET2U61ZtFzjSnfeOkoHTlNAjI1alWUebjCD6PepHe8wg6KX6YdGYIAiVWfEmTGbQWhiP4nYbsK66Vy9IHtAp1yxSAUct2XFaY-qgxWAnp3uIQehGN-9Dn4gZaPpGAMzCF2fbwK582nF-ik1bGeIItnTFE' },
+      { id: 'quero_quero', name: 'Quero-Quero', img: 'https://lh3.googleusercontent.com/aida/ALJJyrD2vVUu2XBwXuJWUXnmdhHvlK1QSH1RrkRcq8BvyfuWBZbF9km1JOnOZltzBoY38wZ6nO8fstfUpIDG-iEcTNCVK_kQdr8CyAgbuu2xIKuPjw5CEuh7Of2CRX4AyB4YbLiReZosW4qQ0jeNvmSro7UnKDnvBBbLaXsYIdBEnshIMXbflBW731KE5dznLCknWXe6LAh_nQJUgAz15bIb7rEgj2TzD2S86qBHwBE7fEAD2L-9FQhwPoii' },
+      { id: 'espeto', name: 'Espeto', img: 'https://lh3.googleusercontent.com/aida/ALJJyrAL3sHzg3MX40Q-5KYK0qeRnN4KdpZMK_qZf7m3B9SfKeHcGiQcC1RwFH1-MCitKO0b7HRIFqCIGMlZwqHvYXC-E-sjM_vTke11Sxc-yANZa_RAC7Udw4DuwaygaL-Z-TFBuTvy8W7qO_p7iq7WWRLzBHrNHs90QMAfvAkyE9ZOIL9Pj1TKpsVpXoVN-MqLaV-hflrthPDW4NgUGBWLeIFk31R-HU6elZ2h-BpqZ0VHbZe8ww' },
+      { id: 'cavalo', name: 'Cavalo Crioulo', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCX7IyWP44BbgPnOEuX-Z_vMyQKx_Fd3wqwUQmE8NnzcNn19fto9ktywv3hGL5oGdsWsD7KUGpIx8OA9Bl0HjxT9O_TKfunKW3dq9_s8HethnALiGwdkxtcFiEYj8376OjAu69C2pwW2alY0wWNsRTNxHD-FDMFBjpYlANzVImHMLBQavUm9C1ZrPgrcTzyzHa7aFl6vZBmsxmU0N4Mk2uve9egJ1r28Bmu4Z1K66xgwmtlRw' },
+      { id: 'chapeu', name: 'Chapéu', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCzFy2V0zI-eg5Fawy5Dk1tvD8INKKNCHIBHLggzOqddM2u2dJs6FyHDXnbBTFsKXAeczCe3JkAk5uFxQwWGze3Y5jxELp3rbX9rh9p0A6ew2qJfnFIb7omIwzvaOfX_2bbRApmaZR05yiNEpzqYzYas5-VCrT25RV27PF1u3m5QZ0onY25luN3ewGtTp3Fs-MWFJDjO-Rnk65mA8wKO6tSSmwyZZPS4LTeCgESrvKopKbjBA' },
+      { id: 'facao', name: 'Facão', img: 'https://lh3.googleusercontent.com/aida/ALJJyrDWNn7JX10Q5nlM_CojNqa-vg_-hLIfqZvWf0u46A5Lq1ZMLOtI-2tvcfmbKMEf91Ue6z05OmGOGOKxAUt2nrCj5PeuA6bjiXvF5U_lToPFu67FhlREUpSXDxBk2othr0wFcIxII5Iqt4LT5gjOU36t0mkWv4S1Irkt1Cg1dEC2K9vztExdQs_CkbQqpnhs8pVaKKG1ZL7UyTl5znPFwhEWydlfDQUrNOaKApywn7TYUOFu' }
+    ];
+
+    const factions = [
+      { id: 'farrapos', name: 'Farrapos', bgClass: 'bg-faction-farrapos', dotColor: 'border-primary' },
+      { id: 'maragatos', name: 'Maragatos', bgClass: 'bg-faction-maragatos', dotColor: 'border-on-surface' },
+      { id: 'chimangos', name: 'Chimangos', bgClass: 'bg-faction-chimangos', dotColor: 'border-primary' }
+    ];
+
+    let players = [
+      { id: 1, name: 'Estanceiro Sul', type: 'Humano', pawnIdx: 0, factionIdx: 0 },
+      { id: 2, name: '[BOT]', type: 'BOT', pawnIdx: 1, factionIdx: 1 },
+      { id: 3, name: '[BOT]', type: 'BOT', pawnIdx: 2, factionIdx: 2 },
+      { id: 4, name: '[BOT]', type: 'BOT', pawnIdx: 3, factionIdx: 0 },
+      { id: 5, name: '[BOT]', type: 'BOT', pawnIdx: 4, factionIdx: 1 },
+      { id: 6, name: '[BOT]', type: 'BOT', pawnIdx: 5, factionIdx: 2 }
+    ];
+
+    function goToStep(step) {
+      currentStep = step;
+      for (let i = 1; i <= 3; i++) {
+        const sec = document.getElementById('step-' + i);
+        const btn = document.getElementById('stepper-btn-' + i);
+        const num = document.getElementById('stepper-num-' + i);
+        if (i === step) {
+          sec.classList.remove('hidden');
+          sec.classList.add('flex');
+          btn.className = 'flex items-center gap-2.5 px-4 py-2 rounded bg-surface-container-high border-2 border-primary text-on-surface transition-colors duration-state-change cursor-pointer';
+          num.className = 'inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary text-on-primary font-mono text-label-sm';
+        } else {
+          sec.classList.add('hidden');
+          sec.classList.remove('flex');
+          btn.className = 'flex items-center gap-2.5 px-4 py-2 rounded bg-surface-container-low border border-outline text-on-surface-variant hover:text-on-surface hover:border-outline-variant transition-colors duration-state-change cursor-pointer';
+          num.className = 'inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface-dim border border-outline text-on-surface-variant font-mono text-label-sm';
+        }
+      }
+      const nextLabel = document.getElementById('btn-next-desktop-label');
+      nextLabel.textContent = step === 3 ? 'Iniciar Peleia! (Espaço)' : 'Avançar ➔';
+      const backBtn = document.getElementById('btn-back-desktop');
+      backBtn.style.visibility = step === 1 ? 'hidden' : 'visible';
+    }
+
+    function nextStep() {
+      if (currentStep < 3) goToStep(currentStep + 1);
+    }
+
+    function prevStep() {
+      if (currentStep > 1) goToStep(currentStep - 1);
+    }
+
+    function selectMode(mode) {
+      selectedMode = mode;
+      ['dinamica', 'express', 'classico'].forEach(m => {
+        const card = document.getElementById('mode-card-' + m);
+        const check = document.getElementById('mode-check-' + m);
+        if (m === mode) {
+          card.className = 'h-full p-7 rounded-md bg-surface-container-high border-2 border-primary flex flex-col justify-between gap-6 cursor-pointer transition-colors duration-state-change';
+          check.textContent = 'check_circle';
+          check.className = 'material-symbols-outlined text-primary text-[24px]';
+        } else {
+          card.className = 'h-full p-7 rounded-md bg-surface-container-low border border-outline hover:border-outline-variant hover:bg-surface-container-high flex flex-col justify-between gap-6 cursor-pointer transition-colors duration-state-change';
+          check.textContent = 'radio_button_unchecked';
+          check.className = 'material-symbols-outlined text-outline text-[24px]';
+        }
+      });
+    }
+
+    function selectRoomTab(tab) {
+      ['local', 'lan', 'wss'].forEach(t => {
+        const btn = document.getElementById('room-tab-' + t);
+        const panel = document.getElementById('room-panel-' + t);
+        if (t === tab) {
+          btn.setAttribute('aria-selected', 'true');
+          btn.className = 'min-h-[48px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-sm bg-primary text-on-primary transition-colors duration-state-change cursor-pointer';
+          panel.classList.remove('hidden');
+        } else {
+          btn.setAttribute('aria-selected', 'false');
+          btn.className = 'min-h-[48px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer';
+          panel.classList.add('hidden');
+        }
+      });
+    }
+
+    function selectBalance(val) {
+      selectedBalance = val;
+      [1800, 2558, 3500].forEach(v => {
+        const b = document.getElementById('bal-' + v);
+        if (v === val) {
+          b.className = 'min-h-[48px] px-3 py-2.5 rounded bg-surface-container-high border-2 border-primary text-primary font-mono text-mono-md tabular-nums transition-colors duration-state-change cursor-pointer';
+        } else {
+          b.className = 'min-h-[48px] px-3 py-2.5 rounded bg-surface-dim border border-outline text-on-surface-variant hover:text-on-surface font-mono text-mono-md tabular-nums transition-colors duration-state-change cursor-pointer';
+        }
+      });
+    }
+
+    function toggleSwitch(btn) {
+      const checked = btn.getAttribute('aria-checked') === 'true';
+      const next = !checked;
+      btn.setAttribute('aria-checked', String(next));
+      const thumb = btn.querySelector('span');
+      if (next) {
+        btn.className = 'relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-primary border border-primary transition-colors duration-state-change cursor-pointer';
+        thumb.className = 'inline-block w-5 h-5 translate-x-6 rounded-full bg-on-primary transition-transform duration-state-change';
+      } else {
+        btn.className = 'relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-surface-dim border border-outline transition-colors duration-state-change cursor-pointer';
+        thumb.className = 'inline-block w-5 h-5 translate-x-1 rounded-full bg-on-surface-variant transition-transform duration-state-change';
+      }
+    }
+
+    function selectFormat(fmt) {
+      selectedFormat = fmt;
+      ['FFA', '2x2', '3x3', '2x2x2'].forEach(f => {
+        const btn = document.getElementById('fmt-' + f);
+        btn.className = f === fmt
+          ? 'px-3.5 py-1.5 rounded-sm bg-primary text-on-primary font-mono text-label-md cursor-pointer'
+          : 'px-3.5 py-1.5 rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-label-md cursor-pointer';
+      });
+    }
+
+    function cyclePawn(idx) {
+      players[idx].pawnIdx = (players[idx].pawnIdx + 1) % pawns.length;
+      renderPlayersDesktop();
+    }
+
+    function togglePlayerType(idx, type) {
+      players[idx].type = type;
+      if (type === 'BOT') {
+        players[idx].name = '[BOT]';
+      } else if (players[idx].name === '[BOT]') {
+        players[idx].name = 'Estanceiro ' + (idx + 1);
+      }
+      renderPlayersDesktop();
+    }
+
+    function cycleFaction(idx) {
+      players[idx].factionIdx = (players[idx].factionIdx + 1) % factions.length;
+      renderPlayersDesktop();
+    }
+
+    function movePlayer(idx, dir) {
+      const target = idx + dir;
+      if (target < 0 || target >= players.length) return;
+      const tmp = players[idx];
+      players[idx] = players[target];
+      players[target] = tmp;
+      renderPlayersDesktop();
+    }
+
+    function renderPlayersDesktop() {
+      const grid = document.getElementById('players-grid-desktop');
+      grid.innerHTML = players.map((p, idx) => {
+        const pawn = pawns[p.pawnIdx];
+        const faction = factions[p.factionIdx];
+        const isBot = p.type === 'BOT';
+        return `
+          <article class="p-4 rounded-md bg-surface-container-low border border-outline flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <button type="button" onclick="cyclePawn(${idx})" title="Trocar Peão 3D"
+                        class="relative w-14 h-14 rounded-full overflow-hidden border-2 border-primary shrink-0 cursor-pointer">
+                  <img src="${pawn.img}" alt="Peão ${pawn.name}" class="w-full h-full object-cover" />
+                </button>
+                <div class="flex flex-col gap-0.5">
+                  <span class="font-mono text-label-sm text-on-surface-variant">Posição #${idx + 1} · ${pawn.name}</span>
+                  ${isBot
+                    ? `<span class="inline-flex items-center self-start px-2.5 py-0.5 rounded-sm bg-surface-dim border border-outline font-mono text-title-md text-on-surface">[BOT]</span>`
+                    : `<input type="text" value="${p.name}" onchange="players[${idx}].name=this.value" class="w-40 px-2 py-1 rounded-sm bg-surface-dim border border-outline text-on-surface font-body text-title-md focus:border-primary focus:ring-0" />`
+                  }
+                </div>
+              </div>
+              <div class="flex flex-col gap-1">
+                <button type="button" onclick="movePlayer(${idx}, -1)" aria-label="Subir posição"
+                        class="w-7 h-7 rounded-sm bg-surface-dim border border-outline text-on-surface-variant hover:text-primary flex items-center justify-center cursor-pointer">▲</button>
+                <button type="button" onclick="movePlayer(${idx}, 1)" aria-label="Descer posição"
+                        class="w-7 h-7 rounded-sm bg-surface-dim border border-outline text-on-surface-variant hover:text-primary flex items-center justify-center cursor-pointer">▼</button>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-outline flex items-center justify-between gap-2">
+              <select onchange="togglePlayerType(${idx}, this.value)" aria-label="Tipo de jogador"
+                      class="px-2.5 py-1.5 rounded-sm bg-surface-dim border border-outline text-on-surface font-body text-label-md focus:border-primary focus:ring-0 cursor-pointer">
+                <option value="Humano" ${!isBot ? 'selected' : ''}>Humano</option>
+                <option value="BOT" ${isBot ? 'selected' : ''}>[BOT]</option>
+              </select>
+
+              <button type="button" onclick="cycleFaction(${idx})"
+                      class="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm ${faction.bgClass} text-on-surface border border-outline font-body text-label-md cursor-pointer">
+                <span class="w-2.5 h-2.5 rounded-full bg-primary"></span>
+                <span>${faction.name}</span>
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.code === 'Space') { e.preventDefault(); nextStep(); }
+      if (e.code === 'Escape') { e.preventDefault(); prevStep(); }
+    });
+
+    renderPlayersDesktop();
+    goToStep(1);
+  </script>
+
+
+</body></html>

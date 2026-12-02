@@ -2971,6 +2971,27 @@ func animate_token_move(player_id: int, from_pos: int, steps: int, players: Arra
 		_schedule_camera_overview_return(0.55)
 	return true
 
+func get_player_token_screen_position(player_id: int) -> Vector2:
+	if not is_inside_tree() or not _token_nodes.has(player_id):
+		return Vector2(-1.0, -1.0)
+	if _camera == null or _sub_viewport == null or _viewport_container == null:
+		return Vector2(-1.0, -1.0)
+	var token: Node3D = _token_nodes[player_id]
+	if token == null or not is_instance_valid(token) or not token.visible:
+		return Vector2(-1.0, -1.0)
+	var world_pos: Vector3 = token.global_position + Vector3(0.0, 0.90, 0.0)
+	if _camera.is_position_behind(world_pos):
+		return Vector2(-1.0, -1.0)
+	var sv_size: Vector2 = Vector2(_sub_viewport.size)
+	var c_rect: Rect2 = _viewport_container.get_global_rect()
+	if sv_size.x <= 0.0 or sv_size.y <= 0.0 or c_rect.size.x <= 0.0 or c_rect.size.y <= 0.0:
+		return Vector2(-1.0, -1.0)
+	var sub_pos: Vector2 = _camera.unproject_position(world_pos)
+	return Vector2(
+		c_rect.position.x + (sub_pos.x * c_rect.size.x / sv_size.x),
+		c_rect.position.y + (sub_pos.y * c_rect.size.y / sv_size.y)
+	)
+
 # --- Dados 3D no Centro do Tabuleiro ---
 
 func _build_center_dice() -> void:

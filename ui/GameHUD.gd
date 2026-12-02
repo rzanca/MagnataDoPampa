@@ -41,6 +41,7 @@ const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.g
 const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd")
 const ConstructionCartHelper = preload("res://ui/shared/ConstructionCartHelper.gd")
 const MobileIconFactory = preload("res://ui/shared/MobileIconFactory.gd")
+const FloatingTextSpawner = preload("res://ui/shared/FloatingTextSpawner.gd")
 
 const STATUS_BG_DEFAULT: Color = Color(UIStyleTokens.BG_STATUS_DEFAULT)
 const STATUS_BORDER_DEFAULT: Color = Color(UIStyleTokens.BORDER_GOLD)
@@ -76,6 +77,7 @@ var _toast_style: StyleBoxFlat
 var _toast_title_label: Label
 var _toast_detail_label: Label
 var _toast_tween: Tween = null
+var _floating_spawner: Control = null
 var _cached_cam_follow: bool = true
 
 # Painel Lateral Direito Responsivo
@@ -187,18 +189,29 @@ var _trade_confirm_pact_label: Label
 var _trade_confirm_offer_id: int = -1
 
 var _auction_overlay: Control
+var _auction_shell_margin: MarginContainer
+var _auction_card: PanelContainer
 var _auction_banner: PanelContainer
 var _auction_title_label: Label
 var _auction_meta_label: Label
+var _auction_clock_panel: PanelContainer
+var _auction_clock_style: StyleBoxFlat
+var _auction_clock_label: Label
+var _auction_clock_bar: ProgressBar
+var _auction_clock_bar_fill: StyleBoxFlat
 var _auction_bid_label: Label
 var _auction_turn_label: Label
-var _auction_btn_min: Button
+var _auction_actions_grid: GridContainer
 var _auction_btn_20: Button
 var _auction_btn_50: Button
 var _auction_btn_100: Button
 var _auction_btn_pass: Button
 var _auction_min_next_val: int = 0
 var _auction_cur_bid_val: int = 0
+var _auction_quick_vals: Array[int] = [20, 50, 100]
+var _auction_last_local_pid: int = -1
+var _auction_last_is_online: bool = false
+var _auction_has_viewer_ctx: bool = false
 
 var _pause_overlay: Control
 var _pause_restart_btn: Button
@@ -363,11 +376,30 @@ func get_ui_profile_id() -> String:
 	return "android" if _is_touch_mode else "desktop"
 
 func bind_core_signals(core_manager: Node) -> void:
-	if core_manager == null or not core_manager.has_signal("turn_state_changed"):
+	if core_manager == null:
 		return
-	var cb: Callable = Callable(self, "_on_base_core_turn_state_changed")
-	if not core_manager.is_connected("turn_state_changed", cb):
-		core_manager.connect("turn_state_changed", cb)
+	if core_manager.has_signal("turn_state_changed"):
+		var cb: Callable = Callable(self, "_on_base_core_turn_state_changed")
+		if not core_manager.is_connected("turn_state_changed", cb):
+			core_manager.connect("turn_state_changed", cb)
+	_connect_core_auction_signal(core_manager)
+
+func _connect_core_auction_signal(core_manager: Node) -> void:
+	if core_manager == null or not core_manager.has_signal("auction_state_synced"):
+		return
+	var auc_cb: Callable = Callable(self, "_on_core_auction_state_synced")
+	if not core_manager.is_connected("auction_state_synced", auc_cb):
+		core_manager.connect("auction_state_synced", auc_cb)
+
+func _on_core_auction_state_synced(auction_data: Dictionary) -> void:
+	if auction_data.is_empty() or not bool(auction_data.get("active", false)):
+		hide_auction_modal()
+		return
+	var use_online: bool = _net_is_online or (_auction_has_viewer_ctx and _auction_last_is_online)
+	var viewer_pid: int = _auction_last_local_pid
+	if use_online and _net_local_player_id >= 0:
+		viewer_pid = _net_local_player_id
+	refresh_auction_modal(auction_data, viewer_pid, use_online)
 
 func _on_base_core_turn_state_changed(_state: int, _player_id: int, round_number: int) -> void:
 	if _round_label != null and round_number >= 1:
@@ -381,13 +413,36 @@ func _ready() -> void:
 	_preload_pawn_textures()
 	_build_ui()
 	_build_modals()
+	_setup_floating_spawner()
 	_switch_tab(TAB_PLAYERS)
+	if get_parent() != null:
+		_connect_core_auction_signal(get_parent())
 	var vp: Viewport = get_viewport()
 	if vp != null:
 		vp.size_changed.connect(_update_responsive_layout)
 	if _hud_root != null:
 		_hud_root.resized.connect(_update_responsive_layout)
 	call_deferred("_update_responsive_layout")
+	call_deferred("_bind_floating_spawner")
+
+func _setup_floating_spawner() -> void:
+	if _hud_root == null or _floating_spawner != null:
+		return
+	_floating_spawner = FloatingTextSpawner.new()
+	_hud_root.add_child(_floating_spawner)
+	_floating_spawner.call("setup", _is_touch_mode, _bold_font)
+	_floating_spawner.call("set_toasts_enabled", _show_event_toasts)
+
+func _bind_floating_spawner() -> void:
+	var core_mgr: Node = get_parent()
+	if core_mgr != null:
+		_connect_core_auction_signal(core_mgr)
+	if _floating_spawner == null or not is_instance_valid(_floating_spawner):
+		return
+	if core_mgr == null:
+		return
+	_floating_spawner.call("bind_core_manager", core_mgr)
+	_floating_spawner.call("set_board_view", core_mgr.get_node_or_null("Board3D"))
 
 func _fs(base_px: float) -> int:
 	var mult: float = float(_profile_adapter.get("font_scale")) if _profile_adapter != null else (1.22 if _is_touch_mode else 1.0)
@@ -521,6 +576,23 @@ func _input(event: InputEvent) -> void:
 				hide_chance_card_modal(true)
 				get_viewport().set_input_as_handled()
 			return
+		if _auction_overlay != null and _auction_overlay.visible and not _is_mobile_auction_ui():
+			if (key_event.keycode == KEY_1 or key_event.keycode == KEY_KP_1) and _auction_btn_20 != null and not _auction_btn_20.disabled:
+				auction_bid_submitted.emit(_auction_quick_vals[0])
+				get_viewport().set_input_as_handled()
+				return
+			if (key_event.keycode == KEY_2 or key_event.keycode == KEY_KP_2) and _auction_btn_50 != null and not _auction_btn_50.disabled:
+				auction_bid_submitted.emit(_auction_quick_vals[1])
+				get_viewport().set_input_as_handled()
+				return
+			if (key_event.keycode == KEY_3 or key_event.keycode == KEY_KP_3) and _auction_btn_100 != null and not _auction_btn_100.disabled:
+				auction_bid_submitted.emit(_auction_quick_vals[2])
+				get_viewport().set_input_as_handled()
+				return
+			if key_event.keycode == KEY_P and _auction_btn_pass != null and not _auction_btn_pass.disabled:
+				auction_pass_submitted.emit()
+				get_viewport().set_input_as_handled()
+				return
 		if key_event.keycode == KEY_ESCAPE:
 			if try_close_top_modal():
 				get_viewport().set_input_as_handled()
@@ -2687,26 +2759,63 @@ func hide_trade_confirm_modal() -> void:
 		_trade_confirm_overlay.visible = false
 	_trade_confirm_offer_id = -1
 
-# 2C. Modal Dedicado de Leilão Periódico de Terrenos
+# 2C. Modal Dedicado de Leilão Dinâmico (5.0s + Lances Rápidos)
+func _is_mobile_auction_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+
+func _layout_auction_modal() -> void:
+	if _auction_card == null:
+		return
+	var is_mobile: bool = _is_mobile_auction_ui()
+	var vp_size: Vector2 = _get_effective_viewport_size()
+	if _auction_shell_margin != null:
+		var side_pad: int = 12 if is_mobile else 24
+		var top_pad: int = 16 if is_mobile else 24
+		var bottom_pad: int = 14 if is_mobile else 24
+		_auction_shell_margin.add_theme_constant_override("margin_left", side_pad)
+		_auction_shell_margin.add_theme_constant_override("margin_right", side_pad)
+		_auction_shell_margin.add_theme_constant_override("margin_top", top_pad)
+		_auction_shell_margin.add_theme_constant_override("margin_bottom", bottom_pad)
+	if _auction_actions_grid != null:
+		_auction_actions_grid.columns = 2 if is_mobile else 4
+	if is_mobile:
+		_auction_card.size_flags_vertical = Control.SIZE_SHRINK_END
+		var mob_w: float = clampf(vp_size.x - 24.0, 296.0, 516.0)
+		_auction_card.custom_minimum_size = Vector2(mob_w, 0.0)
+	else:
+		_auction_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var desk_w: float = clampf(vp_size.x * 0.42, 580.0, 680.0)
+		_auction_card.custom_minimum_size = Vector2(minf(desk_w, maxf(320.0, vp_size.x - 48.0)), 0.0)
+
 func _build_auction_modal() -> void:
+	var is_mobile: bool = _is_mobile_auction_ui()
 	_auction_overlay = _create_modal_backdrop(Callable())
+	_auction_overlay.resized.connect(_layout_auction_modal)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_auction_overlay.add_child(center)
+	_auction_shell_margin = MarginContainer.new()
+	_auction_shell_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_auction_shell_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_auction_overlay.add_child(_auction_shell_margin)
 
-	var card: PanelContainer = PanelContainer.new()
-	card.custom_minimum_size = Vector2(620.0 if _is_touch_mode else 560.0, 0.0)
+	var h_center: HBoxContainer = HBoxContainer.new()
+	h_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	h_center.alignment = BoxContainer.ALIGNMENT_CENTER
+	h_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_auction_shell_margin.add_child(h_center)
+
+	_auction_card = PanelContainer.new()
+	_auction_card.size_flags_vertical = Control.SIZE_SHRINK_END if is_mobile else Control.SIZE_SHRINK_CENTER
+	_auction_card.custom_minimum_size = Vector2(508.0 if is_mobile else 640.0, 0.0)
 	var card_style: StyleBoxFlat = _make_panel_style("#111D17", "#F5D06F", 18, 2)
 	card_style.shadow_size = 28
 	card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.72)
-	card.add_theme_stylebox_override("panel", card_style)
-	center.add_child(card)
+	_auction_card.add_theme_stylebox_override("panel", card_style)
+	h_center.add_child(_auction_card)
 
 	var main_vb: VBoxContainer = VBoxContainer.new()
 	main_vb.add_theme_constant_override("separation", 0)
-	card.add_child(main_vb)
+	_auction_card.add_child(main_vb)
 
 	_auction_banner = PanelContainer.new()
 	var ab_sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -2715,51 +2824,95 @@ func _build_auction_modal() -> void:
 	ab_sb.corner_radius_top_right = 16
 	_auction_banner.add_theme_stylebox_override("panel", ab_sb)
 	main_vb.add_child(_auction_banner)
-	_enable_modal_drag(card, _auction_banner, _auction_overlay)
+	if not is_mobile:
+		_enable_modal_drag(_auction_card, _auction_banner, _auction_overlay)
 
 	var bm: MarginContainer = MarginContainer.new()
-	bm.add_theme_constant_override("margin_left", 22)
-	bm.add_theme_constant_override("margin_right", 22)
-	bm.add_theme_constant_override("margin_top", 14)
-	bm.add_theme_constant_override("margin_bottom", 14)
+	bm.add_theme_constant_override("margin_left", 16 if is_mobile else 22)
+	bm.add_theme_constant_override("margin_right", 16 if is_mobile else 22)
+	bm.add_theme_constant_override("margin_top", 12 if is_mobile else 14)
+	bm.add_theme_constant_override("margin_bottom", 12 if is_mobile else 14)
 	_auction_banner.add_child(bm)
 
+	var banner_hb: HBoxContainer = HBoxContainer.new()
+	banner_hb.add_theme_constant_override("separation", 10)
+	banner_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bm.add_child(banner_hb)
+
 	var b_vb: VBoxContainer = VBoxContainer.new()
-	b_vb.add_theme_constant_override("separation", 3)
-	bm.add_child(b_vb)
+	b_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_vb.add_theme_constant_override("separation", 2)
+	banner_hb.add_child(b_vb)
 
 	var hdr_tag: Label = Label.new()
-	hdr_tag.text = "LEILÃO PERIÓDICO DO PAMPA"
-	hdr_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr_tag.text = "LEILÃO DINÂMICO DO PAMPA"
+	hdr_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if _bold_font != null:
 		hdr_tag.add_theme_font_override("font", _bold_font)
-	hdr_tag.add_theme_font_size_override("font_size", _fs(11.5))
+	hdr_tag.add_theme_font_size_override("font_size", _fs(11.0))
 	hdr_tag.add_theme_color_override("font_color", Color("#FFF3C4"))
 	b_vb.add_child(hdr_tag)
 
 	_auction_title_label = Label.new()
 	_auction_title_label.text = "Terreno"
-	_auction_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_auction_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_auction_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if _bold_font != null:
 		_auction_title_label.add_theme_font_override("font", _bold_font)
-	_auction_title_label.add_theme_font_size_override("font_size", _fs(21.0))
+	_auction_title_label.add_theme_font_size_override("font_size", _fs(19.0 if is_mobile else 20.5))
 	_auction_title_label.add_theme_color_override("font_color", Color.WHITE)
 	b_vb.add_child(_auction_title_label)
 
+	_auction_clock_panel = PanelContainer.new()
+	_auction_clock_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_auction_clock_style = _make_panel_style("#10221A", "#F5D06F", 10, 2)
+	_auction_clock_style.content_margin_left = 12.0
+	_auction_clock_style.content_margin_right = 12.0
+	_auction_clock_style.content_margin_top = 6.0
+	_auction_clock_style.content_margin_bottom = 6.0
+	_auction_clock_panel.add_theme_stylebox_override("panel", _auction_clock_style)
+	banner_hb.add_child(_auction_clock_panel)
+
+	_auction_clock_label = Label.new()
+	_auction_clock_label.text = "⏱ %s" % TradeAndAuctionHelper.format_auction_clock(5.0)
+	_auction_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font != null:
+		_auction_clock_label.add_theme_font_override("font", _bold_font)
+	_auction_clock_label.add_theme_font_size_override("font_size", _fs(16.5 if is_mobile else 17.5))
+	_auction_clock_label.add_theme_color_override("font_color", Color("#FFF3C4"))
+	_auction_clock_panel.add_child(_auction_clock_label)
+
 	var body_m: MarginContainer = MarginContainer.new()
-	body_m.add_theme_constant_override("margin_left", 24)
-	body_m.add_theme_constant_override("margin_right", 24)
-	body_m.add_theme_constant_override("margin_top", 16)
-	body_m.add_theme_constant_override("margin_bottom", 20)
+	body_m.add_theme_constant_override("margin_left", 16 if is_mobile else 22)
+	body_m.add_theme_constant_override("margin_right", 16 if is_mobile else 22)
+	body_m.add_theme_constant_override("margin_top", 14)
+	body_m.add_theme_constant_override("margin_bottom", 16 if is_mobile else 18)
 	main_vb.add_child(body_m)
 
 	var vb: VBoxContainer = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 10)
 	body_m.add_child(vb)
+
+	_auction_clock_bar = ProgressBar.new()
+	_auction_clock_bar.min_value = 0.0
+	_auction_clock_bar.max_value = 5.0
+	_auction_clock_bar.value = 5.0
+	_auction_clock_bar.show_percentage = false
+	_auction_clock_bar.custom_minimum_size = Vector2(0.0, 8.0)
+	var bar_bg: StyleBoxFlat = StyleBoxFlat.new()
+	bar_bg.bg_color = Color("#0A120E")
+	bar_bg.set_corner_radius_all(4)
+	_auction_clock_bar_fill = StyleBoxFlat.new()
+	_auction_clock_bar_fill.bg_color = Color("#52B788")
+	_auction_clock_bar_fill.set_corner_radius_all(4)
+	_auction_clock_bar.add_theme_stylebox_override("background", bar_bg)
+	_auction_clock_bar.add_theme_stylebox_override("fill", _auction_clock_bar_fill)
+	vb.add_child(_auction_clock_bar)
 
 	_auction_meta_label = Label.new()
 	_auction_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_auction_meta_label.add_theme_font_size_override("font_size", _fs(13.5))
+	_auction_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auction_meta_label.add_theme_font_size_override("font_size", _fs(13.0))
 	_auction_meta_label.add_theme_color_override("font_color", Color("#BDD3C6"))
 	vb.add_child(_auction_meta_label)
 
@@ -2767,8 +2920,8 @@ func _build_auction_modal() -> void:
 	var bid_sb: StyleBoxFlat = _make_panel_style("#0B1410", "#355043", 10, 1)
 	bid_sb.content_margin_left = 14.0
 	bid_sb.content_margin_right = 14.0
-	bid_sb.content_margin_top = 12.0
-	bid_sb.content_margin_bottom = 12.0
+	bid_sb.content_margin_top = 10.0
+	bid_sb.content_margin_bottom = 10.0
 	bid_card.add_theme_stylebox_override("panel", bid_sb)
 	vb.add_child(bid_card)
 
@@ -2777,63 +2930,82 @@ func _build_auction_modal() -> void:
 	_auction_bid_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if _bold_font != null:
 		_auction_bid_label.add_theme_font_override("font", _bold_font)
-	_auction_bid_label.add_theme_font_size_override("font_size", _fs(16.0))
+	_auction_bid_label.add_theme_font_size_override("font_size", _fs(15.0 if is_mobile else 15.5))
 	_auction_bid_label.add_theme_color_override("font_color", Color("#F8D568"))
 	bid_card.add_child(_auction_bid_label)
 
 	_auction_turn_label = Label.new()
 	_auction_turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_auction_turn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_auction_turn_label.add_theme_font_size_override("font_size", _fs(14.0))
+	if _bold_font != null:
+		_auction_turn_label.add_theme_font_override("font", _bold_font)
+	_auction_turn_label.add_theme_font_size_override("font_size", _fs(13.5))
 	_auction_turn_label.add_theme_color_override("font_color", Color("#90E0EF"))
 	vb.add_child(_auction_turn_label)
 
-	var bid_row: HBoxContainer = HBoxContainer.new()
-	bid_row.add_theme_constant_override("separation", 8)
-	vb.add_child(bid_row)
+	_auction_actions_grid = GridContainer.new()
+	_auction_actions_grid.columns = 2 if is_mobile else 4
+	_auction_actions_grid.add_theme_constant_override("h_separation", 8)
+	_auction_actions_grid.add_theme_constant_override("v_separation", 8)
+	vb.add_child(_auction_actions_grid)
 
-	var btn_h: float = _bh(44.0)
-	_auction_btn_min = Button.new()
-	_auction_btn_min.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_auction_btn_min, "#227557", "#2C946E", "#185740", "#A8FF78", Color.WHITE, true, btn_h, _fs(13.0), 6.0, true)
-	_auction_btn_min.pressed.connect(func() -> void: auction_bid_submitted.emit(_auction_min_next_val))
-	bid_row.add_child(_auction_btn_min)
+	var btn_h: float = maxf(TradeAndAuctionHelper.AUCTION_MIN_TOUCH_HEIGHT, _bh(46.0)) if is_mobile else 46.0
+	var bid_fs: int = _fs(13.0 if is_mobile else 12.5)
+	var increments: Array[int] = TradeAndAuctionHelper.AUCTION_QUICK_INCREMENTS
+	var inc_20: int = increments[0] if increments.size() > 0 else 20
+	var inc_50: int = increments[1] if increments.size() > 1 else 50
+	var inc_100: int = increments[2] if increments.size() > 2 else 100
 
 	_auction_btn_20 = Button.new()
-	_auction_btn_20.text = "+P$ 20"
+	_auction_btn_20.text = "+P$ %d" % inc_20
 	_auction_btn_20.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_auction_btn_20, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, btn_h, _fs(12.5), 6.0, true)
+	_apply_button_theme(_auction_btn_20, "#227557", "#2C946E", "#185740", "#A8FF78", Color.WHITE, true, btn_h, bid_fs, 8.0, true)
+	_auction_btn_20.custom_minimum_size = Vector2(0.0, btn_h)
+	if not is_mobile:
+		_auction_btn_20.tooltip_text = "Dar lance rápido +P$ %d [1]" % inc_20
 	_auction_btn_20.pressed.connect(func() -> void:
-		var base_b: int = _auction_cur_bid_val if _auction_cur_bid_val > 0 else _auction_min_next_val
-		auction_bid_submitted.emit(base_b + 20)
+		if _auction_quick_vals.size() > 0:
+			auction_bid_submitted.emit(_auction_quick_vals[0])
 	)
-	bid_row.add_child(_auction_btn_20)
+	_auction_actions_grid.add_child(_auction_btn_20)
 
 	_auction_btn_50 = Button.new()
-	_auction_btn_50.text = "+P$ 50"
+	_auction_btn_50.text = "+P$ %d" % inc_50
 	_auction_btn_50.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_auction_btn_50, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, btn_h, _fs(12.5), 6.0, true)
+	_apply_button_theme(_auction_btn_50, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, btn_h, bid_fs, 8.0, true)
+	_auction_btn_50.custom_minimum_size = Vector2(0.0, btn_h)
+	if not is_mobile:
+		_auction_btn_50.tooltip_text = "Dar lance rápido +P$ %d [2]" % inc_50
 	_auction_btn_50.pressed.connect(func() -> void:
-		var base_b: int = _auction_cur_bid_val if _auction_cur_bid_val > 0 else _auction_min_next_val
-		auction_bid_submitted.emit(base_b + 50)
+		if _auction_quick_vals.size() > 1:
+			auction_bid_submitted.emit(_auction_quick_vals[1])
 	)
-	bid_row.add_child(_auction_btn_50)
+	_auction_actions_grid.add_child(_auction_btn_50)
 
 	_auction_btn_100 = Button.new()
-	_auction_btn_100.text = "+P$ 100"
+	_auction_btn_100.text = "+P$ %d" % inc_100
 	_auction_btn_100.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_auction_btn_100, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, btn_h, _fs(12.5), 6.0, true)
+	_apply_button_theme(_auction_btn_100, "#1D4434", "#275C46", "#143025", "#52B788", Color("#D8FFE8"), false, btn_h, bid_fs, 8.0, true)
+	_auction_btn_100.custom_minimum_size = Vector2(0.0, btn_h)
+	if not is_mobile:
+		_auction_btn_100.tooltip_text = "Dar lance rápido +P$ %d [3]" % inc_100
 	_auction_btn_100.pressed.connect(func() -> void:
-		var base_b: int = _auction_cur_bid_val if _auction_cur_bid_val > 0 else _auction_min_next_val
-		auction_bid_submitted.emit(base_b + 100)
+		if _auction_quick_vals.size() > 2:
+			auction_bid_submitted.emit(_auction_quick_vals[2])
 	)
-	bid_row.add_child(_auction_btn_100)
+	_auction_actions_grid.add_child(_auction_btn_100)
 
 	_auction_btn_pass = Button.new()
-	_auction_btn_pass.text = "Desistir do Leilão"
-	_apply_button_theme(_auction_btn_pass, "#4A2124", "#662D31", "#331618", "#FF758F", Color("#FFE8E8"), false, _bh(42.0), _fs(13.5), 10.0, true)
+	_auction_btn_pass.text = "Pular"
+	_auction_btn_pass.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_auction_btn_pass, "#4A2124", "#662D31", "#331618", "#FF758F", Color("#FFE8E8"), false, btn_h, _fs(13.5), 8.0, true)
+	_auction_btn_pass.custom_minimum_size = Vector2(0.0, btn_h)
+	if not is_mobile:
+		_auction_btn_pass.tooltip_text = "Pular este leilão [P]"
 	_auction_btn_pass.pressed.connect(func() -> void: auction_pass_submitted.emit())
-	vb.add_child(_auction_btn_pass)
+	_auction_actions_grid.add_child(_auction_btn_pass)
+
+	_layout_auction_modal()
 
 func refresh_auction_modal(auction_data: Dictionary, local_player_id: int, is_online: bool) -> void:
 	if _auction_overlay == null:
@@ -2842,14 +3014,42 @@ func refresh_auction_modal(auction_data: Dictionary, local_player_id: int, is_on
 		hide_auction_modal()
 		return
 
-	var tile_name: String = str(auction_data.get("tile_name", "Terreno"))
-	var base_price: int = int(auction_data.get("tile_price", 0))
-	var min_open: int = int(auction_data.get("min_bid", 20))
+	_auction_last_local_pid = local_player_id
+	_auction_last_is_online = is_online
+	_auction_has_viewer_ctx = true
+
+	var is_mobile: bool = _is_mobile_auction_ui()
+	_layout_auction_modal()
+
+	var prop_id: int = int(auction_data.get("property_id", auction_data.get("tile_index", -1)))
+	var fallback_tile: Dictionary = _cached_tiles[prop_id] if (prop_id >= 0 and prop_id < _cached_tiles.size()) else {}
+
+	var tile_name: String = str(auction_data.get("tile_name", ""))
+	if tile_name == "":
+		tile_name = str(fallback_tile.get("name", "Terreno"))
+	var base_price: int = int(auction_data.get("tile_price", fallback_tile.get("price", 100)))
+	var min_open: int = int(auction_data.get("min_bid", TradeAndAuctionHelper.auction_opening_bid(base_price)))
 	var cur_bid: int = int(auction_data.get("current_bid", 0))
+	var high_id: int = int(auction_data.get("highest_bidder_id", -1))
 	var high_name: String = str(auction_data.get("highest_bidder_name", ""))
 	var seller_id: int = int(auction_data.get("seller_id", -1))
 	var seller_name: String = str(auction_data.get("seller_name", ""))
-	var color_hex: String = str(auction_data.get("color_hex", "#2D5248"))
+	var color_hex: String = str(auction_data.get("color_hex", fallback_tile.get("color", "#2D5248")))
+	if color_hex == "":
+		color_hex = "#2D5248"
+	var time_rem: float = maxf(0.0, float(auction_data.get("time_remaining_seconds", 5.0)))
+	var allied_winning: bool = bool(auction_data.get("is_allied_winning", false))
+
+	var high_team_name: String = ""
+	if high_id >= 0:
+		for p: Dictionary in _cached_players:
+			if int(p.get("id", -1)) == high_id:
+				if high_name == "":
+					var raw_hn: String = str(p.get("name", "Estanceiro"))
+					high_name = ("%s [BOT]" % raw_hn) if bool(p.get("is_bot", false)) else raw_hn
+				if int(p.get("team_id", -1)) >= 0:
+					high_team_name = str(p.get("team_name", ""))
+				break
 
 	var ab_sb: StyleBoxFlat = StyleBoxFlat.new()
 	ab_sb.bg_color = Color(color_hex)
@@ -2857,60 +3057,108 @@ func refresh_auction_modal(auction_data: Dictionary, local_player_id: int, is_on
 	ab_sb.corner_radius_top_right = 16
 	_auction_banner.add_theme_stylebox_override("panel", ab_sb)
 	_auction_title_label.text = tile_name
+
+	# Relógio regressivo de 5.0s com destaque visual nos últimos 2.0s
+	var is_urgent: bool = time_rem <= 2.0
+	if _auction_clock_label != null:
+		_auction_clock_label.text = "⏱ %s" % TradeAndAuctionHelper.format_auction_clock(time_rem)
+		_auction_clock_label.add_theme_color_override("font_color", Color("#FFE3E3") if is_urgent else Color("#FFF3C4"))
+	if _auction_clock_style != null:
+		_auction_clock_style.bg_color = Color("#54161B") if is_urgent else Color("#10221A")
+		_auction_clock_style.border_color = Color("#FF6B6B") if is_urgent else Color("#F5D06F")
+	if _auction_clock_bar != null:
+		_auction_clock_bar.value = clampf(time_rem, 0.0, 5.0)
+	if _auction_clock_bar_fill != null:
+		_auction_clock_bar_fill.bg_color = Color("#FF6B6B") if is_urgent else Color("#52B788")
+
 	var seller_prefix: String = ("Vendedor: %s • " % seller_name) if (seller_id >= 0 and seller_name != "") else ""
-	_auction_meta_label.text = "%sTabela: %s • Lance mínimo inicial: %s" % [seller_prefix, _format_brl(base_price), _format_brl(min_open)]
-	var high_id: int = int(auction_data.get("highest_bidder_id", -1))
-	var high_team_name: String = ""
-	if high_id >= 0:
-		for p: Dictionary in _cached_players:
-			if int(p.get("id", -1)) == high_id and int(p.get("team_id", -1)) >= 0:
-				high_team_name = str(p.get("team_name", ""))
-				break
-	var status_line: String = TradeAndAuctionHelper.format_auction_status(cur_bid, min_open, high_name)
+	_auction_meta_label.text = "%sTabela: %s • Lance inicial (50%%): %s" % [seller_prefix, _format_brl(base_price), _format_brl(min_open)]
+
+	var status_line: String = TradeAndAuctionHelper.format_auction_status(cur_bid, min_open, high_name, time_rem)
 	if high_team_name != "" and cur_bid > 0:
 		status_line += "\nEquipe %s na liderança — aliados não disputam contra o colega." % high_team_name
 	_auction_bid_label.text = status_line
 
 	_auction_cur_bid_val = cur_bid
 	_auction_min_next_val = min_open if cur_bid <= 0 else (cur_bid + 10)
+	_auction_quick_vals = TradeAndAuctionHelper.auction_quick_bid_amounts(_auction_cur_bid_val, _auction_min_next_val)
+
 	var elig: Array = auction_data.get("eligible_ids", [])
+	var passed_ids: Array = auction_data.get("passed_ids", [])
 	var t_idx: int = clampi(int(auction_data.get("turn_bidder_index", 0)), 0, maxi(0, elig.size() - 1))
 	var bidder_id: int = int(elig[t_idx]) if not elig.is_empty() else -1
 
 	var bidder_name: String = "Estanceiro"
 	var bidder_is_bot: bool = false
 	var bidder_money: int = 0
+	var found_bidder: bool = false
 	for p: Dictionary in _cached_players:
 		if int(p.get("id", -1)) == bidder_id:
 			bidder_name = str(p.get("name", "Estanceiro"))
 			bidder_is_bot = bool(p.get("is_bot", false))
 			bidder_money = int(p.get("money", 0))
+			found_bidder = true
 			break
 
-	var can_local_act: bool = (bidder_id >= 0 and not bidder_is_bot)
-	if is_online:
-		can_local_act = can_local_act and (bidder_id == local_player_id)
-
-	if bidder_is_bot:
-		_auction_turn_label.text = "Vez de %s [BOT] decidir o lance..." % bidder_name
-	elif can_local_act:
-		_auction_turn_label.text = "Sua vez (%s • Saldo: %s): cubra ou desista!" % [bidder_name, _format_brl(bidder_money)]
+	var can_local_act: bool = false
+	if elig.is_empty() and not found_bidder and _cached_players.is_empty():
+		can_local_act = not allied_winning
+		bidder_money = 999999
 	else:
-		_auction_turn_label.text = "Aguardando lance de %s..." % bidder_name
+		can_local_act = (bidder_id >= 0 and not bidder_is_bot)
+		if is_online:
+			can_local_act = can_local_act and (bidder_id == local_player_id)
 
-	var base_b: int = _auction_cur_bid_val if _auction_cur_bid_val > 0 else _auction_min_next_val
-	var bid_20: int = base_b + 20
-	var bid_50: int = base_b + 50
-	var bid_100: int = base_b + 100
-	_auction_btn_min.text = ("Abrir %s" if cur_bid <= 0 else "Cobrir %s") % _format_brl(_auction_min_next_val)
-	_auction_btn_20.text = "+20 (%s)" % _format_brl(bid_20)
-	_auction_btn_50.text = "+50 (%s)" % _format_brl(bid_50)
-	_auction_btn_100.text = "+100 (%s)" % _format_brl(bid_100)
-	_auction_btn_min.disabled = (not can_local_act) or (bidder_money < _auction_min_next_val)
-	_auction_btn_20.disabled = (not can_local_act) or (bidder_money < bid_20)
-	_auction_btn_50.disabled = (not can_local_act) or (bidder_money < bid_50)
-	_auction_btn_100.disabled = (not can_local_act) or (bidder_money < bid_100)
-	_auction_btn_pass.disabled = not can_local_act
+	var allow_actions: bool = can_local_act and (not allied_winning)
+
+	if allied_winning:
+		_auction_turn_label.add_theme_color_override("font_color", Color("#7BF1A8"))
+		if high_team_name != "":
+			_auction_turn_label.text = "Sua equipe (%s) já lidera o lote — lances e Pular bloqueados." % high_team_name
+		else:
+			_auction_turn_label.text = "Sua equipe / você já lidera o lote — aguardando o relógio zerar!"
+	elif allow_actions:
+		_auction_turn_label.add_theme_color_override("font_color", Color("#F8E5A8") if is_urgent else Color("#90E0EF"))
+		var base_hint: String = ("Base 50%% (%s) + incremento" % _format_brl(min_open)) if cur_bid <= 0 else "Cada lance reinicia 5.0s"
+		_auction_turn_label.text = "Seu saldo (%s): %s • %s" % [bidder_name, _format_brl(bidder_money), base_hint]
+	elif local_player_id >= 0 and (local_player_id in passed_ids):
+		_auction_turn_label.add_theme_color_override("font_color", Color("#BDD3C6"))
+		_auction_turn_label.text = "Você pulou este lote • Aguardando encerramento do relógio..."
+	elif bidder_is_bot:
+		_auction_turn_label.add_theme_color_override("font_color", Color("#90E0EF"))
+		_auction_turn_label.text = "Estanceiros [BOT] avaliando o lote antes do martelo..."
+	else:
+		_auction_turn_label.add_theme_color_override("font_color", Color("#90E0EF"))
+		_auction_turn_label.text = "Aguardando lances de %s..." % bidder_name
+
+	var increments: Array[int] = TradeAndAuctionHelper.AUCTION_QUICK_INCREMENTS
+	var bid_20: int = _auction_quick_vals[0] if _auction_quick_vals.size() > 0 else (_auction_min_next_val + 20)
+	var bid_50: int = _auction_quick_vals[1] if _auction_quick_vals.size() > 1 else (_auction_min_next_val + 50)
+	var bid_100: int = _auction_quick_vals[2] if _auction_quick_vals.size() > 2 else (_auction_min_next_val + 100)
+	var inc_20: int = increments[0] if increments.size() > 0 else 20
+	var inc_50: int = increments[1] if increments.size() > 1 else 50
+	var inc_100: int = increments[2] if increments.size() > 2 else 100
+
+	_auction_btn_20.text = TradeAndAuctionHelper.format_quick_bid_label(inc_20, bid_20)
+	_auction_btn_50.text = TradeAndAuctionHelper.format_quick_bid_label(inc_50, bid_50)
+	_auction_btn_100.text = TradeAndAuctionHelper.format_quick_bid_label(inc_100, bid_100)
+	_auction_btn_pass.text = "Pular"
+
+	if is_mobile:
+		var min_touch_h: float = maxf(TradeAndAuctionHelper.AUCTION_MIN_TOUCH_HEIGHT, _bh(46.0))
+		_auction_btn_20.custom_minimum_size.y = min_touch_h
+		_auction_btn_50.custom_minimum_size.y = min_touch_h
+		_auction_btn_100.custom_minimum_size.y = min_touch_h
+		_auction_btn_pass.custom_minimum_size.y = min_touch_h
+		_auction_btn_20.tooltip_text = ""
+		_auction_btn_50.tooltip_text = ""
+		_auction_btn_100.tooltip_text = ""
+		_auction_btn_pass.tooltip_text = ""
+
+	_auction_btn_20.disabled = (not allow_actions) or (bidder_money < bid_20)
+	_auction_btn_50.disabled = (not allow_actions) or (bidder_money < bid_50)
+	_auction_btn_100.disabled = (not allow_actions) or (bidder_money < bid_100)
+	_auction_btn_pass.disabled = not allow_actions
 
 	_auction_overlay.move_to_front()
 	_auction_overlay.visible = true
@@ -3123,10 +3371,11 @@ func _build_help_modal() -> void:
 	tips_vbox.add_theme_constant_override("separation", 10)
 	tips_panel.add_child(tips_vbox)
 
+	var is_mobile_help: bool = _is_mobile_auction_ui()
 	var controls_text: String = (
-		"Toque em qualquer casa do tabuleiro para abrir a Carta do Lote; arraste com 1 dedo para mover a câmera, faça pinça para zoom e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
-		if _is_touch_mode
-		else "Clique em qualquer casa para abrir a Carta do Lote ou nos dados 3D para rolar. Câmera: arraste com o mouse, use o scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Negociar • [F] Fiança • [L] Carta Livre."
+		"Lobby touch-first em 3 etapas com alvos amplos e sem rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote, use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
+		if is_mobile_help
+		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa (Carta do Lote) ou nos dados 3D para rolar. Câmera: arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Negociar • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
 	)
 
 	var rules_items: Array[Array] = [
@@ -3134,10 +3383,10 @@ func _build_help_modal() -> void:
 		["2. Modo de Times (2x2, 3x3 e 2x2x2)", "Dispute em duplas 2x2 (4 jogadores), trios 3x3 (6 jogadores) ou 3 duplas 2x2x2 (6 jogadores: Maragatos, Chimangos e Farrapos). Cada integrante move seu próprio peão com a cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, cartas de manutenção cobram da equipe e aliados não disputam leilão contra o próprio time."],
 		["3. Economia, Monopólios & Obras", "Saldo inicial padrão de P$ 2.558 (Pilas, ajustável nas Regras da Casa), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
 		["4. Companhias, Hipotecas & Liquidação", "Companhias cobram (soma dos dados × fator 40x ou 50x). Hipotecar exige lote sem construções; desipotecar custa +10%. Em dívida, abra a Carteira para liquidar imóveis/obras ou declare falência (ou passe a vaga para [BOT] pelo Menu da Partida)."],
-		["5. Feriadão 20 de Setembro, Cartas & Leilões", "Parar na Casa 20 convoca um Leilão Farroupilha (se houver lote livre e quórum) ou realiza Rateio de Chimarrão (P$ 20). O baralho 'Sorte ou Azar, Tchê!' traz 24 cartas temáticas. Pela Carta do Lote, também é possível leiloar escritura própria livre (1 por turno) ou negociar escrituras com Parceria Campeira (3 rodadas sem aluguel)."],
+		["5. Feriadão 20 de Setembro, Cartas & Leilão Dinâmico", "Todo leilão (recusa de compra, periódico, Casa 20 ou escritura própria livre 1x por turno) abre com lance inicial em 50% do valor de tabela e relógio regressivo de 5.0s reiniciado a cada lance válido (anti-snipe). Dê lances rápidos (+P$ 20, +P$ 50, +P$ 100) ou toque em Pular; quando você ou seu aliado já lidera o lote, os botões ficam protegidos. Na Casa 20 sem quórum de leilão, ocorre Rateio de Chimarrão (P$ 20). O baralho 'Sorte ou Azar, Tchê!' traz 24 cartas temáticas e a Feira permite Parceria Campeira (3 rodadas sem aluguel)."],
 		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria (com Destaques do Galpão ao final da partida)."],
 		["7. Multiplayer & Reações Gaúchas", "Jogue offline contra [BOT]s secretos, via P2P LAN (IP/porta 7777) ou Servidor Web multiplataforma com código de sala e Reações Gaúchas em tempo real ('Bah!', 'Tchê!', 'Barbaridade!', 'Capaz!', 'Baita negócio!'). Apenas o Host configura regras e equipe; se um convidado cair, um [BOT] assume e permite reconexão sem travar a mesa."],
-		["8. Controles & Câmera", controls_text]
+		["8. Lobby, Controles & Câmera", controls_text]
 	]
 
 	for entry: Array in rules_items:
@@ -3160,7 +3409,7 @@ func _build_help_modal() -> void:
 		tips_vbox.add_child(item_vb)
 
 	var btn_ok: Button = Button.new()
-	btn_ok.text = "Entendi" if _is_touch_mode else "Entendi [ESC]"
+	btn_ok.text = "Entendi" if is_mobile_help else "Entendi [ESC]"
 	_apply_button_theme(btn_ok, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), true, _bh(44.0), _fs(14.5), 14.0, true)
 	btn_ok.pressed.connect(hide_help_modal)
 	vbox.add_child(btn_ok)
@@ -4602,6 +4851,8 @@ func apply_preferences(prefs: Dictionary) -> void:
 	var scale_key: String = str(_prefs_cache.get("ui_comfort_scale", "normal"))
 	_comfort_text_scale = 1.14 if scale_key == "large" else 1.0
 	_show_event_toasts = bool(_prefs_cache.get("show_event_toasts", true))
+	if _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("set_toasts_enabled", _show_event_toasts)
 	_cached_cam_follow = bool(_prefs_cache.get("camera_follow", true))
 	_refresh_cam_follow_button()
 	_refresh_sound_button()
@@ -5708,6 +5959,9 @@ func reset_hud_state() -> void:
 	_portfolio_open_pid = -1
 	_portfolio_filter = "all"
 	_portfolio_last_info.clear()
+	_auction_last_local_pid = -1
+	_auction_last_is_online = false
+	_auction_has_viewer_ctx = false
 	_cached_houses_left = 32
 	_cached_hotels_left = 12
 	_cached_is_bot_turn = false
@@ -5944,6 +6198,8 @@ func _render_filtered_log() -> void:
 
 func clear_log() -> void:
 	_log_entries.clear()
+	if _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("reset_tracking")
 	if _log_label != null:
 		_log_label.text = ""
 	if _ticker_label != null:
@@ -6019,6 +6275,9 @@ func refresh_hud(
 	var live_vp_size: Vector2 = _get_effective_viewport_size()
 	if live_vp_size.x >= 320.0 and live_vp_size.y >= 240.0 and not live_vp_size.is_equal_approx(_last_layout_vp_size):
 		_update_responsive_layout()
+	if _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("set_fallback_rect", _last_board_rect)
+		_floating_spawner.call("sync_players_balances", players)
 
 	var has_active: bool = current_idx >= 0 and current_idx < players.size()
 	var active_money: int = 0

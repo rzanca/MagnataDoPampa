@@ -13,6 +13,34 @@ const ACCENT_DANGER: String = "#FF758F"
 const TEXT_PRIMARY: String = "#FFFDF5"
 const TEXT_MUTED: String = "#BDD3C6"
 
+# --- Design System Setup/Lobby (docs/ui_specs/setup_lobby) ---
+const DS_PRIMARY: String = "#D4A017"
+const DS_PRIMARY_HOVER: String = "#E5B32B"
+const DS_ON_PRIMARY: String = "#1A1412"
+const DS_SECONDARY: String = "#8A1C14"
+const DS_SURFACE: String = "#132519"
+const DS_SURFACE_DIM: String = "#1A1412"
+const DS_SURFACE_LOW: String = "#1E2D22"
+const DS_SURFACE_HIGH: String = "#223428"
+const DS_ON_SURFACE: String = "#EAEAEA"
+const DS_ON_SURFACE_VARIANT: String = "#B6CCBA"
+const DS_OUTLINE: String = "#3A4D3E"
+const DS_OUTLINE_VARIANT: String = "#4F6354"
+const DS_RADIUS_MIN: int = 6
+const DS_RADIUS_MAX: int = 10
+const TOUCH_MIN_HEIGHT: float = 44.0
+const TOUCH_CTA_HEIGHT: float = 62.0
+
+## Limita o raio de borda à escala do design system (6px a 10px).
+static func ds_radius(radius: int) -> int:
+	return clampi(radius, DS_RADIUS_MIN, DS_RADIUS_MAX)
+
+## Garante alvo tátil mínimo (>= 44px) quando o perfil é mobile.
+static func touch_min_size(min_size: Vector2, is_touch: bool) -> Vector2:
+	if not is_touch:
+		return min_size
+	return Vector2(min_size.x, maxf(min_size.y, TOUCH_MIN_HEIGHT))
+
 static func create_bold_font() -> SystemFont:
 	var font: SystemFont = SystemFont.new()
 	font.font_names = PackedStringArray(["Segoe UI", "Roboto", "Arial", "Liberation Sans", "sans-serif"])

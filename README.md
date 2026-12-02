@@ -150,7 +150,7 @@ Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + me
 
 - **Carta do Lote Unificada:** clique/toque em qualquer casa do tabuleiro 3D/2D (ou navegue entre lotes irmãos do mesmo grupo de cor) para ver aluguéis detalhados, construir/vender, hipotecar/desipotecar `+10%`, ofertar em troca ou iniciar um **Leilão de Escritura Própria** (sem construções e sem hipoteca, 1 por turno).
 - **Carrinho de Obras:** planeje construções em lote para todos os seus monopólios (e da equipe) simulando o custo em Pilas e o consumo do estoque do banco antes de confirmar tudo de uma só vez.
-- **Leilões / Acampamento de Remates:** ocorrem ao colocar escritura própria à venda, nos leilões periódicos ou no **Feriadão de 20 de Setembro** (Casa `20` — caso haja lote livre e quórum, senão acontece o *Rateio de Chimarrão* de `P$ 20` sem inflacionar o caixa). Incrementos exatos de lance (`Mínimo`, `+20`, `+50`, `+100`) com proteção anti-disputa entre aliados.
+- **Leilão Dinâmico (5s Anti-Snipe):** acionado ao recusar compra (quando ativo), nos leilões periódicos, ao ofertar escritura própria livre ou no **Feriadão de 20 de Setembro** (Casa `20` — caso haja lote livre e quórum, senão acontece o *Rateio de Chimarrão* de `P$ 20` sem inflacionar o caixa). Todo remate abre com **lance inicial de `50%`** do valor de tabela, **relógio regressivo de `5.0s`** reiniciado a cada lance válido (destaque visual nos últimos `2.0s`), **4 ações diretas** (`+P$ 20`, `+P$ 50`, `+P$ 100` e `Pular`) e **proteção de equipe** (desabilita lances e `Pular` quando você ou seu aliado já lidera o lote).
 - **Feira de Negócios e Parcerias Campeiras:** negocie escrituras + ajuste em Pilas com adversários, incluindo a opção de **Parceria Campeira** (isenção mútua de aluguel por `3` rodadas).
 - **Bots com Sigilo (`[BOT]`):** 5 arquétipos táticos ocultos em `core/BotAI.gd` (`AGRESSIVO`, `CONSERVADOR`, `MONOPOLISTA`, `IMOBILIARIO`, `ESPECULADOR`), jamais revelados no HUD, logs ou rede — exibidos apenas como `[BOT]`.
 - **Missões Secretas, Troféus & Destaques do Galpão:** objetivos individuais secretos (`+600 Pilas` na *Estância Dinâmica* / *Tropeiro Express*), **6 Troféus persistentes** em `user://achievements.cfg` (*Primeiro Galpão*, *Martelo de Ouro*, *Pacto de Galpão*, *Rei da Safra*, *Esquadrão Campeiro* e *Soberano das Estações*) e **Destaques do Galpão** com estatísticas da partida no pódio final.
@@ -175,14 +175,15 @@ A camada de visualização adapta-se automaticamente via `PlatformConfig` (`MAGN
 
 ### Windows Desktop (`ui/desktop/`)
 - **Abertura & Loading:** splash nativo + `IntroScreen` pulável (configurável em *Ajustes → Introdução Inicial*) e tela de loading progressiva (`MatchLoadingOverlay`) enquanto o tabuleiro 3D é construído de forma assíncrona.
+- **Setup/Lobby Repaginado:** wizard centralizado em 3 etapas com descrições dinâmicas dos modos e navegação ágil por teclado (`[Espaço]` avança etapas, `[Enter]` inicia a peleia e `[ESC]` retorna).
 - Resolução nativa `1920x1080` com opção em **Ajustes** de alternar **Janela / Sem Bordas / Tela Cheia**, resoluções e qualidade 3D (`Baixa`, `Média`, `Alta`).
-- Tabuleiro 3D amplo à esquerda com barra lateral enxuta (`Estanceiros` e `Diário` com filtros), barra rápida superior e dock de ações com atalhos de teclado.
+- Tabuleiro 3D amplo à esquerda com barra lateral enxuta (`Estanceiros` e `Diário` com filtros), barra rápida superior, painel de **Leilão Dinâmico** em 4 colunas e dock de ações com atalhos de teclado.
 - **Launcher renovado (`960x560`):** `MagnataDoPampaLauncher.exe` em layout de 2 colunas com badge de estado, notas de release, atalhos rápidos e atualização em 1 clique com verificação SHA-256 via GitHub Releases, fechando automaticamente ao abrir `MagnataDoPampa.exe`.
 
 ### Android Mobile-First (`ui/android/`)
 - **Escala lógica nativa em retrato (`540x960` com expansão proporcional):** garante legibilidade nítida (`~2x DPI` em telas `1080x2400`) e zero texto microscópico.
-- **Lobby em 3 etapas em tela cheia:** topo com banner temático, cartões verticais táteis (`82px`), explicação comparativa dos modos + toggles opcionais da Estância Dinâmica, opções avançadas STUN/TURN recolhidas por padrão e CTAs inferiores amplos (`62px`).
-- **HUD em 3 zonas com Tabuleiro Centralizado:** barra rápida de ícones + informações de turno no **topo**, tabuleiro 3D/2D amplo e **centralizado no meio da tela**, e abas compactas (`Estanceiros`/`Diário`) + dock do polegar fixo **em baixo**, além de modais centralizados proporcionais e Galeria de Troféus com 6 artes exclusivas.
+- **Setup/Lobby *Touch-First* em 3 etapas:** topo com banner temático, cartões verticais táteis (`82px`), explicação comparativa dos modos + toggles opcionais da Estância Dinâmica, opções avançadas STUN/TURN recolhidas por padrão, CTAs inferiores amplos (`62px`) e zero rótulos de atalhos de teclado.
+- **HUD em 3 zonas + Leilão na Zona do Polegar:** barra rápida de ícones + informações de turno no **topo**, tabuleiro 3D/2D amplo e **centralizado no meio da tela**, abas compactas (`Estanceiros`/`Diário`) + dock do polegar fixo **em baixo**, e **Leilão Dinâmico** ancorado na base da tela com 4 botões táteis amplos (`>= 48px`: `+P$ 20`, `+P$ 50`, `+P$ 100` e `Pular`).
 - **Tutorial inicial de 4 passos** em toque e **Guia Completo rolável**, reexibíveis em *Ajustes* / *Regras*.
 
 ---
@@ -210,21 +211,23 @@ python .\tools\audio\generate_gemini_audio.py
 ### Teclado e Mouse (Desktop)
 | Atalho | Ação |
 |---|---|
-| `Espaço` / `Enter` | Rolar dados ou encerrar turno na fase de gestão |
+| `Espaço` / `Enter` / `Esc` *(Lobby)* | Avançar etapa (`Espaço`), iniciar partida (`Enter`) ou voltar etapa (`Esc`) na tela de Setup |
+| `Espaço` / `Enter` *(Partida)* | Rolar dados ou encerrar turno na fase de gestão |
 | `C` / `R` | Comprar ou Recusar propriedade disponível |
 | `E` | Encerrar turno |
 | `F` / `L` | Pagar Fiança (`P$ 50`) ou usar carta *Sair Livre do Xadrez* |
 | `N` | Abrir Negociação / Feira de Negócios |
+| `1` / `2` / `3` e `P` *(Leilão)* | Lances rápidos (`+P$ 20`, `+P$ 50`, `+P$ 100`) ou `Pular` no Leilão Dinâmico |
 | `Tab` | Alternar câmera **3D Isométrica ↔ 2D de Conferência** |
 | `Q` / `←` e `W` / `→` | Girar câmera 3D do tabuleiro em passos |
 | `X` / `Home` | Centralizar / Resetar foco da câmera |
-| `Esc` | Fechar modal aberto |
+| `Esc` | Fechar modal aberto ou abrir Menu da Partida |
 | **Mouse / Scroll** | Arraste para mover a câmera, roda do mouse para zoom e clique no dado central ou em qualquer casa para interagir |
 
 ### Gestos Táteis (Android)
 - **Arrastar com 1 dedo:** navegar pelo tabuleiro 3D/2D.
 - **Pinça (2 dedos):** zoom suave no tabuleiro.
-- **Toque curto:** selecionar qualquer casa (Carta do Lote) ou tocar nos dados 3D / botão `Rolar`.
+- **Toque curto:** selecionar qualquer casa (Carta do Lote), tocar nos dados 3D / botão `Rolar` ou acionar os 4 botões rápidos (`>= 48px`) na zona inferior durante o **Leilão Dinâmico**.
 
 ---
 

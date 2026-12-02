@@ -10,6 +10,7 @@
 .gamedev_ai/
 addons/gamedev_ai/
 docs/BACKLOG.json
+docs/notebooklm_bundle/
 
 # Saidas de build e artefatos binarios (nao versionar no GitHub)
 builds/

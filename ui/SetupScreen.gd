@@ -289,10 +289,10 @@ func _make_box(bg_hex: String, border_hex: String, radius: int = 12, border_w: i
 	sb.bg_color = Color(bg_hex)
 	sb.border_color = Color(border_hex)
 	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
+	sb.set_corner_radius_all(UIStyleTokens.ds_radius(radius))
 	if shadow > 0:
-		sb.shadow_size = shadow
-		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+		sb.shadow_size = mini(shadow, 8)
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.30)
 	return sb
 
 func _style_button(
@@ -307,7 +307,7 @@ func _style_button(
 	radius: int = 10,
 	border_w: int = 1
 ) -> void:
-	btn.custom_minimum_size = min_size
+	btn.custom_minimum_size = UIStyleTokens.touch_min_size(min_size, _is_touch_mode)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if _bold_font != null:
 		btn.add_theme_font_override("font", _bold_font)
@@ -316,7 +316,7 @@ func _style_button(
 	btn.add_theme_color_override("font_hover_color", text_col)
 	btn.add_theme_color_override("font_pressed_color", text_col)
 	btn.add_theme_stylebox_override("normal", _make_box(normal_hex, border_hex, radius, border_w))
-	btn.add_theme_stylebox_override("hover", _make_box(hover_hex, "#FFE9A8", radius, border_w))
+	btn.add_theme_stylebox_override("hover", _make_box(hover_hex, UIStyleTokens.DS_PRIMARY_HOVER, radius, border_w))
 	btn.add_theme_stylebox_override("pressed", _make_box(pressed_hex, "#FFF3C4", radius, border_w))
 	btn.add_theme_stylebox_override("focus", _make_box(hover_hex, "#F3C969", radius, maxi(2, border_w)))
 
@@ -355,7 +355,7 @@ func _build_ui() -> void:
 
 	_main_card = PanelContainer.new()
 	_main_card.custom_minimum_size = Vector2(1320.0, 760.0)
-	_main_card.add_theme_stylebox_override("panel", _make_box("#101A14", "#D4AF37", 18, 2, 26))
+	_main_card.add_theme_stylebox_override("panel", _make_box(UIStyleTokens.DS_SURFACE, UIStyleTokens.DS_PRIMARY, 10, 2, 8))
 	center.add_child(_main_card)
 
 	var card_margin: MarginContainer = MarginContainer.new()
@@ -496,7 +496,7 @@ func _build_ui() -> void:
 	crest_row.add_child(title_lbl)
 
 	var subtitle_lbl: Label = Label.new()
-	subtitle_lbl.text = "RIO GRANDE DO SUL  •  P$ 2.558 INICIAIS (PILA)"
+	subtitle_lbl.text = "Preparação da Peleia  •  Estância Central  •  P$ 2.558 iniciais (Pilas)"
 	subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle_lbl.add_theme_font_size_override("font_size", roundi(12.5 * f_scale))
 	subtitle_lbl.add_theme_color_override("font_color", Color("#A7C2B2"))
@@ -547,9 +547,9 @@ func _build_ui() -> void:
 	root_vbox.add_child(stepper_row)
 
 	var step_titles: Array[String] = [
-		"1. Modo de Jogo",
-		"2. Config & Sala",
-		"3. Jogadores & Iniciar"
+		"1. Modo de Partida",
+		"2. Regras & Conexão",
+		"3. Mesa & Estanceiros"
 	]
 	_step_pill_btns.clear()
 	for s_idx: int in range(step_titles.size()):
@@ -637,7 +637,7 @@ func _build_ui() -> void:
 
 	_btn_step1_next = Button.new()
 	_btn_step1_next.text = "Avançar: Configurar Partida →"
-	_style_button(_btn_step1_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), roundi(16.0 * f_scale), Vector2(310.0, 52.0 if not _is_touch_mode else 58.0), 12, 2)
+	_style_button(_btn_step1_next, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), roundi(16.0 * f_scale), Vector2(310.0, 52.0 if not _is_touch_mode else 58.0), 12, 2)
 	_btn_step1_next.pressed.connect(func() -> void: _set_wizard_step(1))
 	s1_cta_row.add_child(_btn_step1_next)
 
@@ -1096,7 +1096,7 @@ func _build_ui() -> void:
 
 	_btn_step2_next = Button.new()
 	_btn_step2_next.text = "Avançar: Jogadores →"
-	_style_button(_btn_step2_next, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), roundi(15.5 * f_scale), Vector2(280.0, 48.0 if not _is_touch_mode else 54.0), 12, 2)
+	_style_button(_btn_step2_next, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), roundi(15.5 * f_scale), Vector2(280.0, 48.0 if not _is_touch_mode else 54.0), 12, 2)
 	_btn_step2_next.pressed.connect(func() -> void: _set_wizard_step(2))
 	s2_nav.add_child(_btn_step2_next)
 
@@ -1203,11 +1203,11 @@ func _build_ui() -> void:
 	_btn_start.text = "Iniciar Partida"
 	_style_button(
 		_btn_start,
-		"#E5BE52",
-		"#F6D472",
-		"#CCA53A",
+		UIStyleTokens.DS_PRIMARY,
+		UIStyleTokens.DS_PRIMARY_HOVER,
+		"#B8870F",
 		"#FFF2C6",
-		Color("#101713"),
+		Color(UIStyleTokens.DS_ON_PRIMARY),
 		roundi(19.0 * f_scale),
 		Vector2(340.0 if _is_touch_mode else 340.0, 60.0 if _is_touch_mode else 52.0),
 		12,
@@ -1562,7 +1562,7 @@ func _refresh_count_buttons() -> void:
 		var n: int = MIN_PLAYERS + i
 		var active: bool = (n == _player_count)
 		if active:
-			_style_button(_count_buttons[i], "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), roundi(15.0 * f_scale), btn_sz, 9, 2)
+			_style_button(_count_buttons[i], UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), roundi(15.0 * f_scale), btn_sz, 9, 2)
 		else:
 			_style_button(_count_buttons[i], "#1D2E25", "#294034", "#15221B", "#375244", Color("#DCE8E0"), roundi(15.0 * f_scale), btn_sz, 9, 1)
 
@@ -1945,7 +1945,7 @@ func _refresh_slot_type_button(slot_idx: int) -> void:
 	else:
 		btn.disabled = false
 		if is_bot:
-			btn.text = "Bot"
+			btn.text = "[BOT]"
 			_style_button(btn, "#1B3647", "#244960", "#132733", "#4EA8DE", Color("#D8F3FF"), roundi(13.0 * f_scale), Vector2(96.0, ctrl_h), 8, 1)
 		else:
 			btn.text = "Humano"
@@ -2448,6 +2448,7 @@ func _refresh_wizard_ui() -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
 	var pill_h: float = 38.0 if _is_touch_mode else 34.0
 	var pill_fs: int = roundi(12.5 * f_scale)
+	var pill_w: float = 0.0 if _is_touch_mode else 230.0
 	var is_guest: bool = (_net_mode == 2)
 	var is_online: bool = (_net_mode != 0)
 	if is_guest:
@@ -2468,11 +2469,11 @@ func _refresh_wizard_ui() -> void:
 		var locked_guest: bool = is_guest and (i < 2)
 		sb.disabled = locked_guest
 		if active_s:
-			_style_button(sb, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), pill_fs, Vector2(180.0, pill_h), 10, 2)
+			_style_button(sb, UIStyleTokens.DS_SURFACE_HIGH, "#2C4434", "#1A2D22", UIStyleTokens.DS_PRIMARY, Color(UIStyleTokens.DS_ON_SURFACE), pill_fs, Vector2(pill_w, pill_h), 6, 2)
 		elif locked_guest:
-			_style_button(sb, "#101814", "#101814", "#101814", "#223029", Color("#5B7065"), pill_fs, Vector2(180.0, pill_h), 10, 1)
+			_style_button(sb, "#101814", "#101814", "#101814", "#223029", Color("#5B7065"), pill_fs, Vector2(pill_w, pill_h), 6, 1)
 		else:
-			_style_button(sb, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#A7BDB0"), pill_fs, Vector2(180.0, pill_h), 10, 1)
+			_style_button(sb, UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_SURFACE_HIGH, "#17261C", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE_VARIANT), pill_fs, Vector2(pill_w, pill_h), 6, 1)
 
 	var is_local_tab: bool = (_active_mode_tab == MODE_TAB_LOCAL)
 	if _net_intent_panel != null:

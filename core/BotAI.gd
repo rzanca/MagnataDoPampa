@@ -927,10 +927,23 @@ func choose_auction_bid(
 	if min_next_bid > max_willing:
 		return 0
 
-	var jump: int = 0
-	if current_bid > 0 and (profile == PROFILE_AGRESSIVO or profile == PROFILE_MONOPOLISTA) and (min_next_bid + 20) <= max_willing:
-		jump = 20
-	return mini(money, min_next_bid + jump)
+	# Incrementos rápidos do leilão (+20 / +50 / +100): agressivos sobem mais forte quando há folga de valuation.
+	if current_bid <= 0:
+		return mini(money, min_next_bid)
+	var headroom: int = max_willing - current_bid
+	var step: int = 20
+	if (profile == PROFILE_AGRESSIVO or profile == PROFILE_MONOPOLISTA) and headroom >= 200:
+		step = 100
+	elif (profile == PROFILE_AGRESSIVO or profile == PROFILE_MONOPOLISTA or profile == PROFILE_ESPECULADOR) and headroom >= 100:
+		step = 50
+	var target: int = current_bid + step
+	if target > max_willing:
+		target = min_next_bid
+	return mini(money, maxi(min_next_bid, target))
+
+# Micro-pausa humanizada de avaliação (0.6s a 1.2s) antes de cobrir ou desistir em leilão.
+func get_auction_think_delay() -> float:
+	return randf_range(0.6, 1.2)
 
 func _extract_tiles(board_state: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []

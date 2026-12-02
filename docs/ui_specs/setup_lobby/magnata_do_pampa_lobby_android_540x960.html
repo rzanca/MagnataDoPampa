@@ -1,0 +1,455 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Magnata do Pampa — Lobby Android</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- CABEÇALHO COMPACTO (64px) -->
+    <header class="sticky top-0 min-h-[64px] w-full bg-surface-dim border-b border-outline px-4 py-2 flex items-center justify-between gap-2 z-30">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDWvGHNLINfoFT1bCsFsPzbjeooGZNov_-E8PuTf9uAiI5NYYvYKFVgRracYLkYRAAXG7zEHdl0KWHDAr3lqZwqd8rTgQTdTMRK2G59HqUvL6xvrsAOEVscZ59Ld28Nb5NcjpkkwVBimeWRIbqhoA4SinQuQVEpEAIyPeWuQY9UAZwdDtQSn6nH22R2Uq_4ys8b08jbwzzI5YLh0avQ1sCMviEsiRzQroWyk164VSYr1e81Ue117g" alt="Brasão Magnata do Pampa" class="w-10 h-10 rounded-sm object-cover border border-primary shrink-0">
+        <div class="flex flex-col min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-headline text-title-lg text-on-surface leading-none truncate" data-design-text-token="title-lg">MAGNATA DO PAMPA</h1>
+            <span class="px-1.5 py-0.5 rounded-sm bg-surface-container-low border border-outline font-mono text-label-sm text-primary">v1.4</span>
+          </div>
+          <!-- Mini-stepper 3 pílulas -->
+          <div class="flex items-center gap-1.5 mt-1" role="navigation" aria-label="Etapas">
+            <button type="button" onclick="goToMobileStep(1)" id="mob-pill-1" class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-label-sm cursor-pointer">1/3</button>
+            <button type="button" onclick="goToMobileStep(2)" id="mob-pill-2" class="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline text-on-surface-variant font-mono text-label-sm cursor-pointer">2/3</button>
+            <button type="button" onclick="goToMobileStep(3)" id="mob-pill-3" class="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline text-on-surface-variant font-mono text-label-sm cursor-pointer">3/3</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ícones táteis circulares >= 48px -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Ajustes" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-surface-container-low text-on-surface border border-outline active:bg-surface-container-high cursor-pointer">
+          <span class="material-symbols-outlined text-[22px] text-primary">settings</span>
+        </button>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Guia de Regras" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-surface-container-low text-on-surface border border-outline active:bg-surface-container-high cursor-pointer">
+          <span class="material-symbols-outlined text-[22px] text-primary">menu_book</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ÁREA DE CONTEÚDO CENTRAL (Scroll Vertical Nativo) -->
+    <main class="flex-1 w-full px-4 py-5 flex flex-col gap-5">
+
+      <!-- ETAPA 1 MOBILE: MODOS EMPILHADOS -->
+      <section id="mob-step-1" class="flex flex-col gap-4">
+        <div class="flex flex-col gap-1">
+          <h2 class="font-headline text-display-lg-mobile text-on-surface" data-design-text-token="display-lg-mobile">Modo de Partida</h2>
+          <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">Toque para selecionar o formato da sua partida.</p>
+        </div>
+
+        <!-- Card Especial: Retomar Partida Salva -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-4 rounded-md bg-surface-container border border-primary flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">save</span>
+              <span class="font-body text-title-md text-on-surface" data-design-text-token="title-md">Retomar Partida Salva</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-sm bg-success text-on-success font-mono text-label-sm">Rodada 14</span>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Estância Dinâmica · 4 Estanceiros · Salvo há 12 min</p>
+          <button type="button" class="w-full min-h-[48px] rounded bg-primary text-on-primary font-body text-label-lg active:bg-primary-hover cursor-pointer">
+            <span data-design-text-token="label-lg">CONTINUAR PARTIDA</span>
+          </button>
+        </article>
+
+        <!-- 3 Cards Verticais Empilhados (min-h >= 82px) -->
+        <div class="flex flex-col gap-3">
+          <button type="button" onclick="selectMobMode(&#39;dinamica&#39;)" id="mob-mode-dinamica" class="w-full min-h-24 p-4 rounded-md bg-surface-container-high border-2 border-primary flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded bg-surface-dim border border-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">landscape</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Estância Dinâmica</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-primary text-on-primary font-body text-label-sm">Recomendado</span>
+                </div>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Draft inicial de escrituras, 4 Estações do Pampa e Missões Secretas.</span>
+              </div>
+            </div>
+            <span id="mob-radio-dinamica" class="material-symbols-outlined text-primary text-[24px] shrink-0">radio_button_checked</span>
+          </button>
+
+          <button type="button" onclick="selectMobMode(&#39;express&#39;)" id="mob-mode-express" class="w-full min-h-24 p-4 rounded-md bg-surface-container-low border border-outline flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded bg-surface-dim border border-outline flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">bolt</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Tropeiro Express</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-surface-dim border border-outline font-mono text-label-sm text-on-surface-variant">15-20 min</span>
+                </div>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">18 rodadas, 3 escrituras iniciais e leilão dinâmico obrigatório.</span>
+              </div>
+            </div>
+            <span id="mob-radio-express" class="material-symbols-outlined text-outline text-[24px] shrink-0">radio_button_unchecked</span>
+          </button>
+
+          <button type="button" onclick="selectMobMode(&#39;classico&#39;)" id="mob-mode-classico" class="w-full min-h-24 p-4 rounded-md bg-surface-container-low border border-outline flex items-center justify-between gap-3 text-left cursor-pointer">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded bg-surface-dim border border-outline flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-primary text-[24px]" aria-hidden="true">home_work</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Clássico Tradicional</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-surface-dim border border-outline font-body text-label-sm text-on-surface-variant">Puro</span>
+                </div>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Sem estações, sem draft, disputa até a falência do último estanceiro.</span>
+              </div>
+            </div>
+            <span id="mob-radio-classico" class="material-symbols-outlined text-outline text-[24px] shrink-0">radio_button_unchecked</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ETAPA 2 MOBILE: ACORDEONS COLAPSÁVEIS + SEGMENTADOS + SWITCHES -->
+      <section id="mob-step-2" class="hidden flex-col gap-4">
+        <div class="flex flex-col gap-1">
+          <h2 class="font-headline text-display-lg-mobile text-on-surface" data-design-text-token="display-lg-mobile">Regras &amp; Conexão</h2>
+          <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">Ajuste o tipo de sala e as regras econômicas.</p>
+        </div>
+
+        <!-- Acordeon 1: Tipo de Sala -->
+        <div class="rounded-md bg-surface-container-low border border-outline overflow-hidden">
+          <button type="button" onclick="toggleAccordion(&#39;acc-sala&#39;)" class="w-full min-h-14 px-4 py-3 flex items-center justify-between gap-2 text-left cursor-pointer">
+            <span class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Modo de Conexão</span>
+            <span class="material-symbols-outlined text-primary text-[24px]">expand_more</span>
+          </button>
+          <div id="acc-sala" class="px-4 pb-4 flex flex-col gap-3">
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" onclick="selectMobRoom(&#39;local&#39;)" id="mob-room-local" class="min-h-12 px-2 py-2 rounded bg-primary text-on-primary font-body text-label-md cursor-pointer">Local</button>
+              <button type="button" onclick="selectMobRoom(&#39;lan&#39;)" id="mob-room-lan" class="min-h-12 px-2 py-2 rounded bg-surface-dim border border-outline text-on-surface-variant font-body text-label-md cursor-pointer">LAN ENet</button>
+              <button type="button" onclick="selectMobRoom(&#39;wss&#39;)" id="mob-room-wss" class="min-h-12 px-2 py-2 rounded bg-surface-dim border border-outline text-on-surface-variant font-body text-label-md cursor-pointer">Web WSS</button>
+            </div>
+            <p id="mob-room-desc" class="font-body text-body-sm text-on-surface-variant">Passa-e-Joga no mesmo aparelho com transição segura de turno.</p>
+          </div>
+        </div>
+
+        <!-- Acordeon 2: Regras da Casa -->
+        <div class="rounded-md bg-surface-container-low border border-outline overflow-hidden">
+          <button type="button" onclick="toggleAccordion(&#39;acc-regras&#39;)" class="w-full min-h-14 px-4 py-3 flex items-center justify-between gap-2 text-left cursor-pointer">
+            <span class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Regras da Casa</span>
+            <span class="material-symbols-outlined text-primary text-[24px]">expand_more</span>
+          </button>
+          <div id="acc-regras" class="px-4 pb-4 flex flex-col gap-4">
+            <div class="flex flex-col gap-2">
+              <span class="font-body text-title-md text-on-surface">Saldo Inicial</span>
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" onclick="selectMobBal(1800)" id="mob-bal-1800" class="min-h-12 rounded bg-surface-dim border border-outline font-mono text-mono-sm text-on-surface-variant cursor-pointer">P$ 1.800</button>
+                <button type="button" onclick="selectMobBal(2558)" id="mob-bal-2558" class="min-h-12 rounded bg-surface-container-high border-2 border-primary font-mono text-mono-sm text-primary cursor-pointer">P$ 2.558</button>
+                <button type="button" onclick="selectMobBal(3500)" id="mob-bal-3500" class="min-h-12 rounded bg-surface-dim border border-outline font-mono text-mono-sm text-on-surface-variant cursor-pointer">P$ 3.500</button>
+              </div>
+            </div>
+
+            <label class="min-h-14 p-3.5 rounded bg-surface-container border border-outline flex items-center justify-between gap-3 cursor-pointer">
+              <span class="font-body text-body-md text-on-surface">Leilão ao Recusar</span>
+              <button type="button" role="switch" aria-checked="true" onclick="toggleMobSwitch(this)" class="relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-primary border border-primary cursor-pointer">
+                <span class="inline-block w-5 h-5 translate-x-6 rounded-full bg-on-primary"></span>
+              </button>
+            </label>
+
+            <label class="min-h-14 p-3.5 rounded bg-surface-container border border-outline flex items-center justify-between gap-3 cursor-pointer">
+              <span class="font-body text-body-md text-on-surface">Aluguel no Xadrez</span>
+              <button type="button" role="switch" aria-checked="false" onclick="toggleMobSwitch(this)" class="relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-surface-dim border border-outline cursor-pointer">
+                <span class="inline-block w-5 h-5 translate-x-1 rounded-full bg-on-surface-variant"></span>
+              </button>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ETAPA 3 MOBILE: LISTA VERTICAL DE ESTANCEIROS -->
+      <section id="mob-step-3" class="hidden flex-col gap-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-headline text-display-lg-mobile text-on-surface" data-design-text-token="display-lg-mobile">Estanceiros</h2>
+          <span class="px-2.5 py-1 rounded bg-surface-container-low border border-outline font-mono text-mono-sm text-primary">4 a 6 vagas</span>
+        </div>
+
+        <div id="mob-players-list" class="flex flex-col gap-3">
+          <!-- Renderizado via JS -->
+        </div>
+      </section>
+
+    </main>
+
+    <!-- DOCK INFERIOR FIXO DE POLEGAR (84px) -->
+    <footer class="sticky bottom-0 min-h-21 w-full bg-surface-dim border-t border-outline px-4 py-2.5 flex items-center gap-3 z-30">
+      <button id="mob-btn-back" type="button" onclick="prevMobStep()" aria-label="Voltar" class="w-14 h-16 rounded-md bg-surface-container-low border border-outline text-on-surface flex items-center justify-center shrink-0 active:bg-surface-container-high cursor-pointer">
+        <span class="material-symbols-outlined text-[26px]">arrow_back</span>
+      </button>
+
+      <button id="mob-btn-next" type="button" onclick="nextMobStep()" class="flex-1 h-16 rounded-md bg-primary text-on-primary font-body text-label-lg flex items-center justify-center gap-2 active:bg-primary-hover cursor-pointer">
+        <span id="mob-btn-next-label" data-design-text-token="label-lg">AVANÇAR</span>
+      </button>
+    </footer>
+
+  </div>
+
+  <script data-stitch-original-script="b2799ad8b4d1b47f===../../images/pawn_cuia.jpg|||d9b8f59f8de548bc===../../images/pawn_quero_quero.jpg|||bf08a26698f66a24===../../images/pawn_espeto.jpg|||cb1996061d254b63===../../images/pawn_cavalo.jpg|||dca1c4ea0c01c95b===../../images/pawn_chapeu.jpg|||4d6b48dff6d97ced===../../images/pawn_facao.jpg">
+    let mobStep = 1;
+    const mobPawns = [
+      { id: 'cuia', name: 'Cuia', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCpuaUTz7YZh8zxD1IFTJ1s1LYNGEc8anil7Hr4j5QXrI4PB6SVvFIesUXbwzu83q7q3epX0JSzxy6vPTs9r2ET2U61ZtFzjSnfeOkoHTlNAjI1alWUebjCD6PepHe8wg6KX6YdGYIAiVWfEmTGbQWhiP4nYbsK66Vy9IHtAp1yxSAUct2XFaY-qgxWAnp3uIQehGN-9Dn4gZaPpGAMzCF2fbwK582nF-ik1bGeIItnTFE' },
+      { id: 'quero_quero', name: 'Quero-Quero', img: 'https://lh3.googleusercontent.com/aida/ALJJyrD2vVUu2XBwXuJWUXnmdhHvlK1QSH1RrkRcq8BvyfuWBZbF9km1JOnOZltzBoY38wZ6nO8fstfUpIDG-iEcTNCVK_kQdr8CyAgbuu2xIKuPjw5CEuh7Of2CRX4AyB4YbLiReZosW4qQ0jeNvmSro7UnKDnvBBbLaXsYIdBEnshIMXbflBW731KE5dznLCknWXe6LAh_nQJUgAz15bIb7rEgj2TzD2S86qBHwBE7fEAD2L-9FQhwPoii' },
+      { id: 'espeto', name: 'Espeto', img: 'https://lh3.googleusercontent.com/aida/ALJJyrAL3sHzg3MX40Q-5KYK0qeRnN4KdpZMK_qZf7m3B9SfKeHcGiQcC1RwFH1-MCitKO0b7HRIFqCIGMlZwqHvYXC-E-sjM_vTke11Sxc-yANZa_RAC7Udw4DuwaygaL-Z-TFBuTvy8W7qO_p7iq7WWRLzBHrNHs90QMAfvAkyE9ZOIL9Pj1TKpsVpXoVN-MqLaV-hflrthPDW4NgUGBWLeIFk31R-HU6elZ2h-BpqZ0VHbZe8ww' },
+      { id: 'cavalo', name: 'Cavalo Crioulo', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCX7IyWP44BbgPnOEuX-Z_vMyQKx_Fd3wqwUQmE8NnzcNn19fto9ktywv3hGL5oGdsWsD7KUGpIx8OA9Bl0HjxT9O_TKfunKW3dq9_s8HethnALiGwdkxtcFiEYj8376OjAu69C2pwW2alY0wWNsRTNxHD-FDMFBjpYlANzVImHMLBQavUm9C1ZrPgrcTzyzHa7aFl6vZBmsxmU0N4Mk2uve9egJ1r28Bmu4Z1K66xgwmtlRw' },
+      { id: 'chapeu', name: 'Chapéu', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCzFy2V0zI-eg5Fawy5Dk1tvD8INKKNCHIBHLggzOqddM2u2dJs6FyHDXnbBTFsKXAeczCe3JkAk5uFxQwWGze3Y5jxELp3rbX9rh9p0A6ew2qJfnFIb7omIwzvaOfX_2bbRApmaZR05yiNEpzqYzYas5-VCrT25RV27PF1u3m5QZ0onY25luN3ewGtTp3Fs-MWFJDjO-Rnk65mA8wKO6tSSmwyZZPS4LTeCgESrvKopKbjBA' },
+      { id: 'facao', name: 'Facão', img: 'https://lh3.googleusercontent.com/aida/ALJJyrDWNn7JX10Q5nlM_CojNqa-vg_-hLIfqZvWf0u46A5Lq1ZMLOtI-2tvcfmbKMEf91Ue6z05OmGOGOKxAUt2nrCj5PeuA6bjiXvF5U_lToPFu67FhlREUpSXDxBk2othr0wFcIxII5Iqt4LT5gjOU36t0mkWv4S1Irkt1Cg1dEC2K9vztExdQs_CkbQqpnhs8pVaKKG1ZL7UyTl5znPFwhEWydlfDQUrNOaKApywn7TYUOFu' }
+    ];
+
+    let mobPlayers = [
+      { id: 1, name: 'Estanceiro Sul', type: 'Humano', pawnIdx: 0 },
+      { id: 2, name: '[BOT]', type: 'BOT', pawnIdx: 1 },
+      { id: 3, name: '[BOT]', type: 'BOT', pawnIdx: 2 },
+      { id: 4, name: '[BOT]', type: 'BOT', pawnIdx: 3 }
+    ];
+
+    function goToMobileStep(step) {
+      mobStep = step;
+      for (let i = 1; i <= 3; i++) {
+        const sec = document.getElementById('mob-step-' + i);
+        const pill = document.getElementById('mob-pill-' + i);
+        if (i === step) {
+          sec.classList.remove('hidden');
+          sec.classList.add('flex');
+          pill.className = 'px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-label-sm cursor-pointer';
+        } else {
+          sec.classList.add('hidden');
+          sec.classList.remove('flex');
+          pill.className = 'px-2 py-0.5 rounded-full bg-surface-container-low border border-outline text-on-surface-variant font-mono text-label-sm cursor-pointer';
+        }
+      }
+      document.getElementById('mob-btn-next-label').textContent = step === 3 ? 'INICIAR PARTIDA' : 'AVANÇAR';
+      document.getElementById('mob-btn-back').disabled = step === 1;
+      document.getElementById('mob-btn-back').style.opacity = step === 1 ? '0.4' : '1';
+    }
+
+    function nextMobStep() { if (mobStep < 3) goToMobileStep(mobStep + 1); }
+    function prevMobStep() { if (mobStep > 1) goToMobileStep(mobStep - 1); }
+
+    function selectMobMode(mode) {
+      ['dinamica', 'express', 'classico'].forEach(m => {
+        const btn = document.getElementById('mob-mode-' + m);
+        const radio = document.getElementById('mob-radio-' + m);
+        if (m === mode) {
+          btn.className = 'w-full min-h-[96px] p-4 rounded-md bg-surface-container-high border-2 border-primary flex items-start justify-between gap-3 text-left cursor-pointer';
+          radio.textContent = 'radio_button_checked';
+          radio.className = 'material-symbols-outlined text-primary text-[24px] shrink-0 mt-1';
+        } else {
+          btn.className = 'w-full min-h-[96px] p-4 rounded-md bg-surface-container-low border border-outline flex items-start justify-between gap-3 text-left cursor-pointer';
+          radio.textContent = 'radio_button_unchecked';
+          radio.className = 'material-symbols-outlined text-outline text-[24px] shrink-0 mt-1';
+        }
+      });
+    }
+
+    function toggleAccordion(id) {
+      document.getElementById(id).classList.toggle('hidden');
+    }
+
+    function selectMobRoom(room) {
+      const descs = {
+        local: 'Passa-e-Joga no mesmo aparelho com transição segura de turno.',
+        lan: 'Conecte celulares e PCs na mesma rede Wi-Fi via ENet UDP.',
+        wss: 'Entre em salas online com código de convite via Web Relay WSS.'
+      };
+      ['local', 'lan', 'wss'].forEach(r => {
+        const b = document.getElementById('mob-room-' + r);
+        b.className = r === room
+          ? 'min-h-[48px] px-2 py-2 rounded bg-primary text-on-primary font-body text-label-md cursor-pointer'
+          : 'min-h-[48px] px-2 py-2 rounded bg-surface-dim border border-outline text-on-surface-variant font-body text-label-md cursor-pointer';
+      });
+      document.getElementById('mob-room-desc').textContent = descs[room];
+    }
+
+    function selectMobBal(val) {
+      [1800, 2558, 3500].forEach(v => {
+        const b = document.getElementById('mob-bal-' + v);
+        b.className = v === val
+          ? 'min-h-[48px] rounded bg-surface-container-high border-2 border-primary font-mono text-mono-sm text-primary cursor-pointer'
+          : 'min-h-[48px] rounded bg-surface-dim border border-outline font-mono text-mono-sm text-on-surface-variant cursor-pointer';
+      });
+    }
+
+    function toggleMobSwitch(btn) {
+      const next = btn.getAttribute('aria-checked') !== 'true';
+      btn.setAttribute('aria-checked', String(next));
+      const thumb = btn.querySelector('span');
+      btn.className = next
+        ? 'relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-primary border border-primary cursor-pointer'
+        : 'relative shrink-0 inline-flex items-center w-12 h-7 rounded-full bg-surface-dim border border-outline cursor-pointer';
+      thumb.className = next
+        ? 'inline-block w-5 h-5 translate-x-6 rounded-full bg-on-primary'
+        : 'inline-block w-5 h-5 translate-x-1 rounded-full bg-on-surface-variant';
+    }
+
+    function toggleMobPlayerType(idx) {
+      const isBot = mobPlayers[idx].type === 'BOT';
+      mobPlayers[idx].type = isBot ? 'Humano' : 'BOT';
+      mobPlayers[idx].name = isBot ? 'Estanceiro ' + (idx + 1) : '[BOT]';
+      renderMobPlayers();
+    }
+
+    function selectMobPawn(idx, pawnIdx) {
+      mobPlayers[idx].pawnIdx = pawnIdx;
+      renderMobPlayers();
+    }
+
+    function moveMobPlayer(idx, dir) {
+      const t = idx + dir;
+      if (t < 0 || t >= mobPlayers.length) return;
+      const tmp = mobPlayers[idx];
+      mobPlayers[idx] = mobPlayers[t];
+      mobPlayers[t] = tmp;
+      renderMobPlayers();
+    }
+
+    function renderMobPlayers() {
+      const list = document.getElementById('mob-players-list');
+      list.innerHTML = mobPlayers.map((p, idx) => {
+        const isBot = p.type === 'BOT';
+        const carousel = mobPawns.map((pw, pIdx) => `
+          <button type="button" onclick="selectMobPawn(${idx}, ${pIdx})" aria-label="Peão ${pw.name}"
+                  class="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 ${p.pawnIdx === pIdx ? 'border-primary' : 'border-outline opacity-60'} cursor-pointer">
+            <img src="${pw.img}" alt="${pw.name}" class="w-full h-full object-cover" />
+          </button>
+        `).join('');
+        return `
+          <article class="min-h-[76px] p-3.5 rounded-md bg-surface-container-low border border-outline flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <span class="font-mono text-label-sm text-primary">#${idx + 1}</span>
+                ${isBot
+                  ? `<span class="px-2.5 py-1 rounded-sm bg-surface-dim border border-outline font-mono text-label-md text-on-surface">[BOT]</span>`
+                  : `<span class="font-body text-title-md text-on-surface">${p.name}</span>`
+                }
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleMobPlayerType(${idx})"
+                        class="min-h-[48px] px-3 rounded bg-surface-dim border border-outline font-body text-label-md text-on-surface cursor-pointer">
+                  ${isBot ? '[BOT]' : 'Humano'}
+                </button>
+                <button type="button" onclick="moveMobPlayer(${idx}, -1)" aria-label="Subir vaga"
+                        class="w-12 h-12 rounded bg-surface-dim border border-outline text-on-surface flex items-center justify-center cursor-pointer">▲</button>
+                <button type="button" onclick="moveMobPlayer(${idx}, 1)" aria-label="Descer vaga"
+                        class="w-12 h-12 rounded bg-surface-dim border border-outline text-on-surface flex items-center justify-center cursor-pointer">▼</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-2.5 overflow-x-auto pb-1">
+              ${carousel}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    renderMobPlayers();
+    goToMobileStep(1);
+  </script>
+
+
+</body></html>
