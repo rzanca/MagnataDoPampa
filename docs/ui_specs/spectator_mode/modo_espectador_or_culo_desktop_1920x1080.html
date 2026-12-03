@@ -1,0 +1,397 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Modo Espectador e Oráculo do Pampa — Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+        'chart-grid': '#2A3A2F',
+        'spectator-frame': '#1E3A5F',
+        'oracle-accent': '#4A2840',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface-dim text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="relative min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- FAIXA SUPERIOR DE ESPECTADOR (64px) -->
+    <header class="min-h-16 w-full bg-spectator-frame border-b-2 border-primary px-5 py-2 flex items-center justify-between gap-3 z-20">
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCHjQaWuMBZJIMsMO0vFYwz0Ejb2N75NLO8A7EPVGjL8cyq2kVc2iC8ijRpwnIO9gIdR4T78XePuPw7WnghN1pUc3R7Sa8WD-BOPcdprv2WQpPFsw9dQ2y2Mf84FBiXRztv76uPVcTDxP2BBtVoGfaY6NG6cNVEni7miUsjKP9s3n40sVXdh3u0u8Aycs4PxEXaW0_aUy6MYiewd3OmgaC76JreEugKsx5FYXE2zooOSkFO4Wq7Rw" alt="Brasão Magnata do Pampa" class="w-10 h-10 rounded-sm border border-primary object-cover shrink-0">
+        <div class="flex flex-col gap-0.5 min-w-0">
+          <span class="px-2.5 py-0.5 rounded-sm bg-surface-dim border border-primary inline-flex items-center gap-1.5 font-body text-label-sm text-primary self-start">
+            <span class="material-symbols-outlined text-sm">visibility</span>
+            <span>MODO ESPECTADOR • TORCENDO PELA EQUIPE FARRAPOS</span>
+          </span>
+          <span class="font-mono text-mono-sm text-on-surface">Rodada 14 · Câmera de Galpão</span>
+        </div>
+      </div>
+
+      <!-- Seletor de Foco de Câmera nos Aliados -->
+      <nav aria-label="Foco da Câmera" class="flex items-center gap-1 p-1 rounded bg-surface-dim border border-outline shrink-0">
+        <button type="button" onclick="setCamFocus(&#39;Estanceiro Norte&#39;, &#39;Passo Fundo&#39;, this)" class="cam-btn min-h-9 px-2.5 py-1.5 rounded-sm bg-primary text-on-primary font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-base">videocam</span>
+          <span>Estanceiro Norte</span>
+        </button>
+        <button type="button" onclick="setCamFocus(&#39;Peão Sul [BOT]&#39;, &#39;Santa Maria&#39;, this)" class="cam-btn min-h-9 px-2.5 py-1.5 rounded-sm bg-transparent text-on-surface hover:bg-surface-container-low font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-base">smart_toy</span>
+          <span>Peão Sul [BOT]</span>
+        </button>
+        <button type="button" onclick="setCamFocus(&#39;Visão Livre do Tabuleiro&#39;, &#39;Centro da Estância&#39;, this)" class="cam-btn min-h-9 px-2.5 py-1.5 rounded-sm bg-transparent text-on-surface hover:bg-surface-container-low font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-base">open_with</span>
+          <span>Visão Livre</span>
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="toggleBankruptcyModal(true)" class="min-h-10 px-3 py-2 rounded-sm bg-surface-dim border border-outline hover:border-primary text-on-surface font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-base text-primary">gavel</span>
+          <span>Falência</span>
+        </button>
+        <button type="button" class="min-h-10 px-3.5 py-2 rounded-sm bg-secondary text-on-secondary border border-outline hover:border-primary font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-base">logout</span>
+          <span>Sair para o Menu</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ÁREA CENTRAL: TABULEIRO 3D/2D + CARTA SOMENTE LEITURA -->
+    <main class="relative flex-1 w-full max-w-[1840px] mx-auto px-6 py-4 grid grid-cols-12 gap-5 items-stretch">
+
+      <!-- Tabuleiro Principal (9 colunas) -->
+      <section class="col-span-9 relative rounded-md bg-surface-dim border-2 border-spectator-frame p-5 flex flex-col justify-between overflow-hidden">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBL2WsBfezFLypnRuq8m9FJyP1OJ2VAmCHB0xdo7_vRffdNs9_1f22iOAg_uk8IW0snbEnbKd_G0cqlMoF5AZOcbiOZR3snattlTLH4VwMaKklrGN7JRunbUjb0TNPwB6EHbXep6EDSBmSp3TcRZwzocfeaqeBwwSNtAg4i7aM-c_f7E-J2NdB-aa6eMl25pAJ4szk5owNQBiN4oIu2C1kJyUQV5Mb4AihDHuigbSa5imqbLFgHZHI1H9sc" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none">
+
+        <!-- Barra de Status da Câmera -->
+        <div class="relative z-10 flex items-center justify-between gap-4">
+          <div class="px-3.5 py-2 rounded bg-surface-container-low border border-spectator-frame inline-flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-primary text-lg">center_focus_strong</span>
+            <span class="font-body text-body-md text-on-surface">Foco automático em: <strong id="cam-target-label" class="text-primary">Estanceiro Norte</strong></span>
+            <span class="font-mono text-mono-sm text-on-surface-variant">· Casa: <span id="cam-lot-label">Passo Fundo</span></span>
+          </div>
+          <span class="px-3 py-1.5 rounded-sm bg-surface-container border border-outline font-body text-body-sm text-on-surface-variant">
+            Clique em qualquer lote para abrir a escritura em modo somente leitura
+          </span>
+        </div>
+
+        <!-- Grade de Lotes Interativos do Tabuleiro -->
+        <div class="relative z-10 grid grid-cols-4 gap-4 my-auto py-4">
+          <!-- Lote 1 -->
+          <button type="button" onclick="inspectLot(&#39;Santa Maria&#39;, &#39;P$ 280&#39;, &#39;Equipe Farrapos&#39;, &#39;P$ 24&#39;, &#39;Grupo Ouro&#39;)" class="p-4 rounded bg-surface-container-low border border-outline hover:border-primary flex flex-col gap-2 text-left cursor-pointer">
+            <div class="w-full h-2 rounded-sm bg-primary"></div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-title-lg text-on-surface">Santa Maria</span>
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrALzsZvCDgk8c0Axf9rL2adBNpJcQJkwa13mzaMh429a9dfnF3cSJ5co30EOV16ka6tR31VmlXC5wPTunXwghqjqmGiBIAA6f62ux-eX5-JgYkJggm1yRNHp_HTW7CAsE3MK70t-vl5DCBUz4OpxMMqpvPfdZCYcjx_7Y2ZjwkK4BLyL8bMCQfi77lZp3U8dTh26r7NDzOTUQdDSUD2zcKClhSjVAb8o28vUfUk17bJ9Ks4bg" alt="Peão Sul" class="w-7 h-7 rounded-full border border-primary object-cover">
+            </div>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 280 · Aliado</span>
+          </button>
+
+          <!-- Lote 2 (Em foco com peão do parceiro + ping) -->
+          <div class="relative flex flex-col">
+            <div id="desk-ping-badge" class="mb-2 px-3 py-1 rounded-full bg-ping-focus text-on-primary border-2 border-primary inline-flex items-center gap-1.5 self-start">
+              <span id="desk-ping-icon" class="material-symbols-outlined text-base">my_location</span>
+              <span id="desk-ping-text" class="font-body text-label-md">Foco aqui! · 4.0s</span>
+            </div>
+            <button type="button" onclick="inspectLot(&#39;Passo Fundo&#39;, &#39;P$ 300&#39;, &#39;Sem Dono (Livre)&#39;, &#39;P$ 26&#39;, &#39;Grupo Ouro&#39;)" class="w-full p-4 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-2 text-left cursor-pointer">
+              <div class="w-full h-2 rounded-sm bg-primary"></div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-headline text-title-lg text-on-surface">Passo Fundo</span>
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDqHifnwwJBCPk2iA2vfr9H2kICJgOxXCDydVJS99zKcvx7xprKtASkDUK5BbhPFSRlPoEa2eZjJonkwyq7keQU0ORZc7XPDVyuekyeqoFjtGxn2GhAa9zeQYetW25vy3dq6OAwg7Az_wfxg79jEEH6k6bC8jagZha9oyxtK8kKR7SOgDPVVhcbnjiuQa4pKwlabQTXlatVIazHZw4Q9e3YEEU7cD9wOG0r2q7UI-e4PU0" alt="Estanceiro Norte" class="w-8 h-8 rounded-full border-2 border-primary object-cover">
+              </div>
+              <span class="font-mono text-mono-sm text-primary tabular-nums">P$ 300 · Livre</span>
+            </button>
+          </div>
+
+          <!-- Lote 3 -->
+          <button type="button" onclick="inspectLot(&#39;Caxias do Sul&#39;, &#39;P$ 340&#39;, &#39;Equipe Maragatos&#39;, &#39;P$ 32&#39;, &#39;Grupo Carmim&#39;)" class="p-4 rounded bg-surface-container-low border border-outline hover:border-primary flex flex-col gap-2 text-left cursor-pointer self-end">
+            <div class="w-full h-2 rounded-sm bg-faction-maragatos"></div>
+            <span class="font-headline text-title-lg text-on-surface">Caxias do Sul</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 340 · Rival</span>
+          </button>
+
+          <!-- Lote 4 (Sorte/Revés) -->
+          <button type="button" onclick="inspectLot(&#39;Galpão da Sorte&#39;, &#39;Evento&#39;, &#39;Casa Neutra&#39;, &#39;Carta Aleatória&#39;, &#39;Sorte ou Revés&#39;)" class="p-4 rounded bg-oracle-accent border border-primary hover:bg-surface-container-high flex flex-col gap-2 text-left cursor-pointer self-end">
+            <div class="w-full h-2 rounded-sm bg-primary"></div>
+            <span class="font-headline text-title-lg text-on-surface">Sorte / Revés</span>
+            <span class="font-mono text-mono-sm text-primary">Carta do Turno</span>
+          </button>
+        </div>
+
+        <!-- Rodapé interno do tabuleiro -->
+        <div class="relative z-10 flex items-center justify-between text-on-surface-variant font-body text-body-sm">
+          <span>Aliados ativos: Estanceiro Norte (P$ 3.410) · Peão Sul [BOT] (P$ 1.410)</span>
+          <span>Modo Espectador ativo após falência</span>
+        </div>
+      </section>
+
+      <!-- Lateral Direita (3 colunas): Carta do Lote (Somente Leitura) -->
+      <aside class="col-span-3 rounded-md bg-surface-container border border-spectator-frame p-4 flex flex-col justify-between gap-4">
+        <div class="flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-outline">
+            <span class="font-mono text-label-sm text-primary uppercase">Escritura · Somente Leitura</span>
+            <span class="px-2 py-0.5 rounded-sm bg-spectator-frame text-on-surface font-mono text-label-sm">Consulta</span>
+          </div>
+
+          <div class="p-3.5 rounded bg-surface-dim border border-outline flex flex-col gap-2">
+            <div class="w-full h-2.5 rounded-sm bg-primary"></div>
+            <h2 id="ro-lot-name" class="font-headline text-headline-md text-on-surface">Passo Fundo</h2>
+            <span id="ro-lot-group" class="font-body text-body-sm text-on-surface-variant">Grupo Ouro · Planejamento Tático</span>
+          </div>
+
+          <div class="flex flex-col gap-2 font-body text-body-md">
+            <div class="p-2.5 rounded-sm bg-surface-container-low border border-outline flex items-center justify-between">
+              <span class="text-on-surface-variant">Situação</span>
+              <span id="ro-lot-owner" class="font-semibold text-on-surface">Sem Dono (Livre)</span>
+            </div>
+            <div class="p-2.5 rounded-sm bg-surface-container-low border border-outline flex items-center justify-between">
+              <span class="text-on-surface-variant">Valor de Compra</span>
+              <span id="ro-lot-price" class="font-mono text-mono-md text-primary tabular-nums">P$ 300</span>
+            </div>
+            <div class="p-2.5 rounded-sm bg-surface-container-low border border-outline flex items-center justify-between">
+              <span class="text-on-surface-variant">Aluguel Base</span>
+              <span id="ro-lot-rent" class="font-mono text-mono-md text-on-surface tabular-nums">P$ 26</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3 rounded bg-spectator-frame border border-outline flex items-start gap-2">
+          <span class="material-symbols-outlined text-primary text-lg shrink-0">info</span>
+          <p class="font-body text-body-sm text-on-surface text-pretty">
+            Como espectador, você pode consultar escrituras e enviar pings para orientar sua equipe.
+          </p>
+        </div>
+      </aside>
+    </main>
+
+    <!-- DOCK INFERIOR PANORÂMICO: ORÁCULO DO PAMPA (ESQ) + PINGS & CHAT DE EQUIPE (DIR) -->
+    <footer class="w-full px-6 pb-4 grid grid-cols-12 gap-5 items-stretch z-20">
+
+      <!-- CANTO INFERIOR ESQUERDO: ORÁCULO DO PAMPA (6 colunas) -->
+      <section class="col-span-6 p-4 rounded-md bg-oracle-accent border-2 border-primary flex flex-col justify-between gap-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-primary text-2xl">auto_awesome</span>
+            <div>
+              <h2 class="font-headline text-title-lg text-on-surface leading-tight">Oráculo do Pampa</h2>
+              <p class="font-body text-body-sm text-on-surface-variant">Onde o estanceiro vai parar?</p>
+            </div>
+          </div>
+          <div class="px-3 py-1.5 rounded-sm bg-surface-dim border border-primary flex items-center gap-2">
+            <span class="material-symbols-outlined text-primary text-base">local_cafe</span>
+            <span id="desk-honor-pts" class="font-mono text-mono-md text-primary tabular-nums">Pontos de Chimarrão: 350 pts</span>
+          </div>
+        </div>
+
+        <!-- 3 Botões de Palpite Rápido com Atalhos [1], [2], [3] (ZERO menções a P$) -->
+        <div class="grid grid-cols-3 gap-3">
+          <button type="button" onclick="selectOracle(this, &#39;Lote Rival&#39;)" class="oracle-btn min-h-12 px-3 py-2 rounded bg-surface-dim border border-outline hover:border-primary text-on-surface font-body text-label-md flex items-center justify-between gap-2 cursor-pointer">
+            <span>Lote Rival</span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-container border border-outline font-mono text-label-sm text-primary">[1]</kbd>
+          </button>
+          <button type="button" onclick="selectOracle(this, &#39;Lote Neutro/Próprio&#39;)" class="oracle-btn min-h-12 px-3 py-2 rounded bg-primary text-on-primary border-2 border-primary font-body text-label-md flex items-center justify-between gap-2 cursor-pointer">
+            <span>Lote Neutro/Próprio</span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim border border-outline font-mono text-label-sm text-primary">[2]</kbd>
+          </button>
+          <button type="button" onclick="selectOracle(this, &#39;Sorte/Revés&#39;)" class="oracle-btn min-h-12 px-3 py-2 rounded bg-surface-dim border border-outline hover:border-primary text-on-surface font-body text-label-md flex items-center justify-between gap-2 cursor-pointer">
+            <span>Sorte/Revés</span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-container border border-outline font-mono text-label-sm text-primary">[3]</kbd>
+          </button>
+        </div>
+      </section>
+
+      <!-- CANTO INFERIOR DIREITO: DOCK DE PINGS TÁTICOS [F1..F4] + CHAT DE EQUIPE (6 colunas) -->
+      <section class="col-span-6 p-4 rounded-md bg-surface-container-low border border-spectator-frame flex flex-col justify-between gap-3">
+        <div class="flex items-center justify-between gap-3">
+          <span class="font-headline text-title-lg text-on-surface">Pings Táticos &amp; Chat de Equipe</span>
+          <span id="desk-chat-line" class="font-body text-body-sm text-primary truncate">[Aliado Norte]: Foco em Passo Fundo!</span>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2.5">
+          <button type="button" onclick="sendDeskPing(&#39;Bloqueie!&#39;, &#39;shield&#39;, &#39;bg-secondary text-on-secondary&#39;)" class="min-h-12 px-2.5 py-2 rounded bg-secondary text-on-secondary border border-outline hover:border-primary flex items-center justify-between gap-1.5 cursor-pointer">
+            <span class="inline-flex items-center gap-1.5 font-body text-label-md">
+              <span class="material-symbols-outlined text-lg">shield</span>
+              <span>Bloqueie!</span>
+            </span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim font-mono text-label-sm text-primary">[F1]</kbd>
+          </button>
+
+          <button type="button" onclick="sendDeskPing(&#39;Compre!&#39;, &#39;paid&#39;, &#39;bg-primary text-on-primary&#39;)" class="min-h-12 px-2.5 py-2 rounded bg-primary text-on-primary border border-primary flex items-center justify-between gap-1.5 cursor-pointer">
+            <span class="inline-flex items-center gap-1.5 font-body text-label-md">
+              <span class="material-symbols-outlined text-lg">paid</span>
+              <span>Compre!</span>
+            </span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim font-mono text-label-sm text-primary">[F2]</kbd>
+          </button>
+
+          <button type="button" onclick="sendDeskPing(&#39;Economize!&#39;, &#39;savings&#39;, &#39;bg-balance-fair text-on-error&#39;)" class="min-h-12 px-2.5 py-2 rounded bg-balance-fair text-on-error border border-outline hover:border-primary flex items-center justify-between gap-1.5 cursor-pointer">
+            <span class="inline-flex items-center gap-1.5 font-body text-label-md">
+              <span class="material-symbols-outlined text-lg">savings</span>
+              <span>Economize!</span>
+            </span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim font-mono text-label-sm text-primary">[F3]</kbd>
+          </button>
+
+          <button type="button" onclick="sendDeskPing(&#39;Foco!&#39;, &#39;my_location&#39;, &#39;bg-ping-focus text-on-primary&#39;)" class="min-h-12 px-2.5 py-2 rounded bg-ping-focus text-on-primary border-2 border-primary flex items-center justify-between gap-1.5 cursor-pointer">
+            <span class="inline-flex items-center gap-1.5 font-body text-label-md">
+              <span class="material-symbols-outlined text-lg">my_location</span>
+              <span>Foco!</span>
+            </span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim font-mono text-label-sm text-primary">[F4]</kbd>
+          </button>
+        </div>
+      </section>
+    </footer>
+
+    <!-- MODAL DE TRANSIÇÃO DE FALÊNCIA (OCULTO POR PADRÃO, ACESSÍVEL VIA BOTÃO) -->
+    <div id="bankruptcy-modal" class="hidden fixed inset-0 bg-surface-dim/90 flex items-center justify-center p-6 z-50">
+      <div class="w-full max-w-md p-6 rounded-md bg-surface-container border-2 border-primary flex flex-col gap-5 text-center">
+        <div class="flex flex-col items-center gap-2">
+          <span class="material-symbols-outlined text-4xl text-secondary">gavel</span>
+          <h2 class="font-headline text-headline-lg text-on-surface">Estância Liquidada</h2>
+          <p class="font-body text-body-md text-on-surface-variant text-pretty">
+            Seus bens foram encerrados nesta rodada, mas sua equipe Farrapos segue viva na peleia. Assuma o comando tático da arquibancada.
+          </p>
+        </div>
+        <button type="button" onclick="toggleBankruptcyModal(false)" class="min-h-18 w-full px-5 py-4 rounded bg-primary hover:bg-primary-hover text-on-primary font-body text-label-lg cursor-pointer">
+          ASSUMIR O GALPÃO (ESPECTADOR)
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    function setCamFocus(target, lot, btn) {
+      document.getElementById('cam-target-label').textContent = target;
+      document.getElementById('cam-lot-label').textContent = lot;
+      document.querySelectorAll('.cam-btn').forEach(b => {
+        b.className = 'cam-btn min-h-9 px-2.5 py-1.5 rounded-sm bg-transparent text-on-surface hover:bg-surface-container-low font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer';
+      });
+      btn.className = 'cam-btn min-h-9 px-2.5 py-1.5 rounded-sm bg-primary text-on-primary font-body text-label-sm inline-flex items-center gap-1.5 shrink-0 cursor-pointer';
+    }
+
+    function inspectLot(name, price, owner, rent, group) {
+      document.getElementById('ro-lot-name').textContent = name;
+      document.getElementById('ro-lot-price').textContent = price;
+      document.getElementById('ro-lot-owner').textContent = owner;
+      document.getElementById('ro-lot-rent').textContent = rent;
+      document.getElementById('ro-lot-group').textContent = group + ' · Planejamento Tático';
+    }
+
+    function selectOracle(btn, label) {
+      document.querySelectorAll('.oracle-btn').forEach(b => {
+        b.className = 'oracle-btn min-h-12 px-3 py-2 rounded bg-surface-dim border border-outline hover:border-primary text-on-surface font-body text-label-md flex items-center justify-between gap-2 cursor-pointer';
+      });
+      btn.className = 'oracle-btn min-h-12 px-3 py-2 rounded bg-primary text-on-primary border-2 border-primary font-body text-label-md flex items-center justify-between gap-2 cursor-pointer';
+      document.getElementById('desk-honor-pts').textContent = 'Pontos de Chimarrão: 350 pts · Palpite: ' + label;
+    }
+
+    function sendDeskPing(label, icon, colors) {
+      document.getElementById('desk-ping-badge').className = 'mb-2 px-3 py-1 rounded-full ' + colors + ' border-2 border-primary inline-flex items-center gap-1.5 self-start';
+      document.getElementById('desk-ping-icon').textContent = icon;
+      document.getElementById('desk-ping-text').textContent = label + ' · 4.0s';
+      document.getElementById('desk-chat-line').textContent = '[Você → Equipe]: ' + label + ' em Passo Fundo!';
+    }
+
+    function toggleBankruptcyModal(show) {
+      document.getElementById('bankruptcy-modal').classList.toggle('hidden', !show);
+    }
+  </script>
+
+
+</body></html>

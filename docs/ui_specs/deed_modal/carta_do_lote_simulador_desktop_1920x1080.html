@@ -1,0 +1,326 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carta do Lote &amp; Simulador — Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .mortgage-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(26, 20, 18, 0.75),
+        rgba(26, 20, 18, 0.75) 8px,
+        rgba(138, 28, 20, 0.85) 8px,
+        rgba(138, 28, 20, 0.85) 16px
+      );
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- ESQUERDA: VISUALIZAÇÃO COMPLETA DO TABULEIRO -->
+    <main class="relative flex-1 p-6 flex flex-col justify-between overflow-hidden">
+      <header class="relative z-10 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 px-4 py-2 rounded bg-surface-dim border border-outline">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrATAK5NiqBhE7wdr7RwgwDYaaa9IUE3lowWofbwoQSrF87OcgcxkRwLekNzN8nWUNcuJAxhbxkaEZMD6ISlVdH83n5TCk6xtGuDfrmYfbMxL34qkiYgTPSEN1SDx_TGAjDs4DAX4LFhrapMnuwFKsOJMfPozArePZMhtLgWtXwyGrz6gMozVd6gxsXjKAe9kO6GmabrowABZVV-LeBBSzp7JqwrTuJ3-BR6Pm_Jy_20c3G6ypHkTg" alt="Brasão" class="w-9 h-9 rounded-sm border border-primary object-cover">
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-on-surface leading-none">MAGNATA DO PAMPA</span>
+            <span class="font-mono text-label-sm text-primary">Equipe 2x2 · Rodada 14</span>
+          </div>
+        </div>
+
+        <button type="button" onclick="toggleDeskMortgage()" id="btn-toggle-mortgage-desk" class="min-h-11 px-4 py-2 rounded bg-surface-container-low border border-outline hover:border-primary font-mono text-mono-sm text-on-surface cursor-pointer">
+          Simular Estado: Hipotecada
+        </button>
+      </header>
+
+      <!-- Tabuleiro 3D/2D estilizado à esquerda -->
+      <section class="relative z-10 my-auto mx-auto w-full max-w-[920px] p-5 rounded-md bg-surface-dim border-2 border-outline flex flex-col gap-4">
+        <div class="relative h-64 rounded overflow-hidden border border-outline">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCXonkYwCBuDDxcv7j0_SNQlTwH5tBZY1UtRvNxGKM0U-W1mEki7qj1sosVcSdCLyjCnVi7tsn-6gGkAyIKLmzOcmxMOYECNS_nFUGr_65-Z3D4hzO2jxumJr-TPcQOuceZV--HrCRw7vA-QfxFgIBMmTp-us9YKBFqgbH8HXo4asr9TS38v5vPjQP1vHPHZ0a16kV74KF7opeuUp8-Js9d9dQR_YOfBheEYoe7jNO8_qjLNZYTBicT1gyO" alt="Tabuleiro do Pampa" class="w-full h-full object-cover opacity-50">
+          <div class="absolute inset-0 bg-surface-dim/55 flex items-center justify-between px-8">
+            <div class="flex flex-col gap-1">
+              <span class="font-mono text-label-sm text-primary uppercase">Lote Inspecionado no Tabuleiro</span>
+              <h2 class="font-headline text-display-lg text-on-surface">Av. Borges de Medeiros</h2>
+              <span class="font-body text-body-md text-on-surface-variant">Grupo Metropolitano · 2/3 sob seu controle</span>
+            </div>
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBVKuyImR1el9YUrvpslZp-Iewsv_xd1HMbFePsyrco-B8w697Sv4AwzwTVaW4hp_62YR9o016UjJ4olgkgBSrR0ToUHX2ugmcPMQoFVYsX2F0MvBAFK7rHGwtn8rFxA7L79ZDJPJkJitiOCoAhpLTxrPBPyDy2Cer5Fr7mnwSHAZrGANn-dmzMMUorMiAoRgUpvt5vm5Yal_N4X2svXuOzMfAKghx7UWYzLeFykHpRZBc" alt="Peão Cuia" class="w-20 h-20 rounded-full border-2 border-primary object-cover">
+          </div>
+        </div>
+
+        <!-- Barra de Pings Táticos de Equipe [1] a [4] -->
+        <div class="p-3.5 rounded bg-surface-container-low border border-outline flex items-center justify-between gap-3">
+          <span class="font-body text-label-md text-on-surface-variant">Pings Táticos de Equipe (2x2):</span>
+          <div class="flex items-center gap-2 font-mono text-label-sm">
+            <span class="px-2.5 py-1 rounded-sm bg-surface-dim border border-outline text-on-surface">[1] Bloqueie</span>
+            <span class="px-2.5 py-1 rounded-sm bg-surface-dim border border-outline text-primary">[2] Compre</span>
+            <span class="px-2.5 py-1 rounded-sm bg-surface-dim border border-outline text-on-surface">[3] Economize</span>
+            <span class="px-2.5 py-1 rounded-sm bg-surface-dim border border-outline text-on-surface">[4] Foco</span>
+          </div>
+        </div>
+      </section>
+
+      <footer class="relative z-10 flex items-center gap-4 font-mono text-mono-sm text-on-surface-variant">
+        <span>[C] Construir / Comprar</span>
+        <span>·</span>
+        <span>[H] Hipotecar / Desipotecar</span>
+        <span>·</span>
+        <span>[N] Propor Troca</span>
+        <span>·</span>
+        <span>[ESC] Fechar Carta</span>
+      </footer>
+    </main>
+
+    <!-- DIREITA: PAINEL LATERAL ACOPLADO (LARGURA 480px, TELA CHEIA VERTICAL) -->
+    <aside aria-label="Carta do Lote" class="w-[480px] min-h-[1024px] bg-surface-dim border-l border-primary flex flex-col justify-between shrink-0" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- 1. CABEÇALHO & FAIXA DO GRUPO -->
+      <header class="flex flex-col">
+        <div id="desk-group-band" class="relative h-14 px-6 bg-faction-farrapos flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-on-surface text-[22px]" aria-hidden="true">location_city</span>
+            <span class="font-mono text-label-md text-on-surface uppercase tracking-wider">Metropolitana · Escritura</span>
+          </div>
+          <button type="button" aria-label="Fechar Carta" class="min-h-10 px-3 py-1 rounded-sm bg-surface-dim/80 border border-outline text-on-surface font-mono text-label-sm hover:border-primary cursor-pointer">
+            [ESC]
+          </button>
+        </div>
+
+        <!-- Selo de Hipoteca (visível quando hipotecada) -->
+        <div id="desk-mortgage-banner" class="hidden px-6 py-2 bg-secondary text-on-secondary flex items-center justify-between">
+          <span class="font-mono text-label-md font-bold">HIPOTECADA • SEM ALUGUEL</span>
+          <span class="material-symbols-outlined text-[18px]">lock</span>
+        </div>
+
+        <div id="desk-lot-art" class="px-6 pt-5 pb-4 border-b border-outline flex items-center justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <h1 class="font-headline text-headline-lg text-on-surface leading-tight">Av. Borges de Medeiros</h1>
+            <span class="font-body text-body-sm text-on-surface-variant">Proprietário: Estanceiro Sul (Você)</span>
+          </div>
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrATAK5NiqBhE7wdr7RwgwDYaaa9IUE3lowWofbwoQSrF87OcgcxkRwLekNzN8nWUNcuJAxhbxkaEZMD6ISlVdH83n5TCk6xtGuDfrmYfbMxL34qkiYgTPSEN1SDx_TGAjDs4DAX4LFhrapMnuwFKsOJMfPozArePZMhtLgWtXwyGrz6gMozVd6gxsXjKAe9kO6GmabrowABZVV-LeBBSzp7JqwrTuJ3-BR6Pm_Jy_20c3G6ypHkTg" alt="Selo do Lote" class="w-12 h-12 rounded-sm border border-primary object-cover shrink-0">
+        </div>
+      </header>
+
+      <!-- 2. RESUMO EXECUTIVO (3 KPIs) -->
+      <section class="px-6 py-4 grid grid-cols-3 gap-3 border-b border-outline">
+        <div class="p-3 rounded bg-surface-container border border-outline flex flex-col gap-1">
+          <span class="font-body text-label-sm text-on-surface-variant">Preço Base</span>
+          <span class="font-mono text-title-md text-primary tabular-nums">P$ 320</span>
+        </div>
+        <div class="p-3 rounded bg-surface-container border border-outline flex flex-col gap-1">
+          <span class="font-body text-label-sm text-on-surface-variant">Aluguel Vigente</span>
+          <span id="desk-current-rent" class="font-mono text-title-md text-on-surface tabular-nums">P$ 26</span>
+        </div>
+        <div class="p-3 rounded bg-surface-container border border-outline flex flex-col gap-1">
+          <span class="font-body text-label-sm text-on-surface-variant">Grupo</span>
+          <span class="font-mono text-title-md text-primary tabular-nums">2/3</span>
+        </div>
+      </section>
+
+      <!-- 3. SIMULADOR DE RENTABILIDADE (6 DEGRAUS) -->
+      <section class="flex-1 px-6 py-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-headline-md text-on-surface">Simulador de Rentabilidade</h2>
+          <span class="font-mono text-label-sm text-primary">6 Níveis</span>
+        </div>
+
+        <div class="grid grid-cols-6 gap-2" role="tablist" aria-label="Nível de construção">
+          <button type="button" onclick="selectDeskTier(0)" id="desk-tier-0" class="min-h-14 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex flex-col items-center justify-center cursor-pointer">Base</button>
+          <button type="button" onclick="selectDeskTier(1)" id="desk-tier-1" class="min-h-14 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex flex-col items-center justify-center cursor-pointer">1</button>
+          <button type="button" onclick="selectDeskTier(2)" id="desk-tier-2" class="min-h-14 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex flex-col items-center justify-center cursor-pointer">2</button>
+          <button type="button" onclick="selectDeskTier(3)" id="desk-tier-3" class="min-h-14 rounded-sm bg-surface-container-high border-2 border-primary text-primary font-mono text-label-sm font-bold flex flex-col items-center justify-center cursor-pointer">3</button>
+          <button type="button" onclick="selectDeskTier(4)" id="desk-tier-4" class="min-h-14 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex flex-col items-center justify-center cursor-pointer">4</button>
+          <button type="button" onclick="selectDeskTier(5)" id="desk-tier-5" class="min-h-14 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex flex-col items-center justify-center cursor-pointer">Estância</button>
+        </div>
+
+        <!-- Caixa de Delta Informativo -->
+        <div class="p-4 rounded-md bg-surface-container-low border border-outline flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-body text-body-md text-on-surface-variant">Aluguel Simulado</span>
+            <div class="flex items-baseline gap-2 font-mono tabular-nums">
+              <span id="desk-sim-rent" class="text-headline-md text-primary font-bold">P$ 450</span>
+              <span id="desk-sim-delta" class="text-body-sm text-on-surface">(+P$ 424)</span>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-outline flex items-center justify-between font-mono text-body-sm">
+            <span id="desk-sim-cost" class="text-on-surface">Custo Estimado: P$ 300*</span>
+            <span id="desk-sim-roi" class="text-primary">Retorno: ~0,7 visitas</span>
+          </div>
+          <span class="font-body text-body-sm text-on-surface-variant">*Indica regra de construção uniforme no grupo.</span>
+        </div>
+      </section>
+
+      <!-- 4. BARRA DE AÇÃO FIXA (COM ATALHOS DISCRETOS) -->
+      <footer class="p-6 bg-surface-container border-t border-outline flex flex-col gap-3">
+        <button id="desk-btn-primary" type="button" class="w-full min-h-14 px-5 py-3 rounded-md bg-primary text-on-primary hover:bg-primary-hover font-body text-label-lg flex items-center justify-between cursor-pointer">
+          <span id="desk-btn-primary-label">Construir Galpão</span>
+          <kbd class="px-2 py-0.5 rounded-sm bg-surface-dim text-primary font-mono text-label-sm">[C]</kbd>
+        </button>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="desk-btn-mortgage" type="button" onclick="toggleDeskMortgage()" class="min-h-12 px-4 py-2.5 rounded bg-surface-container-low border border-outline hover:border-primary text-on-surface font-body text-label-md flex items-center justify-between cursor-pointer">
+            <span id="desk-btn-mortgage-label">Hipotecar</span>
+            <kbd class="font-mono text-label-sm text-on-surface-variant">[H]</kbd>
+          </button>
+
+          <button type="button" class="min-h-12 px-4 py-2.5 rounded bg-surface-container-low border border-outline hover:border-primary text-on-surface font-body text-label-md flex items-center justify-between cursor-pointer">
+            <span>Trocar</span>
+            <kbd class="font-mono text-label-sm text-on-surface-variant">[N]</kbd>
+          </button>
+        </div>
+      </footer>
+
+    </aside>
+  </div>
+
+  <script>
+    const deskTiers = [
+      { rent: 26, delta: 0, cost: 0, roi: '—' },
+      { rent: 110, delta: 84, cost: 100, roi: '~0,9 visitas' },
+      { rent: 260, delta: 234, cost: 200, roi: '~0,8 visitas' },
+      { rent: 450, delta: 424, cost: 300, roi: '~0,7 visitas' },
+      { rent: 680, delta: 654, cost: 400, roi: '~0,6 visitas' },
+      { rent: 950, delta: 924, cost: 500, roi: '~0,5 visitas' }
+    ];
+    let deskMortgaged = false;
+
+    function selectDeskTier(idx) {
+      for (let i = 0; i < 6; i++) {
+        const b = document.getElementById('desk-tier-' + i);
+        b.className = i === idx
+          ? 'min-h-14 rounded-sm bg-surface-container-high border-2 border-primary text-primary font-mono text-label-sm font-bold flex flex-col items-center justify-center cursor-pointer'
+          : 'min-h-14 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex flex-col items-center justify-center cursor-pointer';
+      }
+      const t = deskTiers[idx];
+      document.getElementById('desk-sim-rent').textContent = 'P$ ' + t.rent;
+      document.getElementById('desk-sim-delta').textContent = `(+P$ ${t.delta})`;
+      document.getElementById('desk-sim-cost').textContent = `Custo Estimado: P$ ${t.cost}*`;
+      document.getElementById('desk-sim-roi').textContent = `Retorno: ${t.roi}`;
+    }
+
+    function toggleDeskMortgage() {
+      deskMortgaged = !deskMortgaged;
+      const band = document.getElementById('desk-group-band');
+      const banner = document.getElementById('desk-mortgage-banner');
+      const art = document.getElementById('desk-lot-art');
+      const rentEl = document.getElementById('desk-current-rent');
+      const primLbl = document.getElementById('desk-btn-primary-label');
+      const mortLbl = document.getElementById('desk-btn-mortgage-label');
+
+      if (deskMortgaged) {
+        band.classList.add('mortgage-hatch');
+        banner.classList.remove('hidden');
+        art.classList.add('opacity-45');
+        rentEl.textContent = 'P$ 0';
+        primLbl.textContent = 'Desipotecar: P$ 352';
+        mortLbl.textContent = 'Hipotecada';
+      } else {
+        band.classList.remove('mortgage-hatch');
+        banner.classList.add('hidden');
+        art.classList.remove('opacity-45');
+        rentEl.textContent = 'P$ 26';
+        primLbl.textContent = 'Construir Galpão';
+        mortLbl.textContent = 'Hipotecar';
+      }
+    }
+  </script>
+
+
+</body></html>

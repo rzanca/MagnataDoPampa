@@ -1,0 +1,272 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fim de Partida &amp; Gráfico Patrimonial — Android</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+        'chart-grid': '#2A3A2F',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- FLUXO ÚNICO ROLÁVEL -->
+    <main class="flex-1 overflow-y-auto px-4 pt-4 pb-4 flex flex-col gap-5">
+
+      <!-- SEÇÃO 1: PÓDIO DO GALPÃO (0 a 220px) -->
+      <section class="p-4 rounded-md bg-surface-dim border border-primary flex flex-col gap-3">
+        <div class="flex items-center gap-3">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrC4RMA4gTj_cS_59Yzpy79o9EDiGG1TSGKqWj-G322M2tDRVhvwB6orxU1cB69AXTEvKpiwiYEqy7LzfdTc1Z0N8nyG7Y24jzgzVu5lKRXHnYS40byMA9uQ_srG9SGVQMENOdpsAXT9Xw_H66iwydpvEQrGd6VdkJrNFnk-r9ilBgocBq-msLxa9jGXjZZoaXYq48lCYbANACed54EnfdBJ7bqE4QjDnDaPgx_HWlpYKwYK2e3aDg" alt="Brasão de Campeão" class="w-14 h-14 rounded-full border-2 border-primary object-cover shrink-0">
+          <div class="flex flex-col">
+            <span class="font-mono text-label-sm text-primary uppercase">Fim de Partida · 18 Rodadas</span>
+            <h1 class="font-headline text-display-lg-mobile text-on-surface leading-none">Equipe Sul Campeã</h1>
+            <span class="font-mono text-title-lg text-primary tabular-nums mt-0.5">P$ 4.820</span>
+          </div>
+        </div>
+
+        <!-- Pódio 1º, 2º, 3º -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="p-2 rounded-sm bg-surface-container-high border border-primary flex flex-col">
+            <span class="font-mono text-label-sm text-primary">1º Sul</span>
+            <span class="font-mono text-mono-sm text-on-surface tabular-nums">P$ 4.820</span>
+          </div>
+          <div class="p-2 rounded-sm bg-surface-container border border-outline flex flex-col">
+            <span class="font-mono text-label-sm text-on-surface-variant">2º Norte</span>
+            <span class="font-mono text-mono-sm text-on-surface tabular-nums">P$ 2.150</span>
+          </div>
+          <div class="p-2 rounded-sm bg-surface-container border border-outline flex flex-col">
+            <span class="font-mono text-label-sm text-on-surface-variant">3º Farrapos</span>
+            <span class="font-mono text-mono-sm text-on-surface tabular-nums">P$ 1.480</span>
+          </div>
+        </div>
+
+        <!-- Badges de Mérito Complementar -->
+        <div class="flex flex-col gap-1.5">
+          <div class="px-3 py-1.5 rounded-sm bg-surface-container border border-outline flex items-center gap-2">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrD7zU0xyeExZpPmxTfnopDBTTyqMP-JKT9a-Of8tzUz7s-UKwK0s3dOgVlFUNbNiVrKpSWjSqq01GXyDUytqmZOfxJmKppvE8RM1rK80BAWyrfNoDCup7L7rbbpavd-ZsIuITghJFQuzV8P2RyzOx9zHVLSnH3nMJUUHj4alZ4H6aGsBurAE9S_m7RUIkNbVdAiNCPfsSA0PxwnC7JVUcmF8Y49DWBFBmqgJJjneulw_5I" alt="Cuia" class="w-5 h-5 rounded-full border border-primary">
+            <span class="font-body text-body-sm text-on-surface">Estanceiro Sul: <strong class="text-primary">Construtor-Chefe</strong></span>
+          </div>
+          <div class="px-3 py-1.5 rounded-sm bg-surface-container border border-outline flex items-center gap-2">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDa0rPzkrVLtuKXzAiR6Zsd7UKOFDws33fjKB1QDUDxPgC6g50OT2tdaLk6JlRTfLRAyjYJ93NtcCc1jM8CNg14RdkiHvLo0SEblkMDMiZse94kWp-icY0BSV9UCLJ4R9zp46Sk-kM8C2zx1tPtnpzdsk3gPw5zI0--FrYkYI85BniKDCh_6p5PkiCSUNgoFYugPP0ymoIz-m0J2XFmD9avSUU493mmiqZunM1tmLtAA7BKMg" alt="Cavalo" class="w-5 h-5 rounded-full border border-outline">
+            <span class="font-body text-body-sm text-on-surface">[BOT]: <strong class="text-primary">Âncora de Liquidez</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEÇÃO 2: GRÁFICO DE EVOLUÇÃO PATRIMONIAL (220 a 540px) -->
+      <section class="p-4 rounded-md bg-surface-container-low border border-outline flex flex-col gap-2.5">
+        <!-- Cabeçalho do Gráfico (44px) -->
+        <div class="grid grid-cols-2 gap-2 p-1 rounded bg-surface-dim border border-outline" role="tablist">
+          <button type="button" onclick="setMobChartMode(&#39;equipes&#39;)" id="mob-tab-equipes" class="h-11 rounded-sm bg-primary text-on-primary font-body text-label-md cursor-pointer">Equipes</button>
+          <button type="button" onclick="setMobChartMode(&#39;individual&#39;)" id="mob-tab-individual" class="h-11 rounded-sm text-on-surface-variant font-body text-label-md cursor-pointer">Individual</button>
+        </div>
+
+        <!-- Barra de Leitura Superior Fixa (36px, sem oclusão pelo polegar) -->
+        <div class="h-9 px-3 rounded-sm bg-surface-dim border border-outline flex items-center justify-between">
+          <span id="mob-chart-readout" class="font-mono text-mono-sm text-primary tabular-nums truncate">R14: Sul P$ 4.820 | Norte P$ 2.150</span>
+        </div>
+
+        <!-- Área de Traçado (largura ~480px, altura 240px, ZERO Bézier) -->
+        <div class="w-full h-60 rounded bg-surface-dim border border-outline p-2">
+          <svg id="mob-chart-svg" viewBox="0 0 480 220" class="w-full h-full" onpointermove="scrubMobChart(event)" onclick="scrubMobChart(event)">
+            <!-- Grid (#2A3A2F) -->
+            <line x1="42" y1="16" x2="390" y2="16" stroke="#2A3A2F" stroke-width="1"></line>
+            <line x1="42" y1="68" x2="390" y2="68" stroke="#2A3A2F" stroke-width="1"></line>
+            <line x1="42" y1="120" x2="390" y2="120" stroke="#2A3A2F" stroke-width="1"></line>
+            <line x1="42" y1="172" x2="390" y2="172" stroke="#2A3A2F" stroke-width="1"></line>
+            <line x1="42" y1="196" x2="390" y2="196" stroke="#2A3A2F" stroke-width="1"></line>
+
+            <!-- Eixo Y -->
+            <text x="36" y="20" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="end">8k</text>
+            <text x="36" y="72" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="end">6k</text>
+            <text x="36" y="124" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="end">4k</text>
+            <text x="36" y="176" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="end">2k</text>
+            <text x="36" y="200" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="end">0k</text>
+
+            <!-- Eixo X -->
+            <text x="42" y="214" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="middle">R1</text>
+            <text x="158" y="214" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="middle">R6</text>
+            <text x="274" y="214" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="middle">R12</text>
+            <text x="390" y="214" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono" text-anchor="middle">R18</text>
+
+            <!-- Linha Guia Vertical (Scrubbing) -->
+            <line id="mob-guide-line" x1="312" y1="16" x2="312" y2="196" stroke="#EAEAEA" stroke-width="1" stroke-dasharray="4 4" opacity="0.6"></line>
+
+            <!-- Sul (#2E7D32 contínua sólida 3px) -->
+            <polyline fill="none" stroke="#2E7D32" stroke-width="3" points="42,155 90,145 140,135 188,148 236,120 284,102 332,90 390,82"></polyline>
+            <text x="236" y="114" fill="#2E7D32" font-size="16" font-weight="bold" text-anchor="middle">*</text>
+            <text x="396" y="86" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono">Sul P$4.8k</text>
+
+            <!-- Norte (#D4A017 tracejada 8/4, 3px) -->
+            <polyline fill="none" stroke="#D4A017" stroke-width="3" stroke-dasharray="8 4" points="42,155 90,150 140,140 188,136 236,144 284,152 332,148 390,150"></polyline>
+            <text x="396" y="154" fill="#D4A017" font-size="10" font-family="Spline Sans Mono">Norte P$2.1k</text>
+
+            <!-- Farrapos (#8A1C14 pontilhada 3px) -->
+            <polyline fill="none" stroke="#8A1C14" stroke-width="3" stroke-dasharray="3 4" points="42,155 90,162 140,170 188,166 236,174 284,178 332,172 390,170"></polyline>
+            <text x="396" y="174" fill="#EAEAEA" font-size="10" font-family="Spline Sans Mono">Far. P$1.4k</text>
+          </svg>
+        </div>
+      </section>
+
+      <!-- SEÇÃO 3: CARROSSEL "CAUSOS DA PARTIDA" (4 CARDS HORIZONTAIS) -->
+      <section class="flex flex-col gap-2">
+        <h2 class="font-headline text-headline-md text-on-surface">Causos da Partida</h2>
+        <div class="flex items-stretch gap-3 overflow-x-auto pb-2 snap-x">
+          <article class="w-56 shrink-0 snap-start p-3.5 rounded-md bg-surface-container border border-outline flex flex-col gap-1">
+            <span class="font-body text-label-md text-primary">Rei do Pedágio</span>
+            <p class="font-body text-body-sm text-on-surface-variant">Maior aluguel único: P$ 1.150 na Av. Borges.</p>
+          </article>
+          <article class="w-56 shrink-0 snap-start p-3.5 rounded-md bg-surface-container border border-outline flex flex-col gap-1">
+            <span class="font-body text-label-md text-primary">Zebra dos Dados</span>
+            <p class="font-body text-body-sm text-on-surface-variant">Soma 12 não saiu nenhuma vez na noite.</p>
+          </article>
+          <article class="w-56 shrink-0 snap-start p-3.5 rounded-md bg-surface-container border border-outline flex flex-col gap-1">
+            <span class="font-body text-label-md text-primary">Fôlego do Pampa</span>
+            <p class="font-body text-body-sm text-on-surface-variant">Maior recuperação após saldo crítico de P$ 40.</p>
+          </article>
+          <article class="w-56 shrink-0 snap-start p-3.5 rounded-md bg-surface-container border border-outline flex flex-col gap-1">
+            <span class="font-body text-label-md text-primary">Sócio do Banco</span>
+            <p class="font-body text-body-sm text-on-surface-variant">Maior pagador de juros de hipoteca: P$ 380.</p>
+          </article>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- SEÇÃO 4: BARRA DE AÇÕES FIXA NA ZONA DO POLEGAR (ZERO ATALHOS DE TECLADO) -->
+    <footer class="w-full bg-surface-dim border-t border-outline px-4 py-3 flex flex-col gap-2.5 z-20">
+      <button type="button" class="w-full h-18 rounded-md bg-primary text-on-primary font-body text-label-lg flex items-center justify-center gap-2 cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">share</span>
+        <span>COMPARTILHAR RESUMO (PNG)</span>
+      </button>
+      <button type="button" class="w-full h-18 rounded-md bg-secondary text-on-secondary font-body text-label-lg flex items-center justify-center cursor-pointer">
+        <span>NOVA PELEIA / LOBBY</span>
+      </button>
+    </footer>
+
+  </div>
+
+  <script>
+    function setMobChartMode(mode) {
+      const eq = document.getElementById('mob-tab-equipes');
+      const ind = document.getElementById('mob-tab-individual');
+      if (mode === 'equipes') {
+        eq.className = 'h-11 rounded-sm bg-primary text-on-primary font-body text-label-md cursor-pointer';
+        ind.className = 'h-11 rounded-sm text-on-surface-variant font-body text-label-md cursor-pointer';
+      } else {
+        ind.className = 'h-11 rounded-sm bg-primary text-on-primary font-body text-label-md cursor-pointer';
+        eq.className = 'h-11 rounded-sm text-on-surface-variant font-body text-label-md cursor-pointer';
+      }
+    }
+
+    function scrubMobChart(evt) {
+      const svg = document.getElementById('mob-chart-svg');
+      const rect = svg.getBoundingClientRect();
+      const relX = ((evt.clientX - rect.left) / rect.width) * 480;
+      const clampedX = Math.max(42, Math.min(390, relX));
+      document.getElementById('mob-guide-line').setAttribute('x1', clampedX);
+      document.getElementById('mob-guide-line').setAttribute('x2', clampedX);
+      const round = Math.max(1, Math.min(18, Math.round(((clampedX - 42) / (390 - 42)) * 17) + 1));
+      document.getElementById('mob-chart-readout').textContent = `R${round}: Sul P$ ${(1800 + round * 215).toLocaleString('pt-BR')} | Norte P$ ${(1800 + round * 25).toLocaleString('pt-BR')}`;
+    }
+  </script>
+
+
+</body></html>

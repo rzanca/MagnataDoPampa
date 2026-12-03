@@ -727,10 +727,8 @@ func _update_responsive_layout() -> void:
 		_cart_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _cart_scroll != null:
 		_cart_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.46, 200.0, 500.0))
-	if _deed_card != null:
-		_deed_card.custom_minimum_size = Vector2(modal_w, 0.0)
-	if _deed_scroll != null:
-		_deed_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * 0.42, 180.0, 440.0))
+	_layout_deed_modal()
+	_layout_victory_modal()
 	if _trade_card != null:
 		_trade_card.custom_minimum_size = Vector2(modal_w, 0.0)
 	if _help_card != null:

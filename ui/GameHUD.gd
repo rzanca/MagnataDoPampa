@@ -46,6 +46,7 @@ const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd"
 const ConstructionCartHelper = preload("res://ui/shared/ConstructionCartHelper.gd")
 const MobileIconFactory = preload("res://ui/shared/MobileIconFactory.gd")
 const FloatingTextSpawner = preload("res://ui/shared/FloatingTextSpawner.gd")
+const NetWorthGraphClass = preload("res://ui/shared/NetWorthGraph.gd")
 
 const STATUS_BG_DEFAULT: Color = Color(UIStyleTokens.BG_STATUS_DEFAULT)
 const STATUS_BORDER_DEFAULT: Color = Color(UIStyleTokens.BORDER_GOLD)
@@ -146,19 +147,57 @@ var _btn_deeds_jump: Button
 # Modais dedicados (layer 20)
 var _deed_overlay: Control
 var _deed_card: PanelContainer
+var _deed_card_style: StyleBoxFlat
+var _deed_drag_pill_row: HBoxContainer
 var _deed_scroll: ScrollContainer
 var _deed_banner: PanelContainer
+var _deed_banner_hatch_rect: TextureRect
+var _deed_close_top_btn: Button
 var _deed_title_label: Label
+var _deed_banner_title_label: Label
 var _deed_group_label: Label
+var _deed_mortgage_banner: PanelContainer
+var _deed_mortgage_hatch_rect: TextureRect
+var _deed_mortgage_banner_label: Label
+var _deed_mortgage_hatch_tex: ImageTexture = null
+var _deed_header_info_row: HBoxContainer
+var _deed_owner_header_label: Label
+var _deed_header_art_frame: PanelContainer
+var _deed_header_art: TextureRect
+var _deed_kpi_row: HBoxContainer
+var _deed_kpi_price_val: Label
+var _deed_kpi_rent_title: Label
+var _deed_kpi_rent_val: Label
+var _deed_kpi_group_val: Label
+var _deed_sim_container: VBoxContainer
+var _deed_sim_header_row: HBoxContainer
+var _deed_sim_grid: GridContainer
+var _deed_sim_buttons: Array[Button] = []
+var _deed_sim_info_box: PanelContainer
+var _deed_sim_rent_label: Label
+var _deed_sim_cost_label: Label
+var _deed_sim_roi_label: Label
+var _deed_sim_note_label: Label
+var _deed_sim_levels: Array[Dictionary] = []
+var _deed_sim_selected_level: int = 0
+var _deed_sim_is_mortgaged: bool = false
+var _deed_sim_has_monopoly: bool = false
 var _deed_body_box: VBoxContainer
-var _deed_actions_grid: GridContainer
-var _deed_build_btn: Button
+var _deed_details_box: VBoxContainer
+var _deed_body_art: TextureRect
+var _deed_secondary_actions_grid: GridContainer
 var _deed_sell_btn: Button
-var _deed_mortgage_btn: Button
-var _deed_offer_trade_btn: Button
-var _deed_auction_btn: Button
-var _deed_trade_btn: Button
 var _deed_cart_btn: Button
+var _deed_auction_btn: Button
+var _deed_footer_panel: PanelContainer
+var _deed_footer_vbox: VBoxContainer
+var _deed_footer_top_row: HBoxContainer
+var _deed_footer_sub_row: HBoxContainer
+var _deed_primary_btn: Button
+var _deed_primary_mode: String = ""
+var _deed_mortgage_btn: Button
+var _deed_trade_action_btn: Button
+var _deed_trade_action_mode: String = ""
 var _deed_open_tile_idx: int = -1
 var _deed_trade_target_id: int = -1
 var _deed_trade_tile_idx: int = -1
@@ -296,14 +335,34 @@ var _tutorial_next_btn: Button
 var _tutorial_step_idx: int = 0
 
 var _victory_overlay: Control
+var _victory_card: PanelContainer = null
+var _victory_card_style: StyleBoxFlat = null
+var _victory_shell: Control = null
+var _victory_scroll: ScrollContainer = null
 var _victory_banner: PanelContainer
 var _victory_title_label: Label
 var _victory_subtitle_label: Label
+var _victory_net_worth_label: Label = null
 var _victory_pawn_frame: PanelContainer
 var _victory_pawn_tex: TextureRect
 var _victory_pawn_name_label: Label
+var _victory_podium_grid: GridContainer = null
+var _victory_roles_box: VBoxContainer = null
+var _victory_graph: Control = null
+var _victory_causos_grid: GridContainer = null
+var _victory_awards_box: VBoxContainer = null
+var _victory_table_rows_box: VBoxContainer = null
 var _victory_stats_box: VBoxContainer
 var _victory_replay_btn: Button
+var _victory_export_btn: Button = null
+var _victory_menu_btn: Button = null
+var _victory_built_mobile: bool = false
+var _victory_toast_panel: PanelContainer = null
+var _victory_toast_label: Label = null
+var _victory_toast_tween: Tween = null
+var _victory_export_busy: bool = false
+var _last_victory_info: Dictionary = {}
+var _last_victory_analytics: Dictionary = {}
 var _brand_banner_tex: Texture2D = null
 var _brand_emblem_tex: Texture2D = null
 var _trophy_textures: Dictionary[String, Texture2D] = {}
@@ -441,6 +500,12 @@ var _last_board_rect: Rect2 = Rect2(18.0, 18.0, 1418.0, 1044.0)
 var _last_layout_vp_size: Vector2 = Vector2.ZERO
 
 func _is_mobile_ping_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+
+func _is_mobile_deed_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+
+func _is_mobile_victory_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _resolve_platform_profile() -> RefCounted:
@@ -793,6 +858,21 @@ func _input(event: InputEvent) -> void:
 				hide_chance_card_modal(true)
 				get_viewport().set_input_as_handled()
 			return
+		if _victory_overlay != null and _victory_overlay.visible and not _is_mobile_victory_ui():
+			if key_event.keycode == KEY_SPACE:
+				hide_victory_modal()
+				restart_match_requested.emit()
+				get_viewport().set_input_as_handled()
+				return
+			if key_event.keycode == KEY_P:
+				_export_victory_poster_png()
+				get_viewport().set_input_as_handled()
+				return
+			if key_event.keycode == KEY_ESCAPE:
+				hide_victory_modal()
+				menu_requested.emit()
+				get_viewport().set_input_as_handled()
+				return
 		if _auction_overlay != null and _auction_overlay.visible and not _is_mobile_auction_ui():
 			if (key_event.keycode == KEY_1 or key_event.keycode == KEY_KP_1) and _auction_btn_20 != null and not _auction_btn_20.disabled:
 				auction_bid_submitted.emit(_auction_quick_vals[0])
@@ -824,24 +904,49 @@ func _input(event: InputEvent) -> void:
 					_emit_trade()
 				get_viewport().set_input_as_handled()
 				return
-		if _deed_overlay != null and _deed_overlay.visible and _cached_is_team_mode and not _is_mobile_ping_ui():
+		if _deed_overlay != null and _deed_overlay.visible and not _is_mobile_deed_ui():
 			var deed_vp_focus: Viewport = get_viewport()
 			var deed_focus_ctrl: Control = deed_vp_focus.gui_get_focus_owner() if deed_vp_focus != null else null
-			if deed_focus_ctrl == null or not deed_focus_ctrl.is_visible_in_tree() or (not (deed_focus_ctrl is LineEdit) and not (deed_focus_ctrl is TextEdit)):
-				var ping_key_type: String = ""
-				if key_event.keycode == KEY_1 or key_event.keycode == KEY_KP_1:
-					ping_key_type = "block"
-				elif key_event.keycode == KEY_2 or key_event.keycode == KEY_KP_2:
-					ping_key_type = "buy"
-				elif key_event.keycode == KEY_3 or key_event.keycode == KEY_KP_3:
-					ping_key_type = "save"
-				elif key_event.keycode == KEY_4 or key_event.keycode == KEY_KP_4:
-					ping_key_type = "focus"
-				if ping_key_type != "":
-					_emit_tactical_ping(ping_key_type)
+			var deed_typing: bool = deed_focus_ctrl != null and deed_focus_ctrl.is_visible_in_tree() and (deed_focus_ctrl is LineEdit or deed_focus_ctrl is TextEdit)
+			if not deed_typing:
+				if key_event.keycode == KEY_ESCAPE:
+					hide_deed_modal()
 					if deed_vp_focus != null:
 						deed_vp_focus.set_input_as_handled()
 					return
+				if key_event.keycode == KEY_C:
+					if _deed_primary_btn != null and _deed_primary_btn.visible and not _deed_primary_btn.disabled:
+						_trigger_deed_primary_action()
+					if deed_vp_focus != null:
+						deed_vp_focus.set_input_as_handled()
+					return
+				if key_event.keycode == KEY_H:
+					if _deed_mortgage_btn != null and _deed_mortgage_btn.visible and not _deed_mortgage_btn.disabled and _deed_open_tile_idx >= 0:
+						mortgage_pressed.emit(_deed_open_tile_idx)
+					if deed_vp_focus != null:
+						deed_vp_focus.set_input_as_handled()
+					return
+				if key_event.keycode == KEY_N:
+					if _deed_trade_action_btn != null and _deed_trade_action_btn.visible and not _deed_trade_action_btn.disabled:
+						_trigger_deed_trade_action()
+					if deed_vp_focus != null:
+						deed_vp_focus.set_input_as_handled()
+					return
+				if _cached_is_team_mode and not _is_mobile_ping_ui():
+					var ping_key_type: String = ""
+					if key_event.keycode == KEY_1 or key_event.keycode == KEY_KP_1:
+						ping_key_type = "block"
+					elif key_event.keycode == KEY_2 or key_event.keycode == KEY_KP_2:
+						ping_key_type = "buy"
+					elif key_event.keycode == KEY_3 or key_event.keycode == KEY_KP_3:
+						ping_key_type = "save"
+					elif key_event.keycode == KEY_4 or key_event.keycode == KEY_KP_4:
+						ping_key_type = "focus"
+					if ping_key_type != "":
+						_emit_tactical_ping(ping_key_type)
+						if deed_vp_focus != null:
+							deed_vp_focus.set_input_as_handled()
+						return
 		if key_event.keycode == KEY_ESCAPE:
 			if try_close_top_modal():
 				get_viewport().set_input_as_handled()
@@ -986,12 +1091,8 @@ func _update_responsive_layout() -> void:
 	if _cart_scroll != null:
 		var cart_scroll_h: float = clampf(vp_size.y * 0.50, 220.0, 520.0)
 		_cart_scroll.custom_minimum_size = Vector2(0.0, cart_scroll_h)
-	if _deed_card != null:
-		var deed_w: float = clampf(vp_size.x * (0.90 if is_portrait else (0.72 if _is_touch_mode else 0.36)), 320.0 if is_portrait else 480.0, 720.0)
-		_deed_card.custom_minimum_size = Vector2(minf(deed_w, vp_size.x - 24.0), 0.0)
-	if _deed_scroll != null:
-		var deed_scroll_h: float = clampf(vp_size.y * 0.44, 190.0, 440.0)
-		_deed_scroll.custom_minimum_size = Vector2(0.0, deed_scroll_h)
+	_layout_deed_modal()
+	_layout_victory_modal()
 	if _tutorial_card != null:
 		var tut_w: float = clampf(vp_size.x * (0.90 if is_portrait else 0.58), 320.0, 620.0)
 		_tutorial_card.custom_minimum_size = Vector2(minf(tut_w, vp_size.x - 24.0), 0.0)
@@ -2263,192 +2364,429 @@ func _apply_modal_drag_offset(card: PanelContainer) -> void:
 	card.set_meta("drag_offset", clamped - base_pos)
 	card.position = clamped
 
-# 1. Modal de Inspeção & Gestão Direta da Carta do Lote
+# 1. Modal de Inspeção & Gestão Direta da Carta do Lote (Bottom Sheet Android / Painel Lateral Desktop)
+func _make_deed_kpi_card(title_text: String) -> Dictionary:
+	var card: PanelContainer = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var kpi_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
+	kpi_sb.content_margin_left = 10.0
+	kpi_sb.content_margin_right = 10.0
+	kpi_sb.content_margin_top = 8.0
+	kpi_sb.content_margin_bottom = 8.0
+	card.add_theme_stylebox_override("panel", kpi_sb)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	card.add_child(vb)
+
+	var t_lbl: Label = Label.new()
+	t_lbl.text = title_text
+	t_lbl.add_theme_font_size_override("font_size", _fs(11.0))
+	t_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+	vb.add_child(t_lbl)
+
+	var v_lbl: Label = Label.new()
+	v_lbl.text = "—"
+	if _bold_font != null:
+		v_lbl.add_theme_font_override("font", _bold_font)
+	v_lbl.add_theme_font_size_override("font_size", _fs(15.0))
+	v_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	vb.add_child(v_lbl)
+
+	return { "card": card, "title": t_lbl, "value": v_lbl }
+
 func _build_deed_modal() -> void:
 	_deed_overlay = _create_modal_backdrop(hide_deed_modal)
-
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_deed_overlay.add_child(center)
+	if _deed_overlay.get_child_count() > 0 and _deed_overlay.get_child(0) is ColorRect:
+		(_deed_overlay.get_child(0) as ColorRect).color = Color(0.02, 0.04, 0.03, 0.45)
+	_deed_overlay.resized.connect(_layout_deed_modal)
+	_deed_mortgage_hatch_tex = UIStyleTokens.create_mortgage_hatch_texture(8)
 
 	_deed_card = PanelContainer.new()
-	_deed_card.custom_minimum_size = Vector2(560.0 if _is_touch_mode else 510.0, 0.0)
-	var card_style: StyleBoxFlat = _make_panel_style("#141F19", "#D4AF37", 18, 2)
-	card_style.shadow_size = 24
-	card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.60)
-	_deed_card.add_theme_stylebox_override("panel", card_style)
-	center.add_child(_deed_card)
+	_deed_card.clip_contents = true
+	_deed_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_deed_card_style = _make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_PRIMARY, 0, 2)
+	_deed_card_style.content_margin_left = 0.0
+	_deed_card_style.content_margin_right = 0.0
+	_deed_card_style.content_margin_top = 0.0
+	_deed_card_style.content_margin_bottom = 0.0
+	_deed_card.add_theme_stylebox_override("panel", _deed_card_style)
+	_deed_overlay.add_child(_deed_card)
 
 	var card_vbox: VBoxContainer = VBoxContainer.new()
+	card_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card_vbox.add_theme_constant_override("separation", 0)
 	_deed_card.add_child(card_vbox)
 
+	# Alça centralizada visível apenas no Bottom Sheet mobile (56x6px)
+	_deed_drag_pill_row = HBoxContainer.new()
+	_deed_drag_pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_deed_drag_pill_row.custom_minimum_size = Vector2(0.0, 22.0)
+	_deed_drag_pill_row.visible = false
+	card_vbox.add_child(_deed_drag_pill_row)
+
+	var drag_pill: PanelContainer = PanelContainer.new()
+	drag_pill.custom_minimum_size = Vector2(56.0, 6.0)
+	drag_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	drag_pill.add_theme_stylebox_override("panel", _make_panel_style(UIStyleTokens.DS_OUTLINE_VARIANT, UIStyleTokens.DS_OUTLINE_VARIANT, 3, 0))
+	_deed_drag_pill_row.add_child(drag_pill)
+
+	# Faixa de grupo de cor + título (mobile) + botão fechar
 	_deed_banner = PanelContainer.new()
+	_deed_banner.clip_contents = true
+	_deed_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var banner_style: StyleBoxFlat = StyleBoxFlat.new()
-	banner_style.bg_color = Color("#2A9D8F")
-	banner_style.corner_radius_top_left = 16
-	banner_style.corner_radius_top_right = 16
+	banner_style.bg_color = Color("#2D6A4F")
+	banner_style.set_content_margin_all(0.0)
 	_deed_banner.add_theme_stylebox_override("panel", banner_style)
 	card_vbox.add_child(_deed_banner)
-	_enable_modal_drag(_deed_card, _deed_banner, _deed_overlay)
+
+	_deed_banner_hatch_rect = TextureRect.new()
+	_deed_banner_hatch_rect.texture = _deed_mortgage_hatch_tex
+	_deed_banner_hatch_rect.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_deed_banner_hatch_rect.stretch_mode = TextureRect.STRETCH_TILE
+	_deed_banner_hatch_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_deed_banner_hatch_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deed_banner_hatch_rect.visible = false
+	_deed_banner.add_child(_deed_banner_hatch_rect)
 
 	var b_margin: MarginContainer = MarginContainer.new()
-	b_margin.add_theme_constant_override("margin_left", 22)
-	b_margin.add_theme_constant_override("margin_right", 22)
-	b_margin.add_theme_constant_override("margin_top", 14)
-	b_margin.add_theme_constant_override("margin_bottom", 12)
+	b_margin.add_theme_constant_override("margin_left", 16)
+	b_margin.add_theme_constant_override("margin_right", 16)
+	b_margin.add_theme_constant_override("margin_top", 6)
+	b_margin.add_theme_constant_override("margin_bottom", 6)
 	_deed_banner.add_child(b_margin)
 
-	var b_vbox: VBoxContainer = VBoxContainer.new()
-	b_vbox.add_theme_constant_override("separation", 3)
-	b_margin.add_child(b_vbox)
+	var b_hbox: HBoxContainer = HBoxContainer.new()
+	b_hbox.add_theme_constant_override("separation", 10)
+	b_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	b_margin.add_child(b_hbox)
+
+	var b_left_vbox: VBoxContainer = VBoxContainer.new()
+	b_left_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_left_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b_left_vbox.add_theme_constant_override("separation", 2)
+	b_hbox.add_child(b_left_vbox)
 
 	_deed_group_label = Label.new()
 	_deed_group_label.text = "ESCRITURA"
-	_deed_group_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_deed_group_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if _bold_font != null:
 		_deed_group_label.add_theme_font_override("font", _bold_font)
 	_deed_group_label.add_theme_font_size_override("font_size", _fs(11.5))
-	b_vbox.add_child(_deed_group_label)
+	b_left_vbox.add_child(_deed_group_label)
+
+	_deed_banner_title_label = Label.new()
+	_deed_banner_title_label.text = "Propriedade"
+	_deed_banner_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_deed_banner_title_label.add_theme_font_override("font", _bold_font)
+	_deed_banner_title_label.add_theme_font_size_override("font_size", _fs(18.0))
+	b_left_vbox.add_child(_deed_banner_title_label)
+
+	_deed_close_top_btn = Button.new()
+	_deed_close_top_btn.text = "[ESC]"
+	_deed_close_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_deed_close_top_btn.pressed.connect(hide_deed_modal)
+	b_hbox.add_child(_deed_close_top_btn)
+
+	# Faixa diagonal hachurada de Hipoteca (visível quando hipotecada)
+	_deed_mortgage_banner = PanelContainer.new()
+	_deed_mortgage_banner.visible = false
+	_deed_mortgage_banner.clip_contents = true
+	_deed_mortgage_banner.custom_minimum_size = Vector2(0.0, 30.0)
+	var mb_style: StyleBoxFlat = StyleBoxFlat.new()
+	mb_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
+	mb_style.set_content_margin_all(0.0)
+	_deed_mortgage_banner.add_theme_stylebox_override("panel", mb_style)
+	card_vbox.add_child(_deed_mortgage_banner)
+
+	_deed_mortgage_hatch_rect = TextureRect.new()
+	_deed_mortgage_hatch_rect.texture = _deed_mortgage_hatch_tex
+	_deed_mortgage_hatch_rect.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_deed_mortgage_hatch_rect.stretch_mode = TextureRect.STRETCH_TILE
+	_deed_mortgage_hatch_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_deed_mortgage_hatch_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deed_mortgage_banner.add_child(_deed_mortgage_hatch_rect)
+
+	var mb_center: CenterContainer = CenterContainer.new()
+	mb_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deed_mortgage_banner.add_child(mb_center)
+
+	_deed_mortgage_banner_label = Label.new()
+	_deed_mortgage_banner_label.text = "HIPOTECADA • SEM ALUGUEL"
+	_deed_mortgage_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font != null:
+		_deed_mortgage_banner_label.add_theme_font_override("font", _bold_font)
+	_deed_mortgage_banner_label.add_theme_font_size_override("font_size", _fs(12.0))
+	_deed_mortgage_banner_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	_deed_mortgage_banner_label.add_theme_color_override("font_outline_color", Color(UIStyleTokens.DS_SURFACE_DIM))
+	_deed_mortgage_banner_label.add_theme_constant_override("outline_size", 4)
+	mb_center.add_child(_deed_mortgage_banner_label)
+
+	# Cabeçalho Desktop: título + proprietário + arte do lote à direita
+	var hdr_info_margin: MarginContainer = MarginContainer.new()
+	hdr_info_margin.add_theme_constant_override("margin_left", 20)
+	hdr_info_margin.add_theme_constant_override("margin_right", 20)
+	hdr_info_margin.add_theme_constant_override("margin_top", 12)
+	hdr_info_margin.add_theme_constant_override("margin_bottom", 10)
+	card_vbox.add_child(hdr_info_margin)
+
+	_deed_header_info_row = HBoxContainer.new()
+	_deed_header_info_row.add_theme_constant_override("separation", 12)
+	hdr_info_margin.add_child(_deed_header_info_row)
+	hdr_info_margin.set_meta("is_deed_header_info_wrap", true)
+
+	var hdr_left: VBoxContainer = VBoxContainer.new()
+	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr_left.add_theme_constant_override("separation", 3)
+	_deed_header_info_row.add_child(hdr_left)
 
 	_deed_title_label = Label.new()
 	_deed_title_label.text = "Propriedade"
-	_deed_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_deed_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if _bold_font != null:
 		_deed_title_label.add_theme_font_override("font", _bold_font)
 	_deed_title_label.add_theme_font_size_override("font_size", _fs(22.0))
-	b_vbox.add_child(_deed_title_label)
+	_deed_title_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	hdr_left.add_child(_deed_title_label)
 
-	var body_margin: MarginContainer = MarginContainer.new()
-	body_margin.add_theme_constant_override("margin_left", 20)
-	body_margin.add_theme_constant_override("margin_right", 20)
-	body_margin.add_theme_constant_override("margin_top", 14)
-	body_margin.add_theme_constant_override("margin_bottom", 16)
-	card_vbox.add_child(body_margin)
+	_deed_owner_header_label = Label.new()
+	_deed_owner_header_label.text = "Disponível (Banco)"
+	_deed_owner_header_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_deed_owner_header_label.add_theme_font_size_override("font_size", _fs(12.5))
+	_deed_owner_header_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+	hdr_left.add_child(_deed_owner_header_label)
 
-	var body_outer: VBoxContainer = VBoxContainer.new()
-	body_outer.add_theme_constant_override("separation", 12)
-	body_margin.add_child(body_outer)
+	_deed_header_art_frame = PanelContainer.new()
+	_deed_header_art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_deed_header_art_frame.add_theme_stylebox_override("panel", _make_panel_style("#101814", UIStyleTokens.DS_PRIMARY, 8, 1))
+	_deed_header_info_row.add_child(_deed_header_art_frame)
 
+	_deed_header_art = TextureRect.new()
+	_deed_header_art.custom_minimum_size = Vector2(54.0, 54.0)
+	_deed_header_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_deed_header_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_deed_header_art_frame.add_child(_deed_header_art)
+
+	# Barra fixa de 3 KPIs (sem rolagem)
+	var kpi_margin: MarginContainer = MarginContainer.new()
+	kpi_margin.add_theme_constant_override("margin_left", 16)
+	kpi_margin.add_theme_constant_override("margin_right", 16)
+	kpi_margin.add_theme_constant_override("margin_top", 8)
+	kpi_margin.add_theme_constant_override("margin_bottom", 8)
+	card_vbox.add_child(kpi_margin)
+
+	_deed_kpi_row = HBoxContainer.new()
+	_deed_kpi_row.add_theme_constant_override("separation", 8)
+	_deed_kpi_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kpi_margin.add_child(_deed_kpi_row)
+
+	var kpi_price: Dictionary = _make_deed_kpi_card("Preço Base")
+	_deed_kpi_price_val = kpi_price["value"] as Label
+	_deed_kpi_row.add_child(kpi_price["card"] as PanelContainer)
+
+	var kpi_rent: Dictionary = _make_deed_kpi_card("Aluguel")
+	_deed_kpi_rent_title = kpi_rent["title"] as Label
+	_deed_kpi_rent_val = kpi_rent["value"] as Label
+	_deed_kpi_rent_val.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	_deed_kpi_row.add_child(kpi_rent["card"] as PanelContainer)
+
+	var kpi_group: Dictionary = _make_deed_kpi_card("Grupo")
+	_deed_kpi_group_val = kpi_group["value"] as Label
+	_deed_kpi_row.add_child(kpi_group["card"] as PanelContainer)
+
+	# Simulador de Rentabilidade de 6 degraus (PROPERTY)
+	var sim_margin: MarginContainer = MarginContainer.new()
+	sim_margin.add_theme_constant_override("margin_left", 16)
+	sim_margin.add_theme_constant_override("margin_right", 16)
+	sim_margin.add_theme_constant_override("margin_top", 2)
+	sim_margin.add_theme_constant_override("margin_bottom", 8)
+	card_vbox.add_child(sim_margin)
+
+	_deed_sim_container = VBoxContainer.new()
+	_deed_sim_container.add_theme_constant_override("separation", 8)
+	_deed_sim_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sim_margin.add_child(_deed_sim_container)
+
+	_deed_sim_header_row = HBoxContainer.new()
+	_deed_sim_header_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_sim_container.add_child(_deed_sim_header_row)
+
+	var sim_title: Label = Label.new()
+	sim_title.text = "Simulador de Rentabilidade"
+	sim_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _bold_font != null:
+		sim_title.add_theme_font_override("font", _bold_font)
+	sim_title.add_theme_font_size_override("font_size", _fs(16.0))
+	sim_title.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	_deed_sim_header_row.add_child(sim_title)
+
+	var sim_badge: Label = Label.new()
+	sim_badge.text = "6 Níveis"
+	if _bold_font != null:
+		sim_badge.add_theme_font_override("font", _bold_font)
+	sim_badge.add_theme_font_size_override("font_size", _fs(12.0))
+	sim_badge.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	_deed_sim_header_row.add_child(sim_badge)
+
+	_deed_sim_grid = GridContainer.new()
+	_deed_sim_grid.columns = 6
+	_deed_sim_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_sim_grid.add_theme_constant_override("h_separation", 8)
+	_deed_sim_grid.add_theme_constant_override("v_separation", 6)
+	_deed_sim_container.add_child(_deed_sim_grid)
+
+	_deed_sim_buttons.clear()
+	var tier_labels: Array[String] = ["Base", "1", "2", "3", "4", "Estância"]
+	for tier_idx: int in range(tier_labels.size()):
+		var tier_btn: Button = Button.new()
+		tier_btn.text = tier_labels[tier_idx]
+		tier_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tier_btn.clip_text = false
+		var captured_lvl: int = tier_idx
+		tier_btn.pressed.connect(func() -> void: _select_deed_sim_level(captured_lvl))
+		_deed_sim_grid.add_child(tier_btn)
+		_deed_sim_buttons.append(tier_btn)
+
+	_deed_sim_info_box = PanelContainer.new()
+	_deed_sim_info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sim_box_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 8, 1)
+	sim_box_sb.content_margin_left = 12.0
+	sim_box_sb.content_margin_right = 12.0
+	sim_box_sb.content_margin_top = 8.0
+	sim_box_sb.content_margin_bottom = 8.0
+	_deed_sim_info_box.add_theme_stylebox_override("panel", sim_box_sb)
+	_deed_sim_container.add_child(_deed_sim_info_box)
+
+	var sim_info_vb: VBoxContainer = VBoxContainer.new()
+	sim_info_vb.add_theme_constant_override("separation", 4)
+	_deed_sim_info_box.add_child(sim_info_vb)
+
+	_deed_sim_rent_label = Label.new()
+	_deed_sim_rent_label.text = "Aluguel Simulado: P$ 0 (+P$ 0)"
+	_deed_sim_rent_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_deed_sim_rent_label.add_theme_font_override("font", _bold_font)
+	_deed_sim_rent_label.add_theme_font_size_override("font_size", _fs(14.5))
+	_deed_sim_rent_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	sim_info_vb.add_child(_deed_sim_rent_label)
+
+	var sim_sub_row: HBoxContainer = HBoxContainer.new()
+	sim_sub_row.add_theme_constant_override("separation", 8)
+	sim_sub_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sim_info_vb.add_child(sim_sub_row)
+
+	_deed_sim_cost_label = Label.new()
+	_deed_sim_cost_label.text = "Custo Estimado: P$ 0*"
+	_deed_sim_cost_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_sim_cost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_deed_sim_cost_label.add_theme_font_size_override("font_size", _fs(12.0))
+	_deed_sim_cost_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+	sim_sub_row.add_child(_deed_sim_cost_label)
+
+	_deed_sim_roi_label = Label.new()
+	_deed_sim_roi_label.text = "Retorno: —"
+	_deed_sim_roi_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if _bold_font != null:
+		_deed_sim_roi_label.add_theme_font_override("font", _bold_font)
+	_deed_sim_roi_label.add_theme_font_size_override("font_size", _fs(12.0))
+	_deed_sim_roi_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	sim_sub_row.add_child(_deed_sim_roi_label)
+
+	_deed_sim_note_label = Label.new()
+	_deed_sim_note_label.text = "*Indica regra de construção uniforme no grupo."
+	_deed_sim_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_deed_sim_note_label.add_theme_font_size_override("font_size", _fs(11.0))
+	_deed_sim_note_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+	sim_info_vb.add_child(_deed_sim_note_label)
+
+	# Área rolável para arte, detalhes, Fim de Safra, lotes irmãos, ações secundárias e Pings Táticos
 	_deed_scroll = ScrollContainer.new()
 	_deed_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_scroll.custom_minimum_size = Vector2(0.0, 310.0)
+	_deed_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_deed_scroll.custom_minimum_size = Vector2(0.0, 72.0)
 	_deed_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_deed_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	UIStyleTokens.configure_touch_scroll(_deed_scroll)
-	body_outer.add_child(_deed_scroll)
+	card_vbox.add_child(_deed_scroll)
+
+	var scroll_margin: MarginContainer = MarginContainer.new()
+	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_margin.add_theme_constant_override("margin_left", 16)
+	scroll_margin.add_theme_constant_override("margin_right", 16)
+	scroll_margin.add_theme_constant_override("margin_top", 6)
+	scroll_margin.add_theme_constant_override("margin_bottom", 10)
+	_deed_scroll.add_child(scroll_margin)
 
 	_deed_body_box = VBoxContainer.new()
 	_deed_body_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deeds_spacing_init(_deed_body_box, 6)
-	_deed_scroll.add_child(_deed_body_box)
+	_deeds_spacing_init(_deed_body_box, 8)
+	scroll_margin.add_child(_deed_body_box)
 
-	var deed_act_h: float = _bh(40.0)
-	var deed_act_fs: int = _fs(12.5)
+	_deed_details_box = VBoxContainer.new()
+	_deed_details_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deeds_spacing_init(_deed_details_box, 6)
+	_deed_body_box.add_child(_deed_details_box)
 
-	_deed_actions_grid = GridContainer.new()
-	_deed_actions_grid.columns = 2
-	_deed_actions_grid.add_theme_constant_override("h_separation", 8)
-	_deed_actions_grid.add_theme_constant_override("v_separation", 8)
-	_deed_actions_grid.visible = false
-	body_outer.add_child(_deed_actions_grid)
+	var sec_act_h: float = maxf(_bh(40.0), 48.0) if _is_mobile_deed_ui() else _bh(38.0)
+	var sec_act_fs: int = _fs(12.5)
 
-	_deed_build_btn = Button.new()
-	_deed_build_btn.text = "+Casa"
-	_deed_build_btn.visible = false
-	_deed_build_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_build_btn, "#1D4A38", "#27644C", "#143528", "#52B788", Color("#E8FFF2"), false, deed_act_h, deed_act_fs, 8.0, true)
-	_deed_build_btn.pressed.connect(func() -> void:
-		if _deed_open_tile_idx >= 0:
-			build_pressed.emit(_deed_open_tile_idx)
-	)
-	_deed_actions_grid.add_child(_deed_build_btn)
+	_deed_secondary_actions_grid = GridContainer.new()
+	_deed_secondary_actions_grid.columns = 2
+	_deed_secondary_actions_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_secondary_actions_grid.add_theme_constant_override("h_separation", 8)
+	_deed_secondary_actions_grid.add_theme_constant_override("v_separation", 8)
+	_deed_secondary_actions_grid.visible = false
+	_deed_body_box.add_child(_deed_secondary_actions_grid)
 
 	_deed_sell_btn = Button.new()
 	_deed_sell_btn.text = "-Casa"
 	_deed_sell_btn.visible = false
 	_deed_sell_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_sell_btn, "#3D2724", "#553631", "#2B1B19", "#C46E5F", Color.WHITE, false, deed_act_h, deed_act_fs, 8.0, true)
+	_apply_button_theme(_deed_sell_btn, "#3D2724", "#553631", "#2B1B19", "#C46E5F", Color.WHITE, false, sec_act_h, sec_act_fs, 8.0, true)
 	_deed_sell_btn.pressed.connect(func() -> void:
 		if _deed_open_tile_idx >= 0:
 			sell_building_pressed.emit(_deed_open_tile_idx)
 	)
-	_deed_actions_grid.add_child(_deed_sell_btn)
-
-	_deed_mortgage_btn = Button.new()
-	_deed_mortgage_btn.text = "Hipotecar"
-	_deed_mortgage_btn.visible = false
-	_deed_mortgage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_mortgage_btn, "#2B323C", "#3B4553", "#1F242B", "#8FA3B8", Color.WHITE, false, deed_act_h, deed_act_fs, 8.0, true)
-	_deed_mortgage_btn.pressed.connect(func() -> void:
-		if _deed_open_tile_idx >= 0:
-			mortgage_pressed.emit(_deed_open_tile_idx)
-	)
-	_deed_actions_grid.add_child(_deed_mortgage_btn)
+	_deed_secondary_actions_grid.add_child(_deed_sell_btn)
 
 	_deed_cart_btn = Button.new()
 	_deed_cart_btn.text = "Carrinho de Obras"
 	_deed_cart_btn.visible = false
 	_deed_cart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_cart_btn, "#1B3F31", "#265945", "#132E24", "#7BF1A8", Color("#E4FFF2"), true, deed_act_h, deed_act_fs, 8.0, true)
+	_apply_button_theme(_deed_cart_btn, "#1B3F31", "#265945", "#132E24", "#7BF1A8", Color("#E4FFF2"), true, sec_act_h, sec_act_fs, 8.0, true)
 	_deed_cart_btn.pressed.connect(func() -> void:
 		var fg: String = _deed_cart_group
 		hide_deed_modal()
 		show_construction_cart_modal(fg)
 	)
-	_deed_actions_grid.add_child(_deed_cart_btn)
-
-	_deed_offer_trade_btn = Button.new()
-	_deed_offer_trade_btn.text = "Ofertar em Troca"
-	_deed_offer_trade_btn.visible = false
-	_deed_offer_trade_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_offer_trade_btn, "#1B425C", "#24577A", "#143145", "#4EA8DE", Color("#E4F5FF"), false, deed_act_h, deed_act_fs, 8.0, true)
-	_deed_offer_trade_btn.pressed.connect(func() -> void:
-		var off_idx: int = _deed_open_tile_idx
-		hide_deed_modal()
-		if off_idx >= 0:
-			show_trade_modal(-1, -1, off_idx)
-	)
-	_deed_actions_grid.add_child(_deed_offer_trade_btn)
+	_deed_secondary_actions_grid.add_child(_deed_cart_btn)
 
 	_deed_auction_btn = Button.new()
 	_deed_auction_btn.text = "Leiloar Lote"
 	_deed_auction_btn.visible = false
 	_deed_auction_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_auction_btn, "#3C2D16", "#543F1F", "#2B2010", "#F5CA5C", Color("#FFF3C4"), false, deed_act_h, deed_act_fs, 8.0, true)
+	_apply_button_theme(_deed_auction_btn, "#3C2D16", "#543F1F", "#2B2010", "#F5CA5C", Color("#FFF3C4"), false, sec_act_h, sec_act_fs, 8.0, true)
 	_deed_auction_btn.pressed.connect(func() -> void:
 		var auc_idx: int = _deed_open_tile_idx
 		if auc_idx >= 0:
 			auction_owned_requested.emit(auc_idx)
 	)
-	_deed_actions_grid.add_child(_deed_auction_btn)
-
-	_deed_trade_btn = Button.new()
-	_deed_trade_btn.text = "Propor Troca por Este Lote"
-	_deed_trade_btn.visible = false
-	_deed_trade_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_trade_btn, "#1B425C", "#24577A", "#143145", "#4EA8DE", Color("#E4F5FF"), true, deed_act_h, deed_act_fs, 10.0, true)
-	_deed_trade_btn.pressed.connect(func() -> void:
-		var t_id: int = _deed_trade_target_id
-		var t_idx: int = _deed_trade_tile_idx
-		hide_deed_modal()
-		if t_id >= 0 and t_idx >= 0:
-			show_trade_modal(t_id, t_idx, -1)
-	)
-	body_outer.add_child(_deed_trade_btn)
+	_deed_secondary_actions_grid.add_child(_deed_auction_btn)
 
 	_tactical_ping_panel = PanelContainer.new()
 	_tactical_ping_panel.visible = false
 	_tactical_ping_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var ping_panel_style: StyleBoxFlat = _make_panel_style("#132519", "#D4A017", 12, 2)
+	var ping_panel_style: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE, UIStyleTokens.DS_PRIMARY, 10, 2)
 	ping_panel_style.content_margin_left = 10.0
 	ping_panel_style.content_margin_right = 10.0
 	ping_panel_style.content_margin_top = 8.0
 	ping_panel_style.content_margin_bottom = 8.0
 	_tactical_ping_panel.add_theme_stylebox_override("panel", ping_panel_style)
-	body_outer.add_child(_tactical_ping_panel)
+	_deed_body_box.add_child(_tactical_ping_panel)
 
 	var ping_vbox: VBoxContainer = VBoxContainer.new()
 	ping_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2487,16 +2825,295 @@ func _build_deed_modal() -> void:
 		ping_grid.add_child(p_btn)
 		_tactical_ping_buttons[p_id] = p_btn
 
-	var is_mobile_deed: bool = _is_mobile_ping_ui()
-	var btn_close: Button = Button.new()
-	btn_close.text = "Fechar" if is_mobile_deed else "Fechar [ESC]"
-	btn_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var close_h: float = maxf(_bh(42.0), 48.0) if is_mobile_deed else _bh(42.0)
-	_apply_button_theme(btn_close, "#213329", "#2E473A", "#17241D", "#D4AF37", Color.WHITE, false, close_h, _fs(14.0), 12.0, true)
-	btn_close.pressed.connect(hide_deed_modal)
-	body_outer.add_child(btn_close)
-	_tactical_ping_panel.set_meta("deed_close_btn", btn_close)
+	# Barra de Ação Fixa (Zona do Polegar no Mobile / Dock Inferior com Atalhos no Desktop)
+	_deed_footer_panel = PanelContainer.new()
+	_deed_footer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var footer_sb: StyleBoxFlat = StyleBoxFlat.new()
+	footer_sb.bg_color = Color(UIStyleTokens.DS_SURFACE_CONTAINER)
+	footer_sb.border_color = Color(UIStyleTokens.DS_OUTLINE)
+	footer_sb.border_width_top = 1
+	footer_sb.content_margin_left = 16.0
+	footer_sb.content_margin_right = 16.0
+	footer_sb.content_margin_top = 12.0
+	footer_sb.content_margin_bottom = 12.0
+	_deed_footer_panel.add_theme_stylebox_override("panel", footer_sb)
+	card_vbox.add_child(_deed_footer_panel)
+
+	_deed_footer_vbox = VBoxContainer.new()
+	_deed_footer_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_footer_vbox.add_theme_constant_override("separation", 12)
+	_deed_footer_panel.add_child(_deed_footer_vbox)
+
+	_deed_footer_top_row = HBoxContainer.new()
+	_deed_footer_top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_footer_top_row.add_theme_constant_override("separation", 12)
+	_deed_footer_vbox.add_child(_deed_footer_top_row)
+
+	_deed_footer_sub_row = HBoxContainer.new()
+	_deed_footer_sub_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_footer_sub_row.add_theme_constant_override("separation", 12)
+	_deed_footer_vbox.add_child(_deed_footer_sub_row)
+
+	_deed_primary_btn = Button.new()
+	_deed_primary_btn.text = "Construir"
+	_deed_primary_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_primary_btn.pressed.connect(_trigger_deed_primary_action)
+	_deed_footer_top_row.add_child(_deed_primary_btn)
+
+	_deed_mortgage_btn = Button.new()
+	_deed_mortgage_btn.text = "Hipotecar"
+	_deed_mortgage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_mortgage_btn.pressed.connect(func() -> void:
+		if _deed_open_tile_idx >= 0:
+			mortgage_pressed.emit(_deed_open_tile_idx)
+	)
+	_deed_footer_sub_row.add_child(_deed_mortgage_btn)
+
+	_deed_trade_action_btn = Button.new()
+	_deed_trade_action_btn.text = "Trocar"
+	_deed_trade_action_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deed_trade_action_btn.pressed.connect(_trigger_deed_trade_action)
+	_deed_footer_sub_row.add_child(_deed_trade_action_btn)
+
 	_refresh_tactical_ping_panel_ui()
+	_layout_deed_modal()
+	_layout_victory_modal()
+
+func _layout_deed_modal() -> void:
+	if _deed_card == null:
+		return
+	var is_mobile: bool = _is_mobile_deed_ui()
+	var vp_size: Vector2 = _get_effective_viewport_size()
+	var safe_vp_x: float = vp_size.x if vp_size.x >= 320.0 else (540.0 if is_mobile else 1920.0)
+	var safe_vp_y: float = vp_size.y if vp_size.y >= 240.0 else (960.0 if is_mobile else 1080.0)
+
+	if is_mobile:
+		var sheet_h: float = clampf(UIStyleTokens.DEED_SHEET_HEIGHT_MOBILE, 420.0, maxf(420.0, safe_vp_y - 120.0))
+		_deed_card.anchor_left = 0.0
+		_deed_card.anchor_right = 1.0
+		_deed_card.anchor_top = 1.0
+		_deed_card.anchor_bottom = 1.0
+		_deed_card.offset_left = 0.0
+		_deed_card.offset_right = 0.0
+		_deed_card.offset_top = -sheet_h
+		_deed_card.offset_bottom = 0.0
+		_deed_card.custom_minimum_size = Vector2(safe_vp_x, sheet_h)
+		if _deed_card_style != null:
+			_deed_card_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
+			_deed_card_style.border_color = Color(UIStyleTokens.DS_PRIMARY)
+			_deed_card_style.corner_radius_top_left = 28
+			_deed_card_style.corner_radius_top_right = 28
+			_deed_card_style.corner_radius_bottom_left = 0
+			_deed_card_style.corner_radius_bottom_right = 0
+			_deed_card_style.border_width_top = 2
+			_deed_card_style.border_width_left = 1
+			_deed_card_style.border_width_right = 1
+			_deed_card_style.border_width_bottom = 0
+			_deed_card_style.shadow_size = 18
+			_deed_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
+	else:
+		var panel_w: float = minf(UIStyleTokens.DEED_PANEL_WIDTH_DESKTOP, maxf(360.0, safe_vp_x * 0.42))
+		_deed_card.anchor_left = 1.0
+		_deed_card.anchor_right = 1.0
+		_deed_card.anchor_top = 0.0
+		_deed_card.anchor_bottom = 1.0
+		_deed_card.offset_left = -panel_w
+		_deed_card.offset_right = 0.0
+		_deed_card.offset_top = 0.0
+		_deed_card.offset_bottom = 0.0
+		_deed_card.custom_minimum_size = Vector2(panel_w, safe_vp_y)
+		if _deed_card_style != null:
+			_deed_card_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
+			_deed_card_style.border_color = Color(UIStyleTokens.DS_PRIMARY)
+			_deed_card_style.set_corner_radius_all(0)
+			_deed_card_style.border_width_left = 2
+			_deed_card_style.border_width_top = 0
+			_deed_card_style.border_width_right = 0
+			_deed_card_style.border_width_bottom = 0
+			_deed_card_style.shadow_size = 24
+			_deed_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+
+	if _deed_drag_pill_row != null:
+		_deed_drag_pill_row.visible = is_mobile
+	if _deed_banner_title_label != null:
+		_deed_banner_title_label.visible = is_mobile
+	if _deed_header_info_row != null:
+		_deed_header_info_row.visible = not is_mobile
+		if _deed_header_info_row.get_parent() is Control:
+			(_deed_header_info_row.get_parent() as Control).visible = not is_mobile
+	if _deed_sim_header_row != null:
+		_deed_sim_header_row.visible = not is_mobile
+	if _deed_kpi_rent_title != null:
+		_deed_kpi_rent_title.text = "Aluguel" if is_mobile else "Aluguel Vigente"
+
+	if _deed_close_top_btn != null:
+		if is_mobile:
+			_deed_close_top_btn.text = "✕"
+			_apply_button_theme(_deed_close_top_btn, "#1A1412", "#2C221E", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, 64.0, _fs(20.0), 0.0, true)
+			_deed_close_top_btn.custom_minimum_size = Vector2(64.0, 64.0)
+		else:
+			_deed_close_top_btn.text = "[ESC]"
+			_apply_button_theme(_deed_close_top_btn, "#1A1412", "#2C221E", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, 36.0, _fs(11.5), 10.0, true)
+			_deed_close_top_btn.custom_minimum_size = Vector2(68.0, 36.0)
+
+	if _deed_scroll != null:
+		_deed_scroll.custom_minimum_size = Vector2(0.0, 64.0 if is_mobile else 120.0)
+		_deed_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	# Organiza botões da barra fixa na base (1 linha polegar no Mobile / 2 linhas com atalhos no Desktop)
+	if _deed_footer_top_row != null and _deed_footer_sub_row != null:
+		if is_mobile:
+			_deed_footer_sub_row.visible = false
+			if _deed_primary_btn != null and _deed_primary_btn.get_parent() != _deed_footer_top_row:
+				_deed_primary_btn.reparent(_deed_footer_top_row)
+			if _deed_mortgage_btn != null and _deed_mortgage_btn.get_parent() != _deed_footer_top_row:
+				_deed_mortgage_btn.reparent(_deed_footer_top_row)
+			if _deed_trade_action_btn != null and _deed_trade_action_btn.get_parent() != _deed_footer_top_row:
+				_deed_trade_action_btn.reparent(_deed_footer_top_row)
+			if _deed_primary_btn != null:
+				_deed_footer_top_row.move_child(_deed_primary_btn, 0)
+			if _deed_mortgage_btn != null:
+				_deed_footer_top_row.move_child(_deed_mortgage_btn, mini(1, _deed_footer_top_row.get_child_count() - 1))
+			if _deed_trade_action_btn != null:
+				_deed_footer_top_row.move_child(_deed_trade_action_btn, mini(2, _deed_footer_top_row.get_child_count() - 1))
+		else:
+			_deed_footer_sub_row.visible = true
+			if _deed_primary_btn != null and _deed_primary_btn.get_parent() != _deed_footer_top_row:
+				_deed_primary_btn.reparent(_deed_footer_top_row)
+			if _deed_mortgage_btn != null and _deed_mortgage_btn.get_parent() != _deed_footer_sub_row:
+				_deed_mortgage_btn.reparent(_deed_footer_sub_row)
+			if _deed_trade_action_btn != null and _deed_trade_action_btn.get_parent() != _deed_footer_sub_row:
+				_deed_trade_action_btn.reparent(_deed_footer_sub_row)
+
+	var act_h_primary: float = UIStyleTokens.DEED_MOBILE_ACTION_MIN_H if is_mobile else 52.0
+	var act_h_sec: float = UIStyleTokens.DEED_MOBILE_ACTION_MIN_H if is_mobile else 46.0
+	var act_fs_primary: int = _fs(15.0 if is_mobile else 14.5)
+	var act_fs_sec: int = _fs(13.5 if is_mobile else 13.0)
+
+	if _deed_primary_btn != null:
+		_deed_primary_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_apply_button_theme(_deed_primary_btn, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B88912", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), true, act_h_primary, act_fs_primary, 12.0, true)
+		if is_mobile:
+			_deed_primary_btn.custom_minimum_size = Vector2(72.0, act_h_primary)
+		else:
+			_deed_primary_btn.custom_minimum_size = Vector2(0.0, act_h_primary)
+
+	if _deed_mortgage_btn != null:
+		_deed_mortgage_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_mobile else Control.SIZE_EXPAND_FILL
+		_apply_button_theme(_deed_mortgage_btn, UIStyleTokens.DS_SURFACE_DIM, "#2A221F", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, act_h_sec, act_fs_sec, 10.0, true)
+		if is_mobile:
+			_deed_mortgage_btn.custom_minimum_size = Vector2(102.0, act_h_sec)
+		else:
+			_deed_mortgage_btn.custom_minimum_size = Vector2(0.0, act_h_sec)
+
+	if _deed_trade_action_btn != null:
+		_deed_trade_action_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_mobile else Control.SIZE_EXPAND_FILL
+		_apply_button_theme(_deed_trade_action_btn, UIStyleTokens.DS_SURFACE_DIM, "#2A221F", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, act_h_sec, act_fs_sec, 10.0, true)
+		if is_mobile:
+			_deed_trade_action_btn.custom_minimum_size = Vector2(102.0, act_h_sec)
+		else:
+			_deed_trade_action_btn.custom_minimum_size = Vector2(0.0, act_h_sec)
+
+	var sec_h: float = maxf(_bh(40.0), 48.0) if is_mobile else _bh(38.0)
+	if _deed_sell_btn != null:
+		_deed_sell_btn.custom_minimum_size = Vector2(0.0, sec_h)
+	if _deed_cart_btn != null:
+		_deed_cart_btn.custom_minimum_size = Vector2(0.0, sec_h)
+	if _deed_auction_btn != null:
+		_deed_auction_btn.custom_minimum_size = Vector2(0.0, sec_h)
+
+	if not _deed_sim_levels.is_empty():
+		_select_deed_sim_level(_deed_sim_selected_level)
+	_refresh_tactical_ping_panel_ui()
+
+func _select_deed_sim_level(lvl: int) -> void:
+	var is_mobile: bool = _is_mobile_deed_ui()
+	var vp_size: Vector2 = _get_effective_viewport_size()
+	var safe_vp_x: float = vp_size.x if vp_size.x >= 320.0 else (540.0 if is_mobile else 1920.0)
+	_deed_sim_selected_level = clampi(lvl, 0, 5)
+	var tier_h: float = UIStyleTokens.DEED_TIER_BTN_SIZE_MOBILE.y if is_mobile else 52.0
+	var tier_min_w: float = UIStyleTokens.DEED_TIER_BTN_SIZE_MOBILE.x if (is_mobile and safe_vp_x >= 520.0) else 0.0
+	var tier_fs: int = _fs(11.5 if is_mobile else 12.0)
+
+	for idx: int in range(_deed_sim_buttons.size()):
+		var btn: Button = _deed_sim_buttons[idx]
+		if btn == null:
+			continue
+		var selected: bool = (idx == _deed_sim_selected_level)
+		if selected:
+			_apply_button_theme(btn, UIStyleTokens.DS_SURFACE_HIGH, "#2B4232", "#1A291F", UIStyleTokens.DS_PRIMARY, Color(UIStyleTokens.DS_PRIMARY), true, tier_h, tier_fs, 2.0, true)
+		else:
+			_apply_button_theme(btn, UIStyleTokens.DS_SURFACE_CONTAINER, "#2E2A27", "#1A1412", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE_VARIANT), false, tier_h, tier_fs, 2.0, false)
+		btn.custom_minimum_size = Vector2(tier_min_w, tier_h)
+
+	if _deed_sim_selected_level < 0 or _deed_sim_selected_level >= _deed_sim_levels.size():
+		return
+	var sim: Dictionary = _deed_sim_levels[_deed_sim_selected_level]
+	var target_rent: int = int(sim.get("target_rent", 0))
+	var rent_delta: int = int(sim.get("rent_delta", 0))
+	var inc_cost: int = int(sim.get("incremental_cost", 0))
+	var uniform_cost: int = int(sim.get("group_uniform_cost", 0))
+	var payback: float = float(sim.get("payback_visits", 0.0))
+	var is_buildable: bool = bool(sim.get("is_buildable", false))
+	var cur_lvl: int = int(sim.get("current_level", 0))
+
+	var delta_str: String = "+%s" % UIStyleTokens.format_pila(rent_delta) if rent_delta >= 0 else UIStyleTokens.format_pila(rent_delta)
+	if _deed_sim_rent_label != null:
+		_deed_sim_rent_label.text = "Aluguel Simulado: %s (%s)" % [UIStyleTokens.format_pila(target_rent), delta_str]
+
+	var cost_text: String = "Custo Estimado: %s*" % UIStyleTokens.format_pila(inc_cost)
+	if uniform_cost > inc_cost:
+		cost_text += " (Uniforme grupo: %s)" % UIStyleTokens.format_pila(uniform_cost)
+	if _deed_sim_cost_label != null:
+		_deed_sim_cost_label.text = cost_text
+
+	if _deed_sim_roi_label != null:
+		if payback > 0.0:
+			var roi_fmt: String = ("%.1f" % payback).replace(".", ",")
+			_deed_sim_roi_label.text = "Retorno: ~%s visitas" % roi_fmt
+		else:
+			_deed_sim_roi_label.text = "Retorno: —"
+
+	if _deed_sim_note_label != null:
+		if _deed_sim_selected_level > cur_lvl and not is_buildable:
+			if _deed_sim_is_mortgaged:
+				_deed_sim_note_label.text = "Lote hipotecado — desipoteque antes de construir."
+			elif not _deed_sim_has_monopoly:
+				_deed_sim_note_label.text = "Requer monopólio completo, sem hipotecas e estoque no Banco."
+			else:
+				_deed_sim_note_label.text = "Requer grupo sem hipotecas e estoque suficiente no Banco."
+			_deed_sim_note_label.add_theme_color_override("font_color", Color("#F5CA5C"))
+			_deed_sim_note_label.visible = true
+		elif not is_mobile:
+			_deed_sim_note_label.text = "*Indica regra de construção uniforme no grupo."
+			_deed_sim_note_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+			_deed_sim_note_label.visible = true
+		else:
+			_deed_sim_note_label.visible = false
+
+func _trigger_deed_primary_action() -> void:
+	match _deed_primary_mode:
+		"unmortgage":
+			if _deed_open_tile_idx >= 0:
+				mortgage_pressed.emit(_deed_open_tile_idx)
+		"buy":
+			buy_pressed.emit()
+		"build":
+			if _deed_open_tile_idx >= 0:
+				build_pressed.emit(_deed_open_tile_idx)
+
+func _trigger_deed_trade_action() -> void:
+	if _deed_trade_action_mode == "offer":
+		var off_idx: int = _deed_open_tile_idx
+		hide_deed_modal()
+		if off_idx >= 0:
+			show_trade_modal(-1, -1, off_idx)
+	elif _deed_trade_action_mode == "request":
+		var t_id: int = _deed_trade_target_id
+		var t_idx: int = _deed_trade_tile_idx
+		hide_deed_modal()
+		if t_id >= 0 and t_idx >= 0:
+			show_trade_modal(t_id, t_idx, -1)
 
 func _refresh_tactical_ping_panel_ui() -> void:
 	var is_mobile: bool = _is_mobile_ping_ui()
@@ -2504,12 +3121,6 @@ func _refresh_tactical_ping_panel_ui() -> void:
 	var btn_fs: int = _fs(13.0 if is_mobile else 12.0)
 	if _tactical_ping_title_label != null:
 		_tactical_ping_title_label.text = "Pings Táticos da Equipe" if is_mobile else "Pings Táticos da Equipe • Teclas [1]-[4]"
-
-	var close_btn_var: Variant = _tactical_ping_panel.get_meta("deed_close_btn", null) if _tactical_ping_panel != null else null
-	if close_btn_var is Button:
-		var close_btn: Button = close_btn_var as Button
-		close_btn.text = "Fechar" if is_mobile else "Fechar [ESC]"
-		close_btn.custom_minimum_size = Vector2(0.0, maxf(_bh(42.0), 48.0) if is_mobile else _bh(42.0))
 
 	var labels_map: Dictionary[String, String] = {
 		"block": "Bloqueie aqui!" if is_mobile else "[1] Bloqueie aqui!",
@@ -2550,6 +3161,9 @@ func _deeds_spacing_init(vb: VBoxContainer, sep: int) -> void:
 
 func hide_deed_modal() -> void:
 	_deed_open_tile_idx = -1
+	_deed_primary_mode = ""
+	_deed_trade_action_mode = ""
+	_deed_sim_levels.clear()
 	if _tactical_ping_panel != null:
 		_tactical_ping_panel.visible = false
 	if _deed_overlay != null:
@@ -2561,12 +3175,15 @@ func get_open_deed_tile_index() -> int:
 	return -1
 
 func _add_deed_kv_row(label_text: String, value_text: String, highlight: bool = false, value_color: Color = Color("#F2F7F4")) -> void:
+	var target_box: VBoxContainer = _deed_details_box if _deed_details_box != null else _deed_body_box
+	if target_box == null:
+		return
 	var row: HBoxContainer = HBoxContainer.new()
 	var k_lbl: Label = Label.new()
 	k_lbl.text = label_text
 	k_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	k_lbl.add_theme_font_size_override("font_size", _fs(14.0))
-	k_lbl.add_theme_color_override("font_color", Color("#F3C969") if highlight else Color("#B8C9BF"))
+	k_lbl.add_theme_font_size_override("font_size", _fs(13.5))
+	k_lbl.add_theme_color_override("font_color", Color("#F3C969") if highlight else Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 	row.add_child(k_lbl)
 
 	var v_lbl: Label = Label.new()
@@ -2574,22 +3191,32 @@ func _add_deed_kv_row(label_text: String, value_text: String, highlight: bool = 
 	v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if highlight and _bold_font != null:
 		v_lbl.add_theme_font_override("font", _bold_font)
-	v_lbl.add_theme_font_size_override("font_size", _fs(14.0))
+	v_lbl.add_theme_font_size_override("font_size", _fs(13.5))
 	v_lbl.add_theme_color_override("font_color", Color("#A8FF78") if highlight else value_color)
 	row.add_child(v_lbl)
-	_deed_body_box.add_child(row)
+	target_box.add_child(row)
 
 func show_deed_modal(info: Dictionary) -> void:
 	if _deed_overlay == null:
 		return
 	_deed_overlay.move_to_front()
-	for child: Node in _deed_body_box.get_children():
-		child.queue_free()
+	var target_box: VBoxContainer = _deed_details_box if _deed_details_box != null else _deed_body_box
+	if target_box != null:
+		for child: Node in target_box.get_children():
+			child.queue_free()
+	_deed_body_art = null
 
+	var is_mobile: bool = _is_mobile_deed_ui()
 	var tile: Dictionary = info.get("tile", {})
 	var tile_type: String = str(tile.get("type", ""))
 	var tile_name: String = str(tile.get("name", "Casa"))
 	var group_name: String = str(tile.get("group", ""))
+	var is_owned: bool = bool(info.get("is_owned", false))
+	var is_mortgaged: bool = bool(info.get("is_mortgaged", false))
+	var building_lvl: int = int(info.get("building_level", 0))
+	var has_monopoly: bool = bool(info.get("has_monopoly", false))
+	var is_owner_active: bool = bool(info.get("is_owner_active", false))
+
 	var banner_hex: String = str(tile.get("color", ""))
 	if banner_hex == "":
 		banner_hex = "#2D5248" if tile_type == "COMPANY" else "#23362C"
@@ -2597,28 +3224,68 @@ func show_deed_modal(info: Dictionary) -> void:
 	var banner_color: Color = Color(banner_hex)
 	var banner_style: StyleBoxFlat = StyleBoxFlat.new()
 	banner_style.bg_color = banner_color
-	banner_style.corner_radius_top_left = 16
-	banner_style.corner_radius_top_right = 16
+	banner_style.set_content_margin_all(0.0)
 	_deed_banner.add_theme_stylebox_override("panel", banner_style)
 
-	var header_text_col: Color = Color("#101713") if banner_color.get_luminance() > 0.56 else Color.WHITE
-	_deed_title_label.text = tile_name
-	_deed_title_label.add_theme_color_override("font_color", header_text_col)
-	_deed_group_label.add_theme_color_override("font_color", header_text_col)
+	var header_text_col: Color = Color("#101713") if banner_color.get_luminance() > 0.56 else Color(UIStyleTokens.DS_ON_SURFACE)
+	if is_mortgaged:
+		header_text_col = Color(UIStyleTokens.DS_ON_SURFACE)
+	if _deed_title_label != null:
+		_deed_title_label.text = tile_name
+	if _deed_banner_title_label != null:
+		_deed_banner_title_label.text = tile_name
+		_deed_banner_title_label.add_theme_color_override("font_color", header_text_col)
+	if _deed_group_label != null:
+		_deed_group_label.add_theme_color_override("font_color", header_text_col)
+
+	if _deed_banner_hatch_rect != null:
+		_deed_banner_hatch_rect.visible = is_mortgaged
+	if _deed_mortgage_banner != null:
+		_deed_mortgage_banner.visible = is_mortgaged
+
+	if _deed_owner_header_label != null:
+		if is_owned:
+			var hdr_owner_name: String = str(info.get("owner_name", "-"))
+			var hdr_owner_pawn: String = str(info.get("owner_pawn", ""))
+			var hdr_owner_str: String = "%s (%s)" % [hdr_owner_name, hdr_owner_pawn] if hdr_owner_pawn != "" else hdr_owner_name
+			_deed_owner_header_label.text = "Proprietário: %s" % hdr_owner_str
+		elif tile_type == "PROPERTY" or tile_type == "COMPANY":
+			_deed_owner_header_label.text = "Disponível no Banco"
+		else:
+			_deed_owner_header_label.text = "Casa Especial do Tabuleiro"
 
 	var art_tex: Texture2D = _try_load_deed_art(str(tile.get("art_id", "")))
-	if art_tex != null:
+	var art_modulate: Color = Color(0.70, 0.70, 0.70, 0.45) if is_mortgaged else Color.WHITE
+	if _deed_header_art != null and _deed_header_art_frame != null:
+		_deed_header_art.modulate = art_modulate
+		if art_tex != null:
+			_deed_header_art.texture = art_tex
+			_deed_header_art_frame.visible = true
+		else:
+			_deed_header_art.texture = null
+			_deed_header_art_frame.visible = false
+
+	if art_tex != null and target_box != null and is_mobile:
 		var art_center: CenterContainer = CenterContainer.new()
 		var art_frame: PanelContainer = PanelContainer.new()
-		art_frame.add_theme_stylebox_override("panel", _make_panel_style("#101814", "#D4AF37", 12, 2))
-		var tex_rect: TextureRect = TextureRect.new()
-		tex_rect.texture = art_tex
-		tex_rect.custom_minimum_size = Vector2(118.0, 118.0)
-		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		art_frame.add_child(tex_rect)
+		art_frame.add_theme_stylebox_override("panel", _make_panel_style("#101814", UIStyleTokens.DS_PRIMARY, 10, 1))
+		_deed_body_art = TextureRect.new()
+		_deed_body_art.texture = art_tex
+		_deed_body_art.modulate = art_modulate
+		_deed_body_art.custom_minimum_size = Vector2(78.0, 78.0)
+		_deed_body_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_deed_body_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art_frame.add_child(_deed_body_art)
 		art_center.add_child(art_frame)
-		_deed_body_box.add_child(art_center)
+		target_box.add_child(art_center)
+
+	# KPIs fixos e Simulador
+	var kpi_wrap: Control = _deed_kpi_row.get_parent() as Control if _deed_kpi_row != null else null
+	var sim_wrap: Control = _deed_sim_container.get_parent() as Control if _deed_sim_container != null else null
+
+	_deed_sim_levels.clear()
+	_deed_sim_is_mortgaged = is_mortgaged
+	_deed_sim_has_monopoly = has_monopoly
 
 	if tile_type == "PROPERTY":
 		_deed_group_label.text = "ESCRITURA DE TERRENO • GRUPO %s" % group_name.replace("_", " ")
@@ -2628,48 +3295,83 @@ func show_deed_modal(info: Dictionary) -> void:
 		var house_cost: int = int(tile.get("house_cost", 50))
 		var rent_list: Array = tile.get("rent", [])
 		var base_rent: int = int(rent_list[0]) if rent_list.size() > 0 else 0
-		var building_lvl: int = int(info.get("building_level", 0))
-		var has_monopoly: bool = bool(info.get("has_monopoly", false))
-		var is_owned: bool = bool(info.get("is_owned", false))
-		var is_mortgaged: bool = bool(info.get("is_mortgaged", false))
 
-		_add_deed_kv_row("Preço de Compra", _format_brl(price))
-		_deed_body_box.add_child(HSeparator.new())
+		if kpi_wrap != null:
+			kpi_wrap.visible = true
+		if _deed_kpi_row != null:
+			_deed_kpi_row.visible = true
+			_deed_kpi_row.modulate = Color(1.0, 1.0, 1.0, 0.55) if is_mortgaged else Color.WHITE
+		if _deed_kpi_price_val != null:
+			_deed_kpi_price_val.text = UIStyleTokens.format_pila(price)
+		if _deed_kpi_rent_val != null:
+			if is_mortgaged:
+				_deed_kpi_rent_val.text = UIStyleTokens.format_pila(0)
+				_deed_kpi_rent_val.add_theme_color_override("font_color", Color("#FF758F"))
+			else:
+				var kpi_rent: int = int(info.get("current_rent", base_rent)) if is_owned else base_rent
+				_deed_kpi_rent_val.text = UIStyleTokens.format_pila(kpi_rent)
+				_deed_kpi_rent_val.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+		if _deed_kpi_group_val != null:
+			var g_owned_cnt: int = int(info.get("group_owned_count", 0))
+			var g_total_cnt: int = int(info.get("group_total_count", 0))
+			_deed_kpi_group_val.text = "%d/%d" % [g_owned_cnt, g_total_cnt] if g_total_cnt > 0 else "—"
+
+		var raw_sims: Variant = info.get("simulation_levels", [])
+		if raw_sims is Array:
+			for sim_var: Variant in (raw_sims as Array):
+				if sim_var is Dictionary:
+					_deed_sim_levels.append((sim_var as Dictionary).duplicate(true))
+		var show_sim: bool = _deed_sim_levels.size() >= 6
+		if _deed_sim_container != null:
+			_deed_sim_container.visible = show_sim
+		if sim_wrap != null:
+			sim_wrap.visible = show_sim
+		if show_sim:
+			var default_sim_lvl: int = mini(5, building_lvl + 1) if (is_owned and has_monopoly and not is_mortgaged and building_lvl < 5) else clampi(building_lvl, 0, 5)
+			_select_deed_sim_level(default_sim_lvl)
+
+		_add_deed_kv_row("Preço de Compra", UIStyleTokens.format_pila(price))
+		if target_box != null:
+			target_box.add_child(HSeparator.new())
 
 		var active_base: bool = is_owned and not is_mortgaged and building_lvl == 0 and not has_monopoly
 		var active_mono: bool = is_owned and not is_mortgaged and building_lvl == 0 and has_monopoly
-		_add_deed_kv_row("Aluguel Base (0 casas)", _format_brl(base_rent), active_base)
-		_add_deed_kv_row("Aluguel Monopólio (sem casas)", _format_brl(base_rent * 2), active_mono)
+		_add_deed_kv_row("Aluguel Base (0 casas)", UIStyleTokens.format_pila(base_rent), active_base)
+		_add_deed_kv_row("Aluguel Monopólio (sem casas)", UIStyleTokens.format_pila(base_rent * 2), active_mono)
 
 		for lvl: int in range(1, mini(5, rent_list.size())):
 			var lbl_str: String = "Com %d casa" % lvl if lvl == 1 else "Com %d casas" % lvl
-			_add_deed_kv_row(lbl_str, _format_brl(int(rent_list[lvl])), is_owned and not is_mortgaged and building_lvl == lvl)
+			_add_deed_kv_row(lbl_str, UIStyleTokens.format_pila(int(rent_list[lvl])), is_owned and not is_mortgaged and building_lvl == lvl)
 		if rent_list.size() > 5:
-			_add_deed_kv_row("Com Hotel", _format_brl(int(rent_list[5])), is_owned and not is_mortgaged and building_lvl >= 5)
+			_add_deed_kv_row("Com Estância", UIStyleTokens.format_pila(int(rent_list[5])), is_owned and not is_mortgaged and building_lvl >= 5)
 
-		_deed_body_box.add_child(HSeparator.new())
+		if target_box != null:
+			target_box.add_child(HSeparator.new())
 		var eff_house_cost: int = int(info.get("effective_house_cost", maxi(10, roundi(float(house_cost) * _get_house_cost_multiplier()))))
-		var cost_lbl_text: String = _format_brl(eff_house_cost)
+		var cost_lbl_text: String = UIStyleTokens.format_pila(eff_house_cost)
 		if eff_house_cost < house_cost:
-			cost_lbl_text = "%s (Outono -20%%; base %s)" % [_format_brl(eff_house_cost), _format_brl(house_cost)]
-		_add_deed_kv_row("Custo de Construção (Casa/Hotel)", cost_lbl_text)
-		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [_format_brl(mortgage_val), _format_brl(redeem_cost)])
-		_deed_body_box.add_child(HSeparator.new())
+			cost_lbl_text = "%s (Outono -20%%; base %s)" % [UIStyleTokens.format_pila(eff_house_cost), UIStyleTokens.format_pila(house_cost)]
+		_add_deed_kv_row("Custo de Construção (Casa/Estância)", cost_lbl_text)
+		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [UIStyleTokens.format_pila(mortgage_val), UIStyleTokens.format_pila(redeem_cost)])
+		if target_box != null:
+			target_box.add_child(HSeparator.new())
 		_add_deed_ownership_rows(info)
+
 		var raw_peers: Variant = info.get("group_peers", [])
-		if raw_peers is Array and (raw_peers as Array).size() > 1:
-			_deed_body_box.add_child(HSeparator.new())
+		if raw_peers is Array and (raw_peers as Array).size() > 1 and target_box != null:
+			target_box.add_child(HSeparator.new())
 			var gp_hdr: Label = Label.new()
 			gp_hdr.text = "Lotes do mesmo grupo (%s) — toque para alternar:" % group_name.replace("_", " ")
 			gp_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			gp_hdr.add_theme_font_size_override("font_size", _fs(11.5))
-			gp_hdr.add_theme_color_override("font_color", Color("#A7C2B3"))
-			_deed_body_box.add_child(gp_hdr)
+			gp_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+			target_box.add_child(gp_hdr)
 
 			var gp_flow: HFlowContainer = HFlowContainer.new()
 			gp_flow.add_theme_constant_override("h_separation", 6)
 			gp_flow.add_theme_constant_override("v_separation", 6)
-			_deed_body_box.add_child(gp_flow)
+			target_box.add_child(gp_flow)
+			var chip_h: float = maxf(_bh(30.0), UIStyleTokens.TOUCH_MIN_HEIGHT) if is_mobile else _bh(30.0)
 			for peer_var: Variant in (raw_peers as Array):
 				if not (peer_var is Dictionary):
 					continue
@@ -2682,9 +3384,9 @@ func show_deed_modal(info: Dictionary) -> void:
 				var chip_btn: Button = Button.new()
 				chip_btn.text = "• %s" % p_name if p_curr else p_name
 				chip_btn.disabled = p_curr
-				var chip_bg: String = "#274738" if p_curr else "#14221B"
-				var chip_fg: Color = Color("#F5D06F") if p_curr else Color("#DCEBE2")
-				_apply_button_theme(chip_btn, chip_bg, "#1F372C", "#0E1813", p_border, chip_fg, p_curr, _bh(30.0), _fs(11.5), 10.0, true)
+				var chip_bg: String = UIStyleTokens.DS_SURFACE_HIGH if p_curr else UIStyleTokens.DS_SURFACE_CONTAINER
+				var chip_fg: Color = Color(UIStyleTokens.DS_PRIMARY) if p_curr else Color(UIStyleTokens.DS_ON_SURFACE)
+				_apply_button_theme(chip_btn, chip_bg, "#2B4232", "#141E18", p_border, chip_fg, p_curr, chip_h, _fs(11.5), 10.0, true)
 				if not p_curr and p_tid >= 0:
 					chip_btn.pressed.connect(func() -> void: inspect_tile_requested.emit(p_tid))
 				gp_flow.add_child(chip_btn)
@@ -2695,24 +3397,54 @@ func show_deed_modal(info: Dictionary) -> void:
 		var mortgage_val: int = int(info.get("mortgage_value", 0))
 		var redeem_cost: int = int(info.get("redeem_cost", 0))
 
-		_add_deed_kv_row("Preço de Compra", _format_brl(price))
+		if kpi_wrap != null:
+			kpi_wrap.visible = true
+		if _deed_sim_container != null:
+			_deed_sim_container.visible = false
+		if sim_wrap != null:
+			sim_wrap.visible = false
+		if _deed_kpi_row != null:
+			_deed_kpi_row.visible = true
+			_deed_kpi_row.modulate = Color(1.0, 1.0, 1.0, 0.55) if is_mortgaged else Color.WHITE
+		if _deed_kpi_price_val != null:
+			_deed_kpi_price_val.text = UIStyleTokens.format_pila(price)
+		if _deed_kpi_rent_val != null:
+			if is_mortgaged:
+				_deed_kpi_rent_val.text = UIStyleTokens.format_pila(0)
+				_deed_kpi_rent_val.add_theme_color_override("font_color", Color("#FF758F"))
+			else:
+				_deed_kpi_rent_val.text = "%dx dados" % mult
+				_deed_kpi_rent_val.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+		if _deed_kpi_group_val != null:
+			_deed_kpi_group_val.text = "Cia"
+
+		_add_deed_kv_row("Preço de Compra", UIStyleTokens.format_pila(price))
 		_add_deed_kv_row("Regra de Aluguel", "%dx soma dos dados" % mult)
-		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [_format_brl(mortgage_val), _format_brl(redeem_cost)])
-		_deed_body_box.add_child(HSeparator.new())
+		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [UIStyleTokens.format_pila(mortgage_val), UIStyleTokens.format_pila(redeem_cost)])
+		if target_box != null:
+			target_box.add_child(HSeparator.new())
 		_add_deed_ownership_rows(info)
 	else:
 		_deed_group_label.text = "CASA ESPECIAL DO TABULEIRO"
+		if _deed_kpi_row != null:
+			_deed_kpi_row.visible = false
+		if kpi_wrap != null:
+			kpi_wrap.visible = false
+		if _deed_sim_container != null:
+			_deed_sim_container.visible = false
+		if sim_wrap != null:
+			sim_wrap.visible = false
 		var desc_lbl: Label = Label.new()
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.add_theme_font_size_override("font_size", _fs(14.0))
-		desc_lbl.add_theme_color_override("font_color", Color("#DCE8E0"))
+		desc_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
 		match tile_type:
 			"START":
 				desc_lbl.text = "Ponto de Partida. Ao passar ou parar no Galpão Central, o estanceiro recebe o bônus da rodada."
 			"CHANCE":
 				desc_lbl.text = "Sorte ou Azar, Tchê! Ao parar nesta casa, saque uma carta do baralho central e aplique o efeito."
 			"TAX":
-				desc_lbl.text = "Imposto obrigatório: ao parar aqui, pague %s diretamente ao Banco." % _format_brl(int(tile.get("amount", 0)))
+				desc_lbl.text = "Imposto obrigatório: ao parar aqui, pague %s diretamente ao Banco." % UIStyleTokens.format_pila(int(tile.get("amount", 0)))
 			"JAIL":
 				desc_lbl.text = "Xadrez. Quem cai aqui normalmente está só de visita; quem foi preso precisa tirar dupla, usar Carta Livre ou pagar fiança."
 			"GO_TO_JAIL":
@@ -2721,52 +3453,102 @@ func show_deed_modal(info: Dictionary) -> void:
 				desc_lbl.text = "Feriadão de 20 de Setembro: Festa Farroupilha! Convoca imediatamente um Leilão Farroupilha de lote livre ou promove o Rateio de Chimarrão no Galpão (+P$ 20 de cada adversário solvente)."
 			_:
 				desc_lbl.text = "Casa #%d do tabuleiro." % int(tile.get("index", 0))
-		_deed_body_box.add_child(desc_lbl)
+		if target_box != null:
+			target_box.add_child(desc_lbl)
 
 	_deed_open_tile_idx = int(info.get("tile_index", -1))
 	_deed_trade_target_id = int(info.get("owner_id", -1))
 	_deed_trade_tile_idx = _deed_open_tile_idx
 	_deed_cart_group = group_name
 
-	var is_owner_active: bool = bool(info.get("is_owner_active", false))
-	var show_build: bool = is_owner_active and tile_type == "PROPERTY" and bool(info.get("has_monopoly", false))
-	var show_sell: bool = is_owner_active and tile_type == "PROPERTY" and int(info.get("building_level", 0)) > 0
-	var show_mortgage: bool = is_owner_active and (tile_type == "PROPERTY" or tile_type == "COMPANY")
+	# Ações secundárias dentro da área rolável
+	var show_sell: bool = is_owner_active and tile_type == "PROPERTY" and building_lvl > 0
 	var show_cart: bool = bool(info.get("can_open_build_cart", false))
-	var show_offer: bool = bool(info.get("can_offer_in_trade", false))
 	var show_auction: bool = bool(info.get("can_auction_owned", false))
-
-	if _deed_build_btn != null:
-		_deed_build_btn.visible = show_build
-		_deed_build_btn.text = str(info.get("build_label", "+Casa"))
-		_deed_build_btn.disabled = not bool(info.get("can_build", false))
 	if _deed_sell_btn != null:
 		_deed_sell_btn.visible = show_sell
-		_deed_sell_btn.text = str(info.get("sell_building_label", "-Casa"))
+		_deed_sell_btn.text = str(info.get("sell_building_label", "-Casa")).replace("Hotel", "Estância")
 		_deed_sell_btn.disabled = not bool(info.get("can_sell_building", false))
-	if _deed_mortgage_btn != null:
-		_deed_mortgage_btn.visible = show_mortgage
-		_deed_mortgage_btn.text = str(info.get("mortgage_label", "Hipotecar"))
-		_deed_mortgage_btn.disabled = not bool(info.get("can_mortgage", false))
 	if _deed_cart_btn != null:
 		_deed_cart_btn.visible = show_cart
-	if _deed_offer_trade_btn != null:
-		_deed_offer_trade_btn.visible = show_offer
 	if _deed_auction_btn != null:
 		_deed_auction_btn.visible = show_auction
-	if _deed_actions_grid != null:
-		_deed_actions_grid.visible = show_build or show_sell or show_mortgage or show_cart or show_offer or show_auction
+	if _deed_secondary_actions_grid != null:
+		_deed_secondary_actions_grid.visible = show_sell or show_cart or show_auction
 
-	if _deed_trade_btn != null:
-		_deed_trade_btn.visible = bool(info.get("can_propose_trade", false)) and _deed_trade_target_id >= 0 and _deed_trade_tile_idx >= 0
+	# Barra de Ação Fixa (Primária contextual, Hipotecar e Trocar)
+	var redeem_val: int = int(info.get("redeem_cost", 0))
+	if _deed_primary_btn != null:
+		if is_owner_active and is_mortgaged and (tile_type == "PROPERTY" or tile_type == "COMPANY"):
+			_deed_primary_mode = "unmortgage"
+			var unmort_lbl: String = "Desipotecar (%s)" % UIStyleTokens.format_pila(redeem_val)
+			_deed_primary_btn.text = unmort_lbl if is_mobile else ("%s [C]" % unmort_lbl)
+			_deed_primary_btn.visible = true
+			_deed_primary_btn.disabled = not bool(info.get("can_mortgage", false))
+		elif bool(info.get("can_buy_tile", false)):
+			_deed_primary_mode = "buy"
+			var buy_lbl: String = str(info.get("buy_tile_label", "Comprar (%s)" % UIStyleTokens.format_pila(int(tile.get("price", 0)))))
+			_deed_primary_btn.text = buy_lbl if is_mobile else ("%s [C]" % buy_lbl)
+			_deed_primary_btn.visible = true
+			_deed_primary_btn.disabled = false
+		elif is_owner_active and tile_type == "PROPERTY":
+			_deed_primary_mode = "build"
+			var can_b: bool = bool(info.get("can_build", false))
+			var b_label: String = "Construir"
+			if can_b:
+				var eff_b_cost: int = int(info.get("effective_house_cost", int(tile.get("house_cost", 50))))
+				b_label = "+Estância (%s)" % UIStyleTokens.format_pila(eff_b_cost) if building_lvl == 4 else "+Casa (%s)" % UIStyleTokens.format_pila(eff_b_cost)
+			elif building_lvl >= 5:
+				b_label = "Estância Máxima"
+			_deed_primary_btn.text = b_label if is_mobile else ("%s [C]" % b_label)
+			_deed_primary_btn.visible = true
+			_deed_primary_btn.disabled = not can_b
+		else:
+			_deed_primary_mode = ""
+			_deed_primary_btn.visible = false
+
+	if _deed_mortgage_btn != null:
+		var show_mortgage: bool = is_owner_active and (tile_type == "PROPERTY" or tile_type == "COMPANY")
+		_deed_mortgage_btn.visible = show_mortgage
+		var mort_text: String = "Desipotecar" if is_mortgaged else "Hipotecar"
+		_deed_mortgage_btn.text = mort_text if is_mobile else ("%s [H]" % mort_text)
+		_deed_mortgage_btn.disabled = not bool(info.get("can_mortgage", false))
+
+	if _deed_trade_action_btn != null:
+		var can_offer: bool = bool(info.get("can_offer_in_trade", false))
+		var can_prop: bool = bool(info.get("can_propose_trade", false)) and _deed_trade_target_id >= 0 and _deed_trade_tile_idx >= 0
+		if can_offer:
+			_deed_trade_action_mode = "offer"
+			_deed_trade_action_btn.visible = true
+			_deed_trade_action_btn.disabled = false
+			_deed_trade_action_btn.text = "Trocar" if is_mobile else "Ofertar [N]"
+		elif can_prop:
+			_deed_trade_action_mode = "request"
+			_deed_trade_action_btn.visible = true
+			_deed_trade_action_btn.disabled = false
+			_deed_trade_action_btn.text = "Trocar" if is_mobile else "Trocar [N]"
+		else:
+			_deed_trade_action_mode = ""
+			_deed_trade_action_btn.visible = false
+			_deed_trade_action_btn.disabled = true
+
+	if _deed_footer_panel != null:
+		_deed_footer_panel.visible = (
+			(_deed_primary_btn != null and _deed_primary_btn.visible)
+			or (_deed_mortgage_btn != null and _deed_mortgage_btn.visible)
+			or (_deed_trade_action_btn != null and _deed_trade_action_btn.visible)
+		)
 
 	_refresh_tactical_ping_panel_ui()
 	if _tactical_ping_panel != null:
 		_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
 
+	_layout_deed_modal()
+	_layout_victory_modal()
 	_deed_overlay.visible = true
 
 func _add_deed_ownership_rows(info: Dictionary) -> void:
+	var target_box: VBoxContainer = _deed_details_box if _deed_details_box != null else _deed_body_box
 	var is_owned: bool = bool(info.get("is_owned", false))
 	var is_mortgaged: bool = bool(info.get("is_mortgaged", false))
 	var building_lvl: int = int(info.get("building_level", 0))
@@ -2780,14 +3562,14 @@ func _add_deed_ownership_rows(info: Dictionary) -> void:
 		if is_mortgaged:
 			_add_deed_kv_row("Estado da Escritura", "HIPOTECADA (sem aluguel)", false, Color("#FF758F"))
 			var deed_cd: int = _get_fim_de_safra_countdown(int(info.get("tile_index", -1)))
-			if deed_cd >= 0 and _deed_body_box != null:
-				_deed_body_box.add_child(_make_fim_de_safra_warning(deed_cd))
+			if deed_cd >= 0 and target_box != null:
+				target_box.add_child(_make_fim_de_safra_warning(deed_cd))
 		else:
-			var build_str: String = "Ativa • Hotel" if building_lvl >= 5 else ("Ativa • %d casa(s)" % building_lvl if building_lvl > 0 else "Ativa • Sem construções")
+			var build_str: String = "Ativa • Estância" if building_lvl >= 5 else ("Ativa • %d casa(s)" % building_lvl if building_lvl > 0 else "Ativa • Sem construções")
 			_add_deed_kv_row("Estado da Escritura", build_str, false, Color("#A8FF78"))
 	else:
 		_add_deed_kv_row("Dono Atual", "Disponível (Banco)", false, Color("#E9C46A"))
-		_add_deed_kv_row("Estado da Escritura", "Livre para compra", false, Color("#B7C7BD"))
+		_add_deed_kv_row("Estado da Escritura", "Livre para compra", false, Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 
 # 2. Modal Dedicado da Feira de Negócios com Balança Campeira (Desktop 1920x1080 & Android 540x960)
 func _layout_trade_modal() -> void:
@@ -5224,15 +6006,15 @@ func _build_help_modal() -> void:
 
 	var is_mobile_help: bool = _is_mobile_auction_ui()
 	var controls_text: String = (
-		"Lobby touch-first em 3 etapas com alvos amplos, rolagem por arraste direto e zero rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote (em Times, use o dock tátil de Pings da Equipe para sinalizar Bloqueie aqui!, Compre!, Economize! ou Foco aqui!), abra a gaveta da Feira de Negócios (múltiplos lotes em cada lado, digitação direta em Pilas, atalhos -50/+50/+100/+250/× e botão Equilibrar na Balança Campeira), use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom (livre inclusive durante o deslocamento do peão) e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
+		"Lobby touch-first em 3 etapas com alvos amplos, rolagem por arraste direto e zero rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote em Bottom Sheet (3 KPIs no topo, Simulador de Rentabilidade em 6 degraus Base..Estância, botões diretos no polegar para Construir/Comprar/Desipotecar, Hipotecar e Trocar, além do dock tátil de Pings da Equipe em Times para sinalizar Bloqueie aqui!, Compre!, Economize! ou Foco aqui!), abra a gaveta da Feira de Negócios (múltiplos lotes em cada lado, digitação direta em Pilas, atalhos -50/+50/+100/+250/× e botão Equilibrar na Balança Campeira), use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom (livre inclusive durante o deslocamento do peão) e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
 		if is_mobile_help
-		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa (Carta do Lote; em Times use [1]-[4] para Pings Táticos da Equipe) ou nos dados 3D para rolar. Câmera (livre mesmo durante o movimento do peão): arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Feira de Negócios ([Espaço] Confirmar, [ESC] Cancelar) • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
+		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa para abrir a Carta do Lote no Painel Lateral direito (3 KPIs, Simulador de Rentabilidade em 6 degraus Base..Estância, atalhos [C] Construir/Comprar/Desipotecar, [H] Hipotecar/Desipotecar, [N] Trocar, [1]-[4] Pings Táticos da Equipe em Times e [ESC] Fechar) ou nos dados 3D para rolar. Câmera (livre mesmo durante o movimento do peão): arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Feira de Negócios ([Espaço] Confirmar, [ESC] Cancelar) • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
 	)
 
 	var rules_items: Array[Array] = [
 		["1. Modos de Partida & Regras da Casa", "Estância Dinâmica: ritmo ágil onde o Host pode ligar/desligar Draft inicial (2 lotes até P$ 200), Estações do Pampa, Missões Secretas (+P$ 600) e metas opcionais de Rodadas, Monopólios ou Patrimônio. Tropeiro Express: partida turbo de 18 rodadas com 3 lotes no Draft inicial e leilão imediato ao recusar compra. Clássico Tradicional: sem escrituras iniciais nem metas extras — vence o último solvente. Regras da Casa permitem ajustar Saldo Inicial, Leilão ao Recusar e aluguel no Xadrez, além de Auto-Save Local para retomar partidas offline direto do Lobby."],
 		["2. Modo de Times (2x2, 3x3 e 2x2x2)", "Dispute em duplas 2x2 (4 jogadores), trios 3x3 (6 jogadores) ou 3 duplas 2x2x2 (6 jogadores: Maragatos, Chimangos e Farrapos). Cada integrante move seu próprio peão com a cor da equipe, mas caixa e escrituras são compartilhados! Estadia em lote de aliado é grátis, monopólios divididos permitem obras pelo Carrinho de Obras, aliados podem repassar ou trocar múltiplos lotes livremente via Parceria de Galpão na Feira de Negócios e não disputam leilão contra o próprio time."],
-		["3. Economia, Monopólios & Obras", "Saldo inicial padrão de P$ 2.558 (Pilas, ajustável nas Regras da Casa), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
+		["3. Economia, Monopólios & Obras", "Saldo inicial padrão de P$ 2.558 (Pilas, ajustável nas Regras da Casa), +P$ 200 ao passar pelo Galpão Central e limite de 32 casas e 12 estâncias no Banco. Possuir o grupo inteiro dobra o aluguel sem obras e libera construções equilibradas (venda devolve 50%). Na Carta do Lote, use o Simulador de Rentabilidade de 6 degraus (Base a Estância) para comparar aluguel projetado, custo uniforme do grupo e retorno em visitas, ou use o botão 'Obras' (Carrinho) para construir em vários lotes de uma só vez."],
 		["4. Companhias, Hipotecas & Liquidação", "Companhias cobram (soma dos dados × fator 40x ou 50x). Hipotecar exige lote sem construções; desipotecar custa +10%. Em dívida, abra a Carteira para liquidar imóveis/obras ou declare falência (ou passe a vaga para [BOT] pelo Menu da Partida)."],
 		["5. Feira de Negócios, Balança Campeira & Leilão Dinâmico", "Na Feira de Negócios, selecione um ou vários lotes em 'Seu Oferecimento' e 'Sua Solicitação', digite o ajuste em Pilas diretamente ou use -50/+50/+100/+250/× e 'Equilibrar'. O motor da Balança Campeira avalia todos os lotes selecionados (hipotecados a 50%) + Pilas: Acordo Justo (verde, ≤20%), Proposta Desigual (amarelo, 20.1%–50%) e Proposta Inaceitável (vermelho, >50%, bloqueando o envio contra rivais), além da cláusula opcional de Parceria Campeira (3 rodadas sem aluguel). Entre aliados [ALIADO • EQUIPE], ativa-se a Parceria de Galpão (caixa compartilhado e repasse livre de escrituras diretas). Todo Leilão Dinâmico abre em 50% do valor com relógio anti-snipe de 5.0s (+P$ 20, +P$ 50, +P$ 100 e Pular)."],
 		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria (com Destaques do Galpão ao final da partida)."],
@@ -5240,7 +6022,12 @@ func _build_help_modal() -> void:
 		["8. Lobby, Controles & Câmera", controls_text],
 		["9. Fim de Safra (Regra da Casa Opcional)", "Ative em Regras da Casa (Estância Dinâmica e Tropeiro Express; indisponível no Clássico Tradicional). A partir da rodada 25 o bônus do Galpão Central (Casa 0) é suspenso e todo aluguel recebido paga imposto progressivo ao Banco: +10% a cada 3 rodadas, de 10% (rodadas 25–27) até o teto de 50% (rodada 37+). O inquilino paga o valor integral; o dono recebe só o líquido. Hipotecas têm 5 rodadas para serem quitadas: vencido o prazo, o lote é desapropriado e vai a Leilão Bancário. Um banner no tabuleiro mostra a taxa atual, e a Carta do Lote e a Carteira exibem a contagem regressiva das escrituras hipotecadas."],
 		["10. Pings Táticos de Galpão (Times 2x2, 3x3 e 2x2x2)", "Exclusivo dos modos de equipe: abra a Carta do Lote de qualquer propriedade para enviar um dos 4 comandos táticos ao seu time — 'Bloqueie aqui!', 'Compre!', 'Economize!' ou 'Foco aqui!'. Os pings exibem anel pulsante e etiqueta no tabuleiro (4.0s) além de aviso rápido no topo, com sigilo total: em partidas online, apenas aliados da sua equipe recebem o sinal (nunca adversários). Bots aliados ([BOT]) também interpretam os pings recentes da equipe para priorizar compras, poupar caixa ou impedir monopólios rivais."],
-		["11. Passe de Porteira (Exclusivo Estância Dinâmica)", "Ao firmar uma Parceria Campeira (3 rodadas sem aluguel) na Feira de Negócios durante a Estância Dinâmica ou Tropeiro Express, cada participante recebe +2 fichas de Passe de Porteira (indisponível no Clássico Tradicional). Ao cair em propriedade rival, você pode gastar 1 Passe de Porteira para anular integralmente a cobrança do aluguel ou optar por pagar em Pilas. As fichas também podem ser negociadas na Feira de Negócios (avaliadas em P$ 150 cada na Balança Campeira)."]
+		["11. Passe de Porteira (Exclusivo Estância Dinâmica)", "Ao firmar uma Parceria Campeira (3 rodadas sem aluguel) na Feira de Negócios durante a Estância Dinâmica ou Tropeiro Express, cada participante recebe +2 fichas de Passe de Porteira (indisponível no Clássico Tradicional). Ao cair em propriedade rival, você pode gastar 1 Passe de Porteira para anular integralmente a cobrança do aluguel ou optar por pagar em Pilas. As fichas também podem ser negociadas na Feira de Negócios (avaliadas em P$ 150 cada na Balança Campeira)."],
+		["12. Fim de Partida, Gráfico Patrimonial & Causos", (
+			"Ao encerrar a peleia, o Painel Final exibe o Pódio com papéis complementares da equipe, o Gráfico de Evolução Patrimonial (NetWorthGraph) com alternador Equipes/Individual e barra superior fixa (arraste o dedo sobre o gráfico para inspecionar rodada a rodada sem ocluir os números), os 4 Causos da Partida (Rei do Pedágio, Zebra dos Dados, Fôlego do Pampa e Sócio do Banco) e o botão Compartilhar Resumo (PNG) que salva o pôster oficial em user://share_match.png."
+			if is_mobile_help
+			else "Ao encerrar a peleia, o Painel Final em 2 colunas reúne o Pódio Nobre com papéis complementares, a Tabela Comparativa, o Gráfico de Evolução Patrimonial (NetWorthGraph) com alternador Equipes/Individual e leitura por hover/arraste rodada a rodada, além dos 4 Causos da Partida (Rei do Pedágio, Zebra dos Dados, Fôlego do Pampa e Sócio do Banco). Atalhos pós-partida: [Espaço] Jogar de Novo, [P] Exportar PNG (salva pôster em user://share_match.png) e [ESC] Sair."
+		)]
 	]
 
 	for entry: Array in rules_items:
@@ -5603,165 +6390,599 @@ func _finish_tutorial_modal(disable_permanently: bool) -> void:
 		_prefs_cache["android_tutorial_disabled"] = true
 	settings_updated.emit(_prefs_cache.duplicate(true))
 
-# 5. Modal de Vitória / Fim de Jogo
+# 5. Modal de Vitória / Fim de Jogo (UI-STATS-01)
 func _build_victory_modal() -> void:
 	_victory_overlay = _create_modal_backdrop(Callable())
+	_victory_overlay.resized.connect(_layout_victory_modal)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_victory_overlay.add_child(center)
+	_victory_shell = Control.new()
+	_victory_shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_victory_shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_victory_overlay.add_child(_victory_shell)
 
-	var card: PanelContainer = PanelContainer.new()
-	card.custom_minimum_size = Vector2(560.0 if _is_touch_mode else 520.0, 0.0)
-	var card_style: StyleBoxFlat = _make_panel_style("#131D17", "#D4AF37", 18, 2)
-	card_style.shadow_size = 26
-	card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
-	card.add_theme_stylebox_override("panel", card_style)
-	center.add_child(card)
+	_rebuild_victory_card_for_profile(_is_mobile_victory_ui())
+	_ensure_victory_toast()
 
-	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.add_theme_constant_override("separation", 0)
-	card.add_child(card_vbox)
+func _ensure_victory_toast() -> void:
+	if _victory_overlay == null or _victory_toast_panel != null:
+		return
+	_victory_toast_panel = PanelContainer.new()
+	_victory_toast_panel.visible = false
+	_victory_toast_panel.z_index = 90
+	_victory_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t_style: StyleBoxFlat = UIStyleTokens.make_panel_style("#132519", "#D4A017", 10, 2)
+	t_style.content_margin_left = 16.0
+	t_style.content_margin_right = 16.0
+	t_style.content_margin_top = 10.0
+	t_style.content_margin_bottom = 10.0
+	t_style.shadow_size = 14
+	t_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	_victory_toast_panel.add_theme_stylebox_override("panel", t_style)
+	_victory_toast_panel.anchor_left = 0.5
+	_victory_toast_panel.anchor_right = 0.5
+	_victory_toast_panel.anchor_top = 0.0
+	_victory_toast_panel.anchor_bottom = 0.0
+	_victory_toast_panel.offset_left = -210.0
+	_victory_toast_panel.offset_right = 210.0
+	_victory_toast_panel.offset_top = 18.0
+	_victory_toast_panel.offset_bottom = 66.0
+	_victory_overlay.add_child(_victory_toast_panel)
 
-	_victory_banner = PanelContainer.new()
-	_victory_banner.clip_contents = true
-	var banner_style: StyleBoxFlat = StyleBoxFlat.new()
-	banner_style.bg_color = Color("#1F4E3D")
-	banner_style.corner_radius_top_left = 16
-	banner_style.corner_radius_top_right = 16
-	_victory_banner.add_theme_stylebox_override("panel", banner_style)
-	card_vbox.add_child(_victory_banner)
-
-	if _brand_banner_tex != null:
-		var vb_bg: TextureRect = TextureRect.new()
-		vb_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		vb_bg.texture = _brand_banner_tex
-		vb_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		vb_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		vb_bg.modulate = Color(1.0, 1.0, 1.0, 0.36)
-		vb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_victory_banner.add_child(vb_bg)
-
-	var banner_margin: MarginContainer = MarginContainer.new()
-	banner_margin.add_theme_constant_override("margin_left", 24)
-	banner_margin.add_theme_constant_override("margin_right", 24)
-	banner_margin.add_theme_constant_override("margin_top", 16)
-	banner_margin.add_theme_constant_override("margin_bottom", 14)
-	_victory_banner.add_child(banner_margin)
-
-	var banner_vbox: VBoxContainer = VBoxContainer.new()
-	banner_vbox.add_theme_constant_override("separation", 4)
-	banner_margin.add_child(banner_vbox)
-
-	_victory_subtitle_label = Label.new()
-	_victory_subtitle_label.text = "FIM DE JOGO • NOVO MAGNATA DO PAMPA"
-	_victory_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_victory_toast_label = Label.new()
+	_victory_toast_label.text = ""
+	_victory_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_victory_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if _bold_font != null:
-		_victory_subtitle_label.add_theme_font_override("font", _bold_font)
-	_victory_subtitle_label.add_theme_font_size_override("font_size", _fs(12.0))
-	banner_vbox.add_child(_victory_subtitle_label)
+		_victory_toast_label.add_theme_font_override("font", _bold_font)
+	_victory_toast_label.add_theme_font_size_override("font_size", 14)
+	_victory_toast_label.add_theme_color_override("font_color", Color("#FFF3C4"))
+	_victory_toast_panel.add_child(_victory_toast_label)
 
-	_victory_title_label = Label.new()
-	_victory_title_label.text = "Vencedor"
-	_victory_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_victory_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+func _show_victory_toast(msg: String) -> void:
+	_ensure_victory_toast()
+	if _victory_toast_panel == null or _victory_toast_label == null:
+		return
+	if _victory_toast_tween != null and _victory_toast_tween.is_valid():
+		_victory_toast_tween.kill()
+		_victory_toast_tween = null
+	_victory_toast_label.text = msg
+	_victory_toast_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	_victory_toast_panel.visible = true
+	_victory_toast_panel.move_to_front()
+	if is_inside_tree():
+		_victory_toast_tween = create_tween()
+		_victory_toast_tween.tween_interval(3.0)
+		_victory_toast_tween.tween_property(_victory_toast_panel, "modulate:a", 0.0, 0.5)
+		_victory_toast_tween.tween_callback(func() -> void:
+			if _victory_toast_panel != null and is_instance_valid(_victory_toast_panel):
+				_victory_toast_panel.visible = false
+		)
+
+func _clear_control_children(ctrl: Control) -> void:
+	if ctrl == null:
+		return
+	var children: Array[Node] = ctrl.get_children()
+	for child: Node in children:
+		ctrl.remove_child(child)
+		child.queue_free()
+
+func _rebuild_victory_card_for_profile(is_mobile: bool) -> void:
+	if _victory_shell == null:
+		return
+	_clear_control_children(_victory_shell)
+	_victory_built_mobile = is_mobile
+	_victory_scroll = null
+	_victory_stats_box = null
+	_victory_table_rows_box = null
+
+	_victory_card = PanelContainer.new()
+	_victory_card_style = UIStyleTokens.make_panel_style(
+		UIStyleTokens.DS_SURFACE if is_mobile else UIStyleTokens.DS_SURFACE_DIM,
+		UIStyleTokens.DS_PRIMARY,
+		0 if is_mobile else 10,
+		0 if is_mobile else 2
+	)
+	if not is_mobile:
+		_victory_card_style.shadow_size = 26
+		_victory_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
+	_victory_card.add_theme_stylebox_override("panel", _victory_card_style)
+	_victory_shell.add_child(_victory_card)
+
+	if is_mobile:
+		_build_victory_mobile_contents()
+	else:
+		_build_victory_desktop_contents()
+
+	if _victory_replay_btn != null:
+		_victory_replay_btn.visible = (not _net_is_online) or _net_is_host
+		_victory_replay_btn.disabled = _net_is_online and not _net_is_host
+	_layout_victory_modal()
+
+func _build_victory_mobile_contents() -> void:
+	var root_vbox: VBoxContainer = VBoxContainer.new()
+	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vbox.add_theme_constant_override("separation", 0)
+	_victory_card.add_child(root_vbox)
+
+	_victory_scroll = ScrollContainer.new()
+	_victory_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_victory_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_victory_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	root_vbox.add_child(_victory_scroll)
+
+	var scroll_margin: MarginContainer = MarginContainer.new()
+	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_margin.add_theme_constant_override("margin_left", 16)
+	scroll_margin.add_theme_constant_override("margin_right", 16)
+	scroll_margin.add_theme_constant_override("margin_top", 16)
+	scroll_margin.add_theme_constant_override("margin_bottom", 16)
+	_victory_scroll.add_child(scroll_margin)
+
+	var flow_vbox: VBoxContainer = VBoxContainer.new()
+	flow_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flow_vbox.add_theme_constant_override("separation", 16)
+	scroll_margin.add_child(flow_vbox)
+
+	# 1. Pódio de Vencedores
+	_build_victory_podium_section(flow_vbox, true)
+
+	# 2. Gráfico de Evolução Patrimonial (NetWorthGraph)
+	var graph_panel: PanelContainer = PanelContainer.new()
+	var graph_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 10, 1)
+	graph_style.content_margin_left = 12.0
+	graph_style.content_margin_right = 12.0
+	graph_style.content_margin_top = 12.0
+	graph_style.content_margin_bottom = 12.0
+	graph_panel.add_theme_stylebox_override("panel", graph_style)
+	flow_vbox.add_child(graph_panel)
+
+	var graph_vbox: VBoxContainer = VBoxContainer.new()
+	graph_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	graph_vbox.add_theme_constant_override("separation", 8)
+	graph_panel.add_child(graph_vbox)
+
+	var graph_hdr: Label = Label.new()
+	graph_hdr.text = "Evolução Patrimonial"
 	if _bold_font != null:
-		_victory_title_label.add_theme_font_override("font", _bold_font)
-	_victory_title_label.add_theme_font_size_override("font_size", _fs(28.0))
-	banner_vbox.add_child(_victory_title_label)
+		graph_hdr.add_theme_font_override("font", _bold_font)
+	graph_hdr.add_theme_font_size_override("font_size", 17)
+	graph_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	graph_vbox.add_child(graph_hdr)
 
-	var body_margin: MarginContainer = MarginContainer.new()
-	body_margin.add_theme_constant_override("margin_left", 24)
-	body_margin.add_theme_constant_override("margin_right", 24)
-	body_margin.add_theme_constant_override("margin_top", 18)
-	body_margin.add_theme_constant_override("margin_bottom", 20)
-	card_vbox.add_child(body_margin)
+	_victory_graph = NetWorthGraphClass.new()
+	_victory_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_graph.custom_minimum_size = Vector2(0.0, 320.0)
+	graph_vbox.add_child(_victory_graph)
 
-	var body_vbox: VBoxContainer = VBoxContainer.new()
-	body_vbox.add_theme_constant_override("separation", 14)
-	body_margin.add_child(body_vbox)
+	# 3. Causos da Partida + Destaques
+	var causos_wrap: VBoxContainer = VBoxContainer.new()
+	causos_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	causos_wrap.add_theme_constant_override("separation", 8)
+	flow_vbox.add_child(causos_wrap)
 
-	var crest_center: CenterContainer = CenterContainer.new()
-	body_vbox.add_child(crest_center)
-
-	var crest_vbox: VBoxContainer = VBoxContainer.new()
-	crest_vbox.add_theme_constant_override("separation", 8)
-	crest_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	crest_center.add_child(crest_vbox)
-
-	var frame_center: CenterContainer = CenterContainer.new()
-	crest_vbox.add_child(frame_center)
-
-	_victory_pawn_frame = PanelContainer.new()
-	var frame_style: StyleBoxFlat = _make_panel_style("#18251E", "#D4AF37", 68, 4)
-	frame_style.content_margin_left = 8.0
-	frame_style.content_margin_right = 8.0
-	frame_style.content_margin_top = 8.0
-	frame_style.content_margin_bottom = 8.0
-	_victory_pawn_frame.add_theme_stylebox_override("panel", frame_style)
-	frame_center.add_child(_victory_pawn_frame)
-
-	_victory_pawn_tex = TextureRect.new()
-	_victory_pawn_tex.custom_minimum_size = Vector2(118.0, 118.0)
-	_victory_pawn_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_victory_pawn_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_victory_pawn_frame.add_child(_victory_pawn_tex)
-
-	_victory_pawn_name_label = Label.new()
-	_victory_pawn_name_label.text = "Cuia de Chimarrão"
-	_victory_pawn_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var causos_hdr: Label = Label.new()
+	causos_hdr.text = "Causos da Partida"
 	if _bold_font != null:
-		_victory_pawn_name_label.add_theme_font_override("font", _bold_font)
-	_victory_pawn_name_label.add_theme_font_size_override("font_size", _fs(15.0))
-	_victory_pawn_name_label.add_theme_color_override("font_color", Color("#F3C969"))
-	crest_vbox.add_child(_victory_pawn_name_label)
+		causos_hdr.add_theme_font_override("font", _bold_font)
+	causos_hdr.add_theme_font_size_override("font_size", 18)
+	causos_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	causos_wrap.add_child(causos_hdr)
 
-	var stats_panel: PanelContainer = PanelContainer.new()
-	var stats_style: StyleBoxFlat = _make_panel_style("#0B1410", "#294034", 10, 1)
-	stats_style.content_margin_left = 16.0
-	stats_style.content_margin_right = 16.0
-	stats_style.content_margin_top = 12.0
-	stats_style.content_margin_bottom = 12.0
-	stats_panel.add_theme_stylebox_override("panel", stats_style)
-	body_vbox.add_child(stats_panel)
+	_victory_causos_grid = GridContainer.new()
+	_victory_causos_grid.columns = 2
+	_victory_causos_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_causos_grid.add_theme_constant_override("h_separation", 10)
+	_victory_causos_grid.add_theme_constant_override("v_separation", 10)
+	causos_wrap.add_child(_victory_causos_grid)
+
+	_victory_awards_box = VBoxContainer.new()
+	_victory_awards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_awards_box.add_theme_constant_override("separation", 6)
+	causos_wrap.add_child(_victory_awards_box)
 
 	_victory_stats_box = VBoxContainer.new()
-	_victory_stats_box.add_theme_constant_override("separation", 8)
-	stats_panel.add_child(_victory_stats_box)
+	_victory_stats_box.visible = false
+	causos_wrap.add_child(_victory_stats_box)
 
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
-	body_vbox.add_child(btn_row)
+	UIStyleTokens.configure_touch_scroll(_victory_scroll)
+
+	# 4. Barra de Ações Fixa na Zona do Polegar (fora do scroll, >= 72px, sep >= 12px, ZERO atalhos)
+	var footer_panel: PanelContainer = PanelContainer.new()
+	var footer_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_OUTLINE, 0, 0)
+	footer_style.border_width_top = 1
+	footer_style.content_margin_left = 14.0
+	footer_style.content_margin_right = 14.0
+	footer_style.content_margin_top = 12.0
+	footer_style.content_margin_bottom = 14.0
+	footer_panel.add_theme_stylebox_override("panel", footer_style)
+	root_vbox.add_child(footer_panel)
+
+	var footer_vbox: VBoxContainer = VBoxContainer.new()
+	footer_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer_vbox.add_theme_constant_override("separation", 12)
+	footer_panel.add_child(footer_vbox)
+
+	_victory_export_btn = Button.new()
+	_victory_export_btn.text = "Compartilhar Resumo (PNG)"
+	_victory_export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_victory_export_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, 72.0, 15, 12.0, true)
+	_victory_export_btn.custom_minimum_size = Vector2(0.0, 72.0)
+	_victory_export_btn.pressed.connect(func() -> void: _export_victory_poster_png())
+	footer_vbox.add_child(_victory_export_btn)
+
+	var bottom_row: HBoxContainer = HBoxContainer.new()
+	bottom_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_row.add_theme_constant_override("separation", 12)
+	footer_vbox.add_child(bottom_row)
 
 	_victory_replay_btn = Button.new()
-	_victory_replay_btn.text = "Jogar Novamente"
+	_victory_replay_btn.text = "Jogar de Novo"
 	_victory_replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_replay_btn.size_flags_stretch_ratio = 1.25
-	_apply_button_theme(_victory_replay_btn, "#E5BE52", "#F6D472", "#CCA53A", "#FFF2C6", Color("#101713"), true, _bh(46.0), _fs(14.5), 10.0, true)
+	_apply_button_theme(_victory_replay_btn, "#2D6A4F", "#398261", "#1F4B37", "#D4A017", Color("#EAEAEA"), true, 72.0, 15, 10.0, true)
+	_victory_replay_btn.custom_minimum_size = Vector2(0.0, 72.0)
 	_victory_replay_btn.pressed.connect(func() -> void:
 		hide_victory_modal()
 		restart_match_requested.emit()
 	)
-	btn_row.add_child(_victory_replay_btn)
+	bottom_row.add_child(_victory_replay_btn)
 
-	var btn_menu: Button = Button.new()
-	btn_menu.text = "Menu"
-	btn_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_menu.size_flags_stretch_ratio = 0.85
-	_apply_button_theme(btn_menu, "#1F3027", "#2B4437", "#16231C", "#52B788", Color.WHITE, false, _bh(46.0), _fs(14.5), 10.0, true)
-	btn_menu.pressed.connect(func() -> void:
+	_victory_menu_btn = Button.new()
+	_victory_menu_btn.text = "Menu / Lobby"
+	_victory_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_victory_menu_btn, "#8A1C14", "#A4241B", "#6B140E", "#D4A017", Color("#EAEAEA"), true, 72.0, 15, 10.0, true)
+	_victory_menu_btn.custom_minimum_size = Vector2(0.0, 72.0)
+	_victory_menu_btn.pressed.connect(func() -> void:
 		hide_victory_modal()
 		menu_requested.emit()
 	)
-	btn_row.add_child(btn_menu)
+	bottom_row.add_child(_victory_menu_btn)
+
+func _build_victory_desktop_contents() -> void:
+	var outer_margin: MarginContainer = MarginContainer.new()
+	outer_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer_margin.add_theme_constant_override("margin_left", 20)
+	outer_margin.add_theme_constant_override("margin_right", 20)
+	outer_margin.add_theme_constant_override("margin_top", 20)
+	outer_margin.add_theme_constant_override("margin_bottom", 20)
+	_victory_card.add_child(outer_margin)
+
+	var cols_hbox: HBoxContainer = HBoxContainer.new()
+	cols_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols_hbox.add_theme_constant_override("separation", 20)
+	outer_margin.add_child(cols_hbox)
+
+	# Coluna Esquerda (~42% largura): Pódio Nobre + Causos 2x2 + Barra de Ações
+	var left_col: VBoxContainer = VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 0.42
+	left_col.add_theme_constant_override("separation", 12)
+	cols_hbox.add_child(left_col)
+
+	_build_victory_podium_section(left_col, false)
+
+	var causos_panel: PanelContainer = PanelContainer.new()
+	causos_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var causos_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 10, 1)
+	causos_style.content_margin_left = 14.0
+	causos_style.content_margin_right = 14.0
+	causos_style.content_margin_top = 12.0
+	causos_style.content_margin_bottom = 12.0
+	causos_panel.add_theme_stylebox_override("panel", causos_style)
+	left_col.add_child(causos_panel)
+
+	var causos_inner_vb: VBoxContainer = VBoxContainer.new()
+	causos_inner_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	causos_inner_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	causos_inner_vb.add_theme_constant_override("separation", 8)
+	causos_panel.add_child(causos_inner_vb)
+
+	var causos_hdr: Label = Label.new()
+	causos_hdr.text = "Causos da Partida"
+	if _bold_font != null:
+		causos_hdr.add_theme_font_override("font", _bold_font)
+	causos_hdr.add_theme_font_size_override("font_size", 18)
+	causos_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	causos_inner_vb.add_child(causos_hdr)
+
+	var causos_scroll: ScrollContainer = ScrollContainer.new()
+	causos_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	causos_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	causos_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	causos_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	causos_inner_vb.add_child(causos_scroll)
+
+	var causos_scroll_vb: VBoxContainer = VBoxContainer.new()
+	causos_scroll_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	causos_scroll_vb.add_theme_constant_override("separation", 8)
+	causos_scroll.add_child(causos_scroll_vb)
+
+	_victory_causos_grid = GridContainer.new()
+	_victory_causos_grid.columns = 2
+	_victory_causos_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_causos_grid.add_theme_constant_override("h_separation", 8)
+	_victory_causos_grid.add_theme_constant_override("v_separation", 8)
+	causos_scroll_vb.add_child(_victory_causos_grid)
+
+	_victory_awards_box = VBoxContainer.new()
+	_victory_awards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_awards_box.add_theme_constant_override("separation", 4)
+	causos_scroll_vb.add_child(_victory_awards_box)
+
+	_victory_stats_box = VBoxContainer.new()
+	_victory_stats_box.visible = false
+	causos_scroll_vb.add_child(_victory_stats_box)
+
+	var actions_vb: VBoxContainer = VBoxContainer.new()
+	actions_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions_vb.add_theme_constant_override("separation", 8)
+	left_col.add_child(actions_vb)
+
+	_victory_replay_btn = Button.new()
+	_victory_replay_btn.text = "Jogar de Novo [Espaço]"
+	_victory_replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_victory_replay_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, 48.0, 15, 14.0, true)
+	_victory_replay_btn.pressed.connect(func() -> void:
+		hide_victory_modal()
+		restart_match_requested.emit()
+	)
+	actions_vb.add_child(_victory_replay_btn)
+
+	var actions_row: HBoxContainer = HBoxContainer.new()
+	actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions_row.add_theme_constant_override("separation", 10)
+	actions_vb.add_child(actions_row)
+
+	_victory_export_btn = Button.new()
+	_victory_export_btn.text = "Exportar PNG [P]"
+	_victory_export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_victory_export_btn, "#1E2D22", "#293E2F", "#152018", "#D4A017", Color("#EAEAEA"), false, 46.0, 13.5, 12.0, true)
+	_victory_export_btn.pressed.connect(func() -> void: _export_victory_poster_png())
+	actions_row.add_child(_victory_export_btn)
+
+	_victory_menu_btn = Button.new()
+	_victory_menu_btn.text = "Sair [ESC]"
+	_victory_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_victory_menu_btn, "#8A1C14", "#A4241B", "#6B140E", "#D4A017", Color("#EAEAEA"), true, 46.0, 13.5, 12.0, true)
+	_victory_menu_btn.pressed.connect(func() -> void:
+		hide_victory_modal()
+		menu_requested.emit()
+	)
+	actions_row.add_child(_victory_menu_btn)
+
+	# Coluna Direita (~58% largura): NetWorthGraph Expandido + Tabela Comparativa
+	var right_col: PanelContainer = PanelContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_stretch_ratio = 0.58
+	var right_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 10, 1)
+	right_style.content_margin_left = 18.0
+	right_style.content_margin_right = 18.0
+	right_style.content_margin_top = 16.0
+	right_style.content_margin_bottom = 16.0
+	right_col.add_theme_stylebox_override("panel", right_style)
+	cols_hbox.add_child(right_col)
+
+	var right_vb: VBoxContainer = VBoxContainer.new()
+	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_theme_constant_override("separation", 12)
+	right_col.add_child(right_vb)
+
+	var chart_title: Label = Label.new()
+	chart_title.text = "Evolução Patrimonial"
+	if _bold_font != null:
+		chart_title.add_theme_font_override("font", _bold_font)
+	chart_title.add_theme_font_size_override("font_size", 20)
+	chart_title.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	right_vb.add_child(chart_title)
+
+	_victory_graph = NetWorthGraphClass.new()
+	_victory_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_victory_graph.custom_minimum_size = Vector2(0.0, 380.0)
+	right_vb.add_child(_victory_graph)
+
+	# Tabela Comparativa
+	var table_panel: PanelContainer = PanelContainer.new()
+	table_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var table_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
+	table_panel.add_theme_stylebox_override("panel", table_style)
+	right_vb.add_child(table_panel)
+
+	var table_vb: VBoxContainer = VBoxContainer.new()
+	table_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	table_vb.add_theme_constant_override("separation", 0)
+	table_panel.add_child(table_vb)
+
+	var tbl_hdr_panel: PanelContainer = PanelContainer.new()
+	var hdr_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_OUTLINE, 6, 0)
+	hdr_style.border_width_bottom = 1
+	hdr_style.content_margin_left = 12.0
+	hdr_style.content_margin_right = 12.0
+	hdr_style.content_margin_top = 8.0
+	hdr_style.content_margin_bottom = 8.0
+	tbl_hdr_panel.add_theme_stylebox_override("panel", hdr_style)
+	table_vb.add_child(tbl_hdr_panel)
+
+	var tbl_hdr_row: HBoxContainer = HBoxContainer.new()
+	tbl_hdr_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tbl_hdr_row.add_theme_constant_override("separation", 8)
+	tbl_hdr_panel.add_child(tbl_hdr_row)
+
+	for col_spec: Array in [
+		["Equipe / Estanceiro", 1.5, HORIZONTAL_ALIGNMENT_LEFT],
+		["Patrimônio Final", 1.1, HORIZONTAL_ALIGNMENT_RIGHT],
+		["Escrituras", 0.7, HORIZONTAL_ALIGNMENT_RIGHT],
+		["Aluguéis Recebidos", 1.1, HORIZONTAL_ALIGNMENT_RIGHT]
+	]:
+		var h_lbl: Label = Label.new()
+		h_lbl.text = str(col_spec[0])
+		h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h_lbl.size_flags_stretch_ratio = float(col_spec[1])
+		h_lbl.horizontal_alignment = int(col_spec[2]) as HorizontalAlignment
+		if _bold_font != null:
+			h_lbl.add_theme_font_override("font", _bold_font)
+		h_lbl.add_theme_font_size_override("font_size", 11)
+		h_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+		tbl_hdr_row.add_child(h_lbl)
+
+	var tbl_scroll: ScrollContainer = ScrollContainer.new()
+	tbl_scroll.custom_minimum_size = Vector2(0.0, 160.0)
+	tbl_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tbl_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tbl_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	table_vb.add_child(tbl_scroll)
+
+	_victory_table_rows_box = VBoxContainer.new()
+	_victory_table_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_table_rows_box.add_theme_constant_override("separation", 0)
+	tbl_scroll.add_child(_victory_table_rows_box)
+
+func _build_victory_podium_section(parent: VBoxContainer, is_mobile: bool) -> void:
+	_victory_banner = PanelContainer.new()
+	_victory_banner.clip_contents = true
+	var banner_style: StyleBoxFlat = UIStyleTokens.make_panel_style(
+		UIStyleTokens.DS_SURFACE_DIM if is_mobile else UIStyleTokens.DS_SURFACE_LOW,
+		UIStyleTokens.DS_PRIMARY,
+		10,
+		1 if is_mobile else 2
+	)
+	banner_style.content_margin_left = 14.0 if is_mobile else 16.0
+	banner_style.content_margin_right = 14.0 if is_mobile else 16.0
+	banner_style.content_margin_top = 14.0 if is_mobile else 16.0
+	banner_style.content_margin_bottom = 14.0 if is_mobile else 16.0
+	_victory_banner.add_theme_stylebox_override("panel", banner_style)
+	parent.add_child(_victory_banner)
+
+	var podium_vb: VBoxContainer = VBoxContainer.new()
+	podium_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	podium_vb.add_theme_constant_override("separation", 10)
+	_victory_banner.add_child(podium_vb)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_theme_constant_override("separation", 12)
+	podium_vb.add_child(top_row)
+
+	var frame_dim: float = 58.0 if is_mobile else 66.0
+	_victory_pawn_frame = PanelContainer.new()
+	_victory_pawn_frame.custom_minimum_size = Vector2(frame_dim, frame_dim)
+	var frame_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE, UIStyleTokens.DS_PRIMARY, 32, 2)
+	frame_style.content_margin_left = 6.0
+	frame_style.content_margin_right = 6.0
+	frame_style.content_margin_top = 6.0
+	frame_style.content_margin_bottom = 6.0
+	_victory_pawn_frame.add_theme_stylebox_override("panel", frame_style)
+	top_row.add_child(_victory_pawn_frame)
+
+	_victory_pawn_tex = TextureRect.new()
+	_victory_pawn_tex.custom_minimum_size = Vector2(frame_dim - 14.0, frame_dim - 14.0)
+	_victory_pawn_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_victory_pawn_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_victory_pawn_frame.add_child(_victory_pawn_tex)
+
+	var hdr_vb: VBoxContainer = VBoxContainer.new()
+	hdr_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_vb.add_theme_constant_override("separation", 2)
+	top_row.add_child(hdr_vb)
+
+	_victory_subtitle_label = Label.new()
+	_victory_subtitle_label.text = "FIM DE PELEIA • 1 RODADA"
+	_victory_subtitle_label.clip_text = true
+	if _bold_font != null:
+		_victory_subtitle_label.add_theme_font_override("font", _bold_font)
+	_victory_subtitle_label.add_theme_font_size_override("font_size", 11)
+	_victory_subtitle_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	hdr_vb.add_child(_victory_subtitle_label)
+
+	_victory_title_label = Label.new()
+	_victory_title_label.text = "Campeão"
+	_victory_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_victory_title_label.add_theme_font_override("font", _bold_font)
+	_victory_title_label.add_theme_font_size_override("font_size", 24 if is_mobile else 26)
+	_victory_title_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+	hdr_vb.add_child(_victory_title_label)
+
+	_victory_net_worth_label = Label.new()
+	_victory_net_worth_label.text = "P$ 0"
+	if _bold_font != null:
+		_victory_net_worth_label.add_theme_font_override("font", _bold_font)
+	_victory_net_worth_label.add_theme_font_size_override("font_size", 18 if is_mobile else 19)
+	_victory_net_worth_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	hdr_vb.add_child(_victory_net_worth_label)
+
+	_victory_pawn_name_label = Label.new()
+	_victory_pawn_name_label.text = "Cuia de Chimarrão"
+	_victory_pawn_name_label.clip_text = true
+	_victory_pawn_name_label.add_theme_font_size_override("font_size", 11)
+	_victory_pawn_name_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+	hdr_vb.add_child(_victory_pawn_name_label)
+
+	_victory_podium_grid = GridContainer.new()
+	_victory_podium_grid.columns = 3
+	_victory_podium_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_podium_grid.add_theme_constant_override("h_separation", 8)
+	_victory_podium_grid.add_theme_constant_override("v_separation", 8)
+	podium_vb.add_child(_victory_podium_grid)
+
+	_victory_roles_box = VBoxContainer.new()
+	_victory_roles_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_victory_roles_box.add_theme_constant_override("separation", 5)
+	podium_vb.add_child(_victory_roles_box)
+
+func _layout_victory_modal() -> void:
+	if _victory_overlay == null or _victory_shell == null:
+		return
+	var is_mobile: bool = _is_mobile_victory_ui()
+	if is_mobile != _victory_built_mobile or _victory_card == null:
+		_rebuild_victory_card_for_profile(is_mobile)
+		if not _last_victory_info.is_empty():
+			_populate_victory_modal_data(_last_victory_info)
+		return
+	var vp_size: Vector2 = _get_effective_viewport_size()
+	if vp_size.x < 320.0 or vp_size.y < 240.0:
+		vp_size = Vector2(540.0, 960.0) if is_mobile else Vector2(1920.0, 1080.0)
+	if is_mobile:
+		_victory_card.anchor_left = 0.0
+		_victory_card.anchor_right = 1.0
+		_victory_card.anchor_top = 0.0
+		_victory_card.anchor_bottom = 1.0
+		_victory_card.offset_left = 0.0
+		_victory_card.offset_right = 0.0
+		_victory_card.offset_top = 0.0
+		_victory_card.offset_bottom = 0.0
+		_victory_card.custom_minimum_size = vp_size
+		if _victory_graph != null:
+			_victory_graph.custom_minimum_size = Vector2(0.0, 320.0)
+	else:
+		var card_w: float = minf(1380.0, maxf(680.0, vp_size.x - 48.0))
+		var card_h: float = minf(820.0, maxf(500.0, vp_size.y - 48.0))
+		_victory_card.anchor_left = 0.5
+		_victory_card.anchor_right = 0.5
+		_victory_card.anchor_top = 0.5
+		_victory_card.anchor_bottom = 0.5
+		_victory_card.offset_left = -card_w * 0.5
+		_victory_card.offset_right = card_w * 0.5
+		_victory_card.offset_top = -card_h * 0.5
+		_victory_card.offset_bottom = card_h * 0.5
+		_victory_card.custom_minimum_size = Vector2(card_w, card_h)
+		if _victory_graph != null:
+			_victory_graph.custom_minimum_size = Vector2(0.0, clampf(card_h * 0.45, 290.0, 390.0))
 
 func _add_victory_stat_row(k_text: String, v_text: String, v_color: Color = Color("#F2F7F4"), big: bool = false) -> void:
+	if _victory_stats_box == null:
+		return
 	var row: HBoxContainer = HBoxContainer.new()
 	var k_lbl: Label = Label.new()
 	k_lbl.text = k_text
 	k_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	k_lbl.add_theme_font_size_override("font_size", _fs(14.0))
+	k_lbl.add_theme_font_size_override("font_size", _fs(13.0))
 	k_lbl.add_theme_color_override("font_color", Color("#B7C9BE"))
 	row.add_child(k_lbl)
 
@@ -5770,10 +6991,209 @@ func _add_victory_stat_row(k_text: String, v_text: String, v_color: Color = Colo
 	v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if _bold_font != null and big:
 		v_lbl.add_theme_font_override("font", _bold_font)
-	v_lbl.add_theme_font_size_override("font_size", _fs(18.0 if big else 14.0))
+	v_lbl.add_theme_font_size_override("font_size", _fs(16.0 if big else 13.0))
 	v_lbl.add_theme_color_override("font_color", v_color)
 	row.add_child(v_lbl)
 	_victory_stats_box.add_child(row)
+
+func _dict_lookup_int_or_str(dict: Dictionary, key_int: int, default_val: Variant = 0) -> Variant:
+	if dict.has(key_int):
+		return dict[key_int]
+	var key_str: String = str(key_int)
+	if dict.has(key_str):
+		return dict[key_str]
+	return default_val
+
+func _build_victory_rankings_list(info: Dictionary, analytics: Dictionary) -> Array[Dictionary]:
+	var is_team: bool = bool(analytics.get("is_team_mode", false)) or str(info.get("team_name", "")) != ""
+	var raw_players_meta: Variant = analytics.get("players_meta", [])
+	var players_meta: Array[Dictionary] = []
+	if raw_players_meta is Array:
+		for pm_v: Variant in (raw_players_meta as Array):
+			if pm_v is Dictionary:
+				players_meta.append(pm_v as Dictionary)
+
+	var rent_by_team: Dictionary[String, int] = {}
+	for pm: Dictionary in players_meta:
+		var t_name: String = str(pm.get("team_name", "")).strip_edges()
+		if t_name != "":
+			rent_by_team[t_name] = int(rent_by_team.get(t_name, 0)) + int(pm.get("rent_collected", 0))
+
+	var rows: Array[Dictionary] = []
+	var raw_tr: Variant = info.get("team_rankings", [])
+	if is_team and raw_tr is Array and not (raw_tr as Array).is_empty():
+		for tr_v: Variant in (raw_tr as Array):
+			if not (tr_v is Dictionary):
+				continue
+			var tr: Dictionary = tr_v as Dictionary
+			var tr_name: String = str(tr.get("team_name", "Equipe"))
+			rows.append({
+				"label": tr_name,
+				"net_worth": int(tr.get("net_worth", 0)),
+				"properties_count": int(tr.get("properties_count", 0)),
+				"rent_collected": int(rent_by_team.get(tr_name, 0)),
+				"alive": bool(tr.get("alive", true)),
+				"color_hex": str(tr.get("team_color_hex", "#D4A017"))
+			})
+		return rows
+
+	if not players_meta.is_empty():
+		var sorted_pm: Array[Dictionary] = players_meta.duplicate()
+		sorted_pm.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var a_b: bool = bool(a.get("bankrupt", false))
+			var b_b: bool = bool(b.get("bankrupt", false))
+			if a_b != b_b:
+				return not a_b
+			var a_nw: int = int(a.get("net_worth", 0))
+			var b_nw: int = int(b.get("net_worth", 0))
+			if a_nw != b_nw:
+				return a_nw > b_nw
+			return int(a.get("properties_count", 0)) > int(b.get("properties_count", 0))
+		)
+		for pm: Dictionary in sorted_pm:
+			rows.append({
+				"label": str(pm.get("name", "Estanceiro")),
+				"net_worth": int(pm.get("net_worth", 0)),
+				"properties_count": int(pm.get("properties_count", 0)),
+				"rent_collected": int(pm.get("rent_collected", 0)),
+				"alive": not bool(pm.get("bankrupt", false)),
+				"color_hex": str(pm.get("color_hex", "#D4A017"))
+			})
+		return rows
+
+	var fallback_name: String = str(info.get("name", "Campeão"))
+	if bool(info.get("is_bot", false)) and not fallback_name.ends_with("[BOT]"):
+		fallback_name = "%s [BOT]" % fallback_name
+	rows.append({
+		"label": ("Equipe %s" % str(info.get("team_name", ""))) if str(info.get("team_name", "")) != "" else fallback_name,
+		"net_worth": int(info.get("net_worth", info.get("money", 0))),
+		"properties_count": int(info.get("properties_count", 0)),
+		"rent_collected": 0,
+		"alive": true,
+		"color_hex": str(info.get("color_hex", "#D4A017"))
+	})
+	return rows
+
+func _build_causos_cards_data(analytics: Dictionary) -> Array[Dictionary]:
+	var causos: Dictionary = analytics.get("causos", {}) as Dictionary
+	var raw_players_meta: Variant = analytics.get("players_meta", [])
+	var name_by_id: Dictionary[int, String] = {}
+	if raw_players_meta is Array:
+		for pm_v: Variant in (raw_players_meta as Array):
+			if pm_v is Dictionary:
+				var pm: Dictionary = pm_v as Dictionary
+				name_by_id[int(pm.get("id", -1))] = str(pm.get("name", "Estanceiro"))
+
+	# 1. Rei do Pedágio
+	var hr: Dictionary = causos.get("highest_rent", {}) as Dictionary
+	var hr_amt: int = int(hr.get("amount", 0))
+	var hr_text: String = "Nenhum aluguel pesado foi cobrado nesta peleia."
+	if hr_amt > 0:
+		var hr_tile: String = str(hr.get("tile_name", "")).strip_edges()
+		var hr_payer: String = str(hr.get("payer_name", "")).strip_edges()
+		var hr_recv: String = str(hr.get("receiver_name", "")).strip_edges()
+		var loc_part: String = " em %s" % hr_tile if hr_tile != "" else ""
+		var actor_part: String = " (%s -> %s)" % [hr_payer if hr_payer != "" else "Inquilino", hr_recv if hr_recv != "" else "Dono"]
+		hr_text = "Maior aluguel único: %s%s%s." % [UIStyleTokens.format_pila(hr_amt), loc_part, actor_part]
+
+	# 2. Zebra dos Dados
+	var dice_stats: Dictionary = causos.get("dice_stats", {}) as Dictionary
+	var total_rolls: int = 0
+	var zero_sums: Array[String] = []
+	var rare_sum: int = 2
+	var rare_cnt: int = 999999
+	for d_sum: int in range(2, 13):
+		var cnt: int = int(_dict_lookup_int_or_str(dice_stats, d_sum, 0))
+		total_rolls += cnt
+		if cnt == 0:
+			zero_sums.append(str(d_sum))
+		if cnt < rare_cnt:
+			rare_cnt = cnt
+			rare_sum = d_sum
+	var dice_text: String = "Dados ainda não rolaram nesta mesa."
+	if total_rolls > 0:
+		if not zero_sums.is_empty():
+			var shown_zeros: String = ", ".join(zero_sums.slice(0, 3))
+			dice_text = "Soma %s não saiu nenhuma vez em %d jogada%s." % [shown_zeros, total_rolls, "" if total_rolls == 1 else "s"]
+		else:
+			dice_text = "Soma mais rara: %d (%d vez%s em %d jogadas)." % [rare_sum, rare_cnt, "" if rare_cnt == 1 else "es", total_rolls]
+
+	# 3. Fôlego do Pampa
+	var lowest_map: Dictionary = causos.get("lowest_cash_recovered", {}) as Dictionary
+	var lowest_rounds: Dictionary = causos.get("lowest_cash_rounds", {}) as Dictionary
+	var best_low_pid: int = -1
+	var best_low_cash: int = 999999999
+	for k_v: Variant in lowest_map.keys():
+		var k_str: String = str(k_v).strip_edges()
+		if not k_str.is_valid_int():
+			continue
+		var pid: int = int(k_str)
+		var val: int = int(lowest_map[k_v])
+		if val < best_low_cash:
+			best_low_cash = val
+			best_low_pid = pid
+	var folego_text: String = "Nenhum sobrevivente precisou remar no aperto."
+	if best_low_pid >= 0:
+		var p_name: String = str(name_by_id.get(best_low_pid, "Estanceiro %d" % (best_low_pid + 1)))
+		var r_num: int = int(_dict_lookup_int_or_str(lowest_rounds, best_low_pid, 0))
+		var r_suffix: String = " na R%d" % r_num if r_num > 0 else ""
+		folego_text = "%s recuperou após saldo de %s%s." % [p_name, UIStyleTokens.format_pila(best_low_cash), r_suffix]
+
+	# 4. Sócio do Banco
+	var mort_map: Dictionary = causos.get("mortgage_interest", {}) as Dictionary
+	var best_mort_pid: int = -1
+	var best_mort_val: int = 0
+	for k_v: Variant in mort_map.keys():
+		var k_str: String = str(k_v).strip_edges()
+		if not k_str.is_valid_int():
+			continue
+		var pid: int = int(k_str)
+		var val: int = int(mort_map[k_v])
+		if val > best_mort_val:
+			best_mort_val = val
+			best_mort_pid = pid
+	var socio_text: String = "Ninguém pagou juros de hipoteca ao Banco."
+	if best_mort_pid >= 0 and best_mort_val > 0:
+		var m_name: String = str(name_by_id.get(best_mort_pid, "Estanceiro %d" % (best_mort_pid + 1)))
+		socio_text = "%s pagou %s em juros de desipoteca." % [m_name, UIStyleTokens.format_pila(best_mort_val)]
+
+	return [
+		{ "title": "Rei do Pedágio", "desc": hr_text },
+		{ "title": "Zebra dos Dados", "desc": dice_text },
+		{ "title": "Fôlego do Pampa", "desc": folego_text },
+		{ "title": "Sócio do Banco", "desc": socio_text }
+	]
+
+func _make_causo_card(title_text: String, desc_text: String) -> PanelContainer:
+	var card: PanelContainer = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var st: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
+	st.content_margin_left = 11.0
+	st.content_margin_right = 11.0
+	st.content_margin_top = 9.0
+	st.content_margin_bottom = 9.0
+	card.add_theme_stylebox_override("panel", st)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	card.add_child(vb)
+
+	var t_lbl: Label = Label.new()
+	t_lbl.text = title_text
+	if _bold_font != null:
+		t_lbl.add_theme_font_override("font", _bold_font)
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+	vb.add_child(t_lbl)
+
+	var d_lbl: Label = Label.new()
+	d_lbl.text = desc_text
+	d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d_lbl.add_theme_font_size_override("font_size", 12)
+	d_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+	vb.add_child(d_lbl)
+	return card
 
 func show_victory_modal(info: Dictionary) -> void:
 	if _victory_overlay == null:
@@ -5782,89 +7202,501 @@ func show_victory_modal(info: Dictionary) -> void:
 	hide_trade_modal()
 	hide_pause_modal()
 	hide_help_modal()
-	for child: Node in _victory_stats_box.get_children():
-		child.queue_free()
+
+	_last_victory_info = info.duplicate(true)
+	var raw_analytics: Variant = info.get("analytics", {})
+	_last_victory_analytics = (raw_analytics as Dictionary).duplicate(true) if raw_analytics is Dictionary else {}
+
+	var is_mobile: bool = _is_mobile_victory_ui()
+	if is_mobile != _victory_built_mobile or _victory_card == null:
+		_rebuild_victory_card_for_profile(is_mobile)
+
+	_populate_victory_modal_data(_last_victory_info)
+	_layout_victory_modal()
+	_victory_overlay.visible = true
+	_victory_overlay.move_to_front()
+
+func _populate_victory_modal_data(info: Dictionary) -> void:
+	var analytics: Dictionary = _last_victory_analytics
+	var is_mobile: bool = _victory_built_mobile
 
 	var winner_name: String = str(info.get("name", "Campeão"))
 	var is_bot: bool = bool(info.get("is_bot", false))
-	var team_name: String = str(info.get("team_name", ""))
-	var team_members: String = str(info.get("team_members", ""))
-	var display_name: String = ("EQUIPE %s VENCEU!" % team_name.to_upper()) if team_name != "" else ("%s [BOT]" % winner_name if is_bot else winner_name)
-	var winner_color: Color = info.get("color", Color("#E9C46A"))
+	var team_name: String = str(info.get("team_name", "")).strip_edges()
+	var display_name: String = ("Equipe %s Campeã" % team_name) if team_name != "" else ("%s [BOT]" % winner_name if is_bot else winner_name)
+	var rounds_played: int = maxi(1, int(info.get("rounds_played", analytics.get("rounds_total", 1))))
+	var victory_reason: String = str(info.get("victory_reason", "")).strip_edges()
+	var net_worth: int = int(info.get("net_worth", info.get("money", 0)))
+	var winner_color: Color = info.get("color", Color(UIStyleTokens.DS_PRIMARY)) as Color
 	var pawn_id: String = str(info.get("pawn_id", "cuia"))
 	var pawn_name: String = str(info.get("pawn_name", "Cuia de Chimarrão"))
 	var pawn_code: String = str(info.get("pawn_code", ""))
-	var final_money: int = int(info.get("money", 0))
-	var props_count: int = int(info.get("properties_count", 0))
-	var houses_count: int = int(info.get("houses_count", 0))
-	var hotels_count: int = int(info.get("hotels_count", 0))
-	var total_players: int = int(info.get("total_players", 2))
 
-	var banner_style: StyleBoxFlat = StyleBoxFlat.new()
-	banner_style.bg_color = winner_color
-	banner_style.corner_radius_top_left = 16
-	banner_style.corner_radius_top_right = 16
-	_victory_banner.add_theme_stylebox_override("panel", banner_style)
+	if _victory_subtitle_label != null:
+		var reason_part: String = " • %s" % victory_reason if victory_reason != "" else ""
+		_victory_subtitle_label.text = "FIM DE PELEIA • %d RODADA%s%s" % [rounds_played, "" if rounds_played == 1 else "S", reason_part]
+	if _victory_title_label != null:
+		_victory_title_label.text = display_name
+	if _victory_net_worth_label != null:
+		var nw_suffix: String = "" if is_mobile else " Patrimônio Consolidado"
+		_victory_net_worth_label.text = "%s%s" % [UIStyleTokens.format_pila(net_worth), nw_suffix]
 
-	var header_text_col: Color = Color("#101713") if winner_color.get_luminance() > 0.56 else Color.WHITE
-	_victory_title_label.text = display_name
-	_victory_title_label.add_theme_color_override("font_color", header_text_col)
-	_victory_subtitle_label.add_theme_color_override("font_color", header_text_col)
+	if _victory_pawn_frame != null:
+		var f_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE, UIStyleTokens.DS_PRIMARY, 32, 2)
+		f_style.border_color = winner_color
+		f_style.content_margin_left = 6.0
+		f_style.content_margin_right = 6.0
+		f_style.content_margin_top = 6.0
+		f_style.content_margin_bottom = 6.0
+		_victory_pawn_frame.add_theme_stylebox_override("panel", f_style)
+	if _victory_pawn_tex != null:
+		var pawn_tex: Texture2D = _try_load_pawn_art(pawn_id)
+		_victory_pawn_tex.texture = pawn_tex if pawn_tex != null else _brand_emblem_tex
+		_victory_pawn_tex.visible = (_victory_pawn_tex.texture != null)
+	if _victory_pawn_name_label != null:
+		_victory_pawn_name_label.text = "%s [%s]" % [pawn_name, pawn_code] if pawn_code != "" else pawn_name
 
-	var frame_style: StyleBoxFlat = _make_panel_style("#0E1712", "#D4AF37", 68, 4)
-	frame_style.border_color = winner_color
-	frame_style.content_margin_left = 8.0
-	frame_style.content_margin_right = 8.0
-	frame_style.content_margin_top = 8.0
-	frame_style.content_margin_bottom = 8.0
-	_victory_pawn_frame.add_theme_stylebox_override("panel", frame_style)
+	# Pódio 1º / 2º / 3º
+	var rankings: Array[Dictionary] = _build_victory_rankings_list(info, analytics)
+	if _victory_podium_grid != null:
+		_clear_control_children(_victory_podium_grid)
+		var top_n: int = mini(3, rankings.size())
+		_victory_podium_grid.columns = maxi(1, top_n)
+		for idx: int in range(top_n):
+			var r_item: Dictionary = rankings[idx]
+			var is_first: bool = (idx == 0)
+			var p_card: PanelContainer = PanelContainer.new()
+			p_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var p_style: StyleBoxFlat = UIStyleTokens.make_panel_style(
+				UIStyleTokens.DS_SURFACE_HIGH if is_first else UIStyleTokens.DS_SURFACE_CONTAINER,
+				UIStyleTokens.DS_PRIMARY if is_first else UIStyleTokens.DS_OUTLINE,
+				6,
+				2 if is_first else 1
+			)
+			p_style.content_margin_left = 8.0
+			p_style.content_margin_right = 8.0
+			p_style.content_margin_top = 6.0
+			p_style.content_margin_bottom = 6.0
+			p_card.add_theme_stylebox_override("panel", p_style)
 
-	var pawn_tex: Texture2D = _try_load_pawn_art(pawn_id)
-	_victory_pawn_tex.texture = pawn_tex
-	_victory_pawn_tex.visible = (pawn_tex != null)
-	_victory_pawn_name_label.text = "%s [%s]" % [pawn_name, pawn_code] if pawn_code != "" else pawn_name
+			var p_vb: VBoxContainer = VBoxContainer.new()
+			p_vb.add_theme_constant_override("separation", 2)
+			p_card.add_child(p_vb)
 
-	_add_victory_stat_row("Saldo Final", _format_brl(final_money), Color("#7BF1A8") if final_money >= 0 else Color("#FF758F"), true)
-	var props_str: String = "%d escritura" % props_count if props_count == 1 else "%d escrituras" % props_count
-	_add_victory_stat_row("Patrimônio Imobiliário", props_str, Color("#F8D568"), false)
-	var build_str: String = "Nenhuma"
-	if houses_count > 0 or hotels_count > 0:
-		build_str = "%d casa(s) • %d hotel(is)" % [houses_count, hotels_count]
-	_add_victory_stat_row("Construções Ativas", build_str, Color("#DCE8E0"), false)
-	var rounds_played: int = int(info.get("rounds_played", 1))
-	_add_victory_stat_row("Rodadas Disputadas", "Rodada %d" % maxi(1, rounds_played), Color("#A7D7C5"), false)
-	_add_victory_stat_row("Estanceiros na Partida", "%d jogadores" % total_players, Color("#B7C9BE"), false)
-	if team_name != "" and team_members != "":
-		_add_victory_stat_row("Integrantes (%s)" % team_name, team_members, Color(str(info.get("team_color_hex", "#F8D568"))), false)
+			var rank_lbl: Label = Label.new()
+			rank_lbl.text = "%dº LUGAR" % (idx + 1)
+			if _bold_font != null:
+				rank_lbl.add_theme_font_override("font", _bold_font)
+			rank_lbl.add_theme_font_size_override("font_size", 10)
+			rank_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY if is_first else UIStyleTokens.DS_ON_SURFACE_VARIANT))
+			p_vb.add_child(rank_lbl)
 
-	var raw_rankings: Variant = info.get("team_rankings", [])
-	if raw_rankings is Array and not (raw_rankings as Array).is_empty():
-		var pos_idx: int = 1
-		for tr_v: Variant in (raw_rankings as Array):
-			if not (tr_v is Dictionary):
-				continue
-			var tr: Dictionary = tr_v
-			var tr_name: String = str(tr.get("team_name", "Equipe"))
-			var tr_nw: int = int(tr.get("net_worth", 0))
-			var tr_alive: bool = bool(tr.get("alive", false))
-			var tr_col: Color = Color(str(tr.get("team_color_hex", "#F8D568")))
-			var tr_val: String = "%s • %s" % [_format_brl(tr_nw), "Ativa" if tr_alive else "Falida"]
-			_add_victory_stat_row("Pódio %dº • %s" % [pos_idx, tr_name], tr_val, tr_col.lightened(0.20), false)
-			pos_idx += 1
+			var name_lbl: Label = Label.new()
+			name_lbl.text = str(r_item.get("label", ""))
+			name_lbl.clip_text = true
+			if _bold_font != null:
+				name_lbl.add_theme_font_override("font", _bold_font)
+			name_lbl.add_theme_font_size_override("font_size", 12)
+			name_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+			p_vb.add_child(name_lbl)
 
-	var raw_awards: Variant = info.get("match_awards", [])
-	if raw_awards is Array and not (raw_awards as Array).is_empty():
-		for aw_v: Variant in (raw_awards as Array):
-			if not (aw_v is Dictionary):
-				continue
-			var aw: Dictionary = aw_v
-			_add_victory_stat_row("Destaque • %s" % str(aw.get("title", "")), "%s (%s)" % [str(aw.get("player_name", "")), str(aw.get("value_text", ""))], Color("#F5CA5C"), false)
+			var nw_lbl: Label = Label.new()
+			nw_lbl.text = UIStyleTokens.format_pila(int(r_item.get("net_worth", 0)))
+			nw_lbl.add_theme_font_size_override("font_size", 12)
+			nw_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY if is_first else UIStyleTokens.DS_ON_SURFACE_VARIANT))
+			p_vb.add_child(nw_lbl)
+			_victory_podium_grid.add_child(p_card)
 
-	_victory_overlay.visible = true
+	# Papéis Complementares (team_roles)
+	if _victory_roles_box != null:
+		_clear_control_children(_victory_roles_box)
+		var team_roles: Dictionary = analytics.get("team_roles", {}) as Dictionary
+		var raw_pm: Variant = analytics.get("players_meta", [])
+		var pm_list: Array[Dictionary] = []
+		if raw_pm is Array:
+			for pm_v: Variant in (raw_pm as Array):
+				if pm_v is Dictionary:
+					pm_list.append(pm_v as Dictionary)
+		if not team_roles.is_empty() and not pm_list.is_empty():
+			var roles_flow: HFlowContainer = HFlowContainer.new()
+			roles_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			roles_flow.add_theme_constant_override("h_separation", 6)
+			roles_flow.add_theme_constant_override("v_separation", 6)
+			_victory_roles_box.add_child(roles_flow)
+			for pm: Dictionary in pm_list:
+				var pid: int = int(pm.get("id", -1))
+				var role_str: String = str(team_roles.get("p%d" % pid, "")).strip_edges()
+				if role_str == "":
+					continue
+				var badge: PanelContainer = PanelContainer.new()
+				var b_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 6, 1)
+				b_style.content_margin_left = 8.0
+				b_style.content_margin_right = 8.0
+				b_style.content_margin_top = 4.0
+				b_style.content_margin_bottom = 4.0
+				badge.add_theme_stylebox_override("panel", b_style)
+
+				var b_hb: HBoxContainer = HBoxContainer.new()
+				b_hb.add_theme_constant_override("separation", 6)
+				badge.add_child(b_hb)
+
+				var p_icon_tex: Texture2D = _try_load_pawn_art(str(pm.get("pawn_id", "cuia")))
+				if p_icon_tex != null:
+					var ic: TextureRect = TextureRect.new()
+					ic.custom_minimum_size = Vector2(18.0, 18.0)
+					ic.texture = p_icon_tex
+					ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+					ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					b_hb.add_child(ic)
+
+				var b_lbl: Label = Label.new()
+				b_lbl.text = "%s: %s" % [str(pm.get("name", "Estanceiro")), role_str]
+				b_lbl.add_theme_font_size_override("font_size", 11)
+				b_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+				b_hb.add_child(b_lbl)
+				roles_flow.add_child(badge)
+
+	# Gráfico Patrimonial
+	if _victory_graph != null and _victory_graph.has_method("set_analytics_data"):
+		_victory_graph.call("set_analytics_data", analytics, is_mobile)
+
+	# Causos da Partida
+	if _victory_causos_grid != null:
+		_clear_control_children(_victory_causos_grid)
+		var causos_cards: Array[Dictionary] = _build_causos_cards_data(analytics)
+		for cc: Dictionary in causos_cards:
+			_victory_causos_grid.add_child(_make_causo_card(str(cc["title"]), str(cc["desc"])))
+
+	# Destaques da Partida (match_awards)
+	if _victory_awards_box != null:
+		_clear_control_children(_victory_awards_box)
+		var raw_awards: Variant = info.get("match_awards", [])
+		if raw_awards is Array and not (raw_awards as Array).is_empty():
+			for aw_v: Variant in (raw_awards as Array):
+				if not (aw_v is Dictionary):
+					continue
+				var aw: Dictionary = aw_v as Dictionary
+				var aw_panel: PanelContainer = PanelContainer.new()
+				var aw_st: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_OUTLINE, 6, 1)
+				aw_st.content_margin_left = 10.0
+				aw_st.content_margin_right = 10.0
+				aw_st.content_margin_top = 5.0
+				aw_st.content_margin_bottom = 5.0
+				aw_panel.add_theme_stylebox_override("panel", aw_st)
+				var aw_lbl: Label = Label.new()
+				aw_lbl.text = "Destaque • %s: %s (%s)" % [str(aw.get("title", "")), str(aw.get("player_name", "")), str(aw.get("value_text", ""))]
+				aw_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				aw_lbl.add_theme_font_size_override("font_size", 11)
+				aw_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
+				aw_panel.add_child(aw_lbl)
+				_victory_awards_box.add_child(aw_panel)
+
+	# Tabela Comparativa (Desktop)
+	if _victory_table_rows_box != null:
+		_clear_control_children(_victory_table_rows_box)
+		for idx: int in range(rankings.size()):
+			var r_item: Dictionary = rankings[idx]
+			var is_first: bool = (idx == 0)
+			var row_panel: PanelContainer = PanelContainer.new()
+			var r_st: StyleBoxFlat = UIStyleTokens.make_panel_style(
+				UIStyleTokens.DS_SURFACE_HIGH if is_first else UIStyleTokens.DS_SURFACE_CONTAINER,
+				UIStyleTokens.DS_OUTLINE,
+				0,
+				0
+			)
+			r_st.border_width_bottom = 1
+			r_st.content_margin_left = 12.0
+			r_st.content_margin_right = 12.0
+			r_st.content_margin_top = 7.0
+			r_st.content_margin_bottom = 7.0
+			row_panel.add_theme_stylebox_override("panel", r_st)
+
+			var row_hb: HBoxContainer = HBoxContainer.new()
+			row_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row_hb.add_theme_constant_override("separation", 8)
+			row_panel.add_child(row_hb)
+
+			var c_name: Label = Label.new()
+			var alive_tag: String = "" if bool(r_item.get("alive", true)) else " (Falido)"
+			c_name.text = "%dº %s%s" % [idx + 1, str(r_item.get("label", "")), alive_tag]
+			c_name.clip_text = true
+			c_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			c_name.size_flags_stretch_ratio = 1.5
+			if _bold_font != null:
+				c_name.add_theme_font_override("font", _bold_font)
+			c_name.add_theme_font_size_override("font_size", 12)
+			c_name.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+			row_hb.add_child(c_name)
+
+			var c_nw: Label = Label.new()
+			c_nw.text = UIStyleTokens.format_pila(int(r_item.get("net_worth", 0)))
+			c_nw.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			c_nw.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			c_nw.size_flags_stretch_ratio = 1.1
+			c_nw.add_theme_font_size_override("font_size", 12)
+			c_nw.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY if is_first else UIStyleTokens.DS_ON_SURFACE))
+			row_hb.add_child(c_nw)
+
+			var c_props: Label = Label.new()
+			c_props.text = str(int(r_item.get("properties_count", 0)))
+			c_props.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			c_props.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			c_props.size_flags_stretch_ratio = 0.7
+			c_props.add_theme_font_size_override("font_size", 12)
+			c_props.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
+			row_hb.add_child(c_props)
+
+			var c_rent: Label = Label.new()
+			c_rent.text = UIStyleTokens.format_pila(int(r_item.get("rent_collected", 0)))
+			c_rent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			c_rent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			c_rent.size_flags_stretch_ratio = 1.1
+			c_rent.add_theme_font_size_override("font_size", 12)
+			c_rent.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
+			row_hb.add_child(c_rent)
+
+			_victory_table_rows_box.add_child(row_panel)
+
+	if _victory_replay_btn != null:
+		_victory_replay_btn.visible = (not _net_is_online) or _net_is_host
+		_victory_replay_btn.disabled = _net_is_online and not _net_is_host
+	if is_mobile and _victory_scroll != null:
+		UIStyleTokens.configure_touch_scroll(_victory_scroll)
+
+func _export_victory_poster_png() -> String:
+	return await export_victory_poster_png()
+
+func export_victory_poster_png() -> String:
+	var out_path: String = "user://share_match.png"
+	if _victory_export_busy:
+		return out_path
+	_victory_export_busy = true
+
+	var vp: SubViewport = SubViewport.new()
+	vp.size = Vector2i(540, 960)
+	vp.transparent_bg = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+
+	var poster_root: Control = Control.new()
+	poster_root.custom_minimum_size = Vector2(540.0, 960.0)
+	poster_root.size = Vector2(540.0, 960.0)
+	vp.add_child(poster_root)
+
+	var bg: ColorRect = ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color("#132519")
+	poster_root.add_child(bg)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	poster_root.add_child(margin)
+
+	var poster_vb: VBoxContainer = VBoxContainer.new()
+	poster_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	poster_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	poster_vb.add_theme_constant_override("separation", 12)
+	margin.add_child(poster_vb)
+
+	# Cabeçalho Magnata do Pampa
+	var hdr_panel: PanelContainer = PanelContainer.new()
+	var hdr_st: StyleBoxFlat = UIStyleTokens.make_panel_style("#1A1412", "#D4A017", 10, 2)
+	hdr_st.content_margin_left = 12.0
+	hdr_st.content_margin_right = 12.0
+	hdr_st.content_margin_top = 10.0
+	hdr_st.content_margin_bottom = 10.0
+	hdr_panel.add_theme_stylebox_override("panel", hdr_st)
+	poster_vb.add_child(hdr_panel)
+
+	var hdr_hb: HBoxContainer = HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 10)
+	hdr_panel.add_child(hdr_hb)
+
+	if _brand_emblem_tex != null:
+		var emb: TextureRect = TextureRect.new()
+		emb.custom_minimum_size = Vector2(40.0, 40.0)
+		emb.texture = _brand_emblem_tex
+		emb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		emb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hdr_hb.add_child(emb)
+
+	var hdr_titles: VBoxContainer = VBoxContainer.new()
+	hdr_titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_titles.add_theme_constant_override("separation", 1)
+	hdr_hb.add_child(hdr_titles)
+
+	var brand_lbl: Label = Label.new()
+	brand_lbl.text = "MAGNATA DO PAMPA"
+	if _bold_font != null:
+		brand_lbl.add_theme_font_override("font", _bold_font)
+	brand_lbl.add_theme_font_size_override("font_size", 16)
+	brand_lbl.add_theme_color_override("font_color", Color("#D4A017"))
+	hdr_titles.add_child(brand_lbl)
+
+	var rounds_total: int = maxi(1, int(_last_victory_info.get("rounds_played", _last_victory_analytics.get("rounds_total", 1))))
+	var sub_lbl: Label = Label.new()
+	sub_lbl.text = "RESUMO OFICIAL DA PELEIA • %d RODADAS" % rounds_total
+	sub_lbl.add_theme_font_size_override("font_size", 11)
+	sub_lbl.add_theme_color_override("font_color", Color("#B6CCBA"))
+	hdr_titles.add_child(sub_lbl)
+
+	# Pódio do Pôster
+	var pod_panel: PanelContainer = PanelContainer.new()
+	var pod_st: StyleBoxFlat = UIStyleTokens.make_panel_style("#1E2D22", "#D4A017", 10, 1)
+	pod_st.content_margin_left = 12.0
+	pod_st.content_margin_right = 12.0
+	pod_st.content_margin_top = 10.0
+	pod_st.content_margin_bottom = 10.0
+	pod_panel.add_theme_stylebox_override("panel", pod_st)
+	poster_vb.add_child(pod_panel)
+
+	var pod_vb: VBoxContainer = VBoxContainer.new()
+	pod_vb.add_theme_constant_override("separation", 8)
+	pod_panel.add_child(pod_vb)
+
+	var pod_top: HBoxContainer = HBoxContainer.new()
+	pod_top.add_theme_constant_override("separation", 10)
+	pod_vb.add_child(pod_top)
+
+	var p_tex: Texture2D = _try_load_pawn_art(str(_last_victory_info.get("pawn_id", "cuia")))
+	if p_tex != null:
+		var p_img: TextureRect = TextureRect.new()
+		p_img.custom_minimum_size = Vector2(52.0, 52.0)
+		p_img.texture = p_tex
+		p_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		p_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pod_top.add_child(p_img)
+
+	var win_vb: VBoxContainer = VBoxContainer.new()
+	win_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	win_vb.add_theme_constant_override("separation", 2)
+	pod_top.add_child(win_vb)
+
+	var w_team: String = str(_last_victory_info.get("team_name", "")).strip_edges()
+	var w_name: String = str(_last_victory_info.get("name", "Campeão"))
+	var w_is_bot: bool = bool(_last_victory_info.get("is_bot", false))
+	var w_disp: String = ("Equipe %s Campeã" % w_team) if w_team != "" else ("%s [BOT]" % w_name if w_is_bot else w_name)
+
+	var w_lbl: Label = Label.new()
+	w_lbl.text = w_disp
+	w_lbl.clip_text = true
+	if _bold_font != null:
+		w_lbl.add_theme_font_override("font", _bold_font)
+	w_lbl.add_theme_font_size_override("font_size", 21)
+	w_lbl.add_theme_color_override("font_color", Color("#EAEAEA"))
+	win_vb.add_child(w_lbl)
+
+	var w_nw: int = int(_last_victory_info.get("net_worth", _last_victory_info.get("money", 0)))
+	var w_nw_lbl: Label = Label.new()
+	w_nw_lbl.text = "%s Patrimônio Final" % UIStyleTokens.format_pila(w_nw)
+	if _bold_font != null:
+		w_nw_lbl.add_theme_font_override("font", _bold_font)
+	w_nw_lbl.add_theme_font_size_override("font_size", 14)
+	w_nw_lbl.add_theme_color_override("font_color", Color("#D4A017"))
+	win_vb.add_child(w_nw_lbl)
+
+	var poster_ranks: Array[Dictionary] = _build_victory_rankings_list(_last_victory_info, _last_victory_analytics)
+	var pod_grid: GridContainer = GridContainer.new()
+	pod_grid.columns = maxi(1, mini(3, poster_ranks.size()))
+	pod_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pod_grid.add_theme_constant_override("h_separation", 6)
+	pod_vb.add_child(pod_grid)
+	for i: int in range(mini(3, poster_ranks.size())):
+		var pr: Dictionary = poster_ranks[i]
+		var pc: PanelContainer = PanelContainer.new()
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pst: StyleBoxFlat = UIStyleTokens.make_panel_style("#223428" if i == 0 else "#24201E", "#D4A017" if i == 0 else "#3A4D3E", 6, 1)
+		pst.content_margin_left = 6.0
+		pst.content_margin_right = 6.0
+		pst.content_margin_top = 4.0
+		pst.content_margin_bottom = 4.0
+		pc.add_theme_stylebox_override("panel", pst)
+		var pl: Label = Label.new()
+		pl.text = "%dº %s\n%s" % [i + 1, str(pr["label"]), UIStyleTokens.format_pila(int(pr["net_worth"]))]
+		pl.clip_text = true
+		pl.add_theme_font_size_override("font_size", 10)
+		pl.add_theme_color_override("font_color", Color("#EAEAEA"))
+		pc.add_child(pl)
+		pod_grid.add_child(pc)
+
+	# Gráfico Patrimonial no Pôster
+	var poster_graph_panel: PanelContainer = PanelContainer.new()
+	var pg_st: StyleBoxFlat = UIStyleTokens.make_panel_style("#1E2D22", "#3A4D3E", 10, 1)
+	pg_st.content_margin_left = 10.0
+	pg_st.content_margin_right = 10.0
+	pg_st.content_margin_top = 10.0
+	pg_st.content_margin_bottom = 10.0
+	poster_graph_panel.add_theme_stylebox_override("panel", pg_st)
+	poster_vb.add_child(poster_graph_panel)
+
+	var poster_graph: Control = NetWorthGraphClass.new()
+	poster_graph.custom_minimum_size = Vector2(484.0, 320.0)
+	poster_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	poster_graph_panel.add_child(poster_graph)
+	poster_graph.call("set_analytics_data", _last_victory_analytics, true)
+	if _victory_graph != null and _victory_graph.has_method("get_view_mode"):
+		poster_graph.call("set_view_mode", str(_victory_graph.call("get_view_mode")))
+		poster_graph.call("set_scrub_index", int(_victory_graph.call("get_scrub_index")))
+
+	# 4 Cards de Causos no Pôster
+	var poster_causos: GridContainer = GridContainer.new()
+	poster_causos.columns = 2
+	poster_causos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	poster_causos.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	poster_causos.add_theme_constant_override("h_separation", 8)
+	poster_causos.add_theme_constant_override("v_separation", 8)
+	poster_vb.add_child(poster_causos)
+	for cc: Dictionary in _build_causos_cards_data(_last_victory_analytics):
+		poster_causos.add_child(_make_causo_card(str(cc["title"]), str(cc["desc"])))
+
+	var foot_lbl: Label = Label.new()
+	foot_lbl.text = "Magnata do Pampa • Estância & Pampa"
+	foot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	foot_lbl.add_theme_font_size_override("font_size", 11)
+	foot_lbl.add_theme_color_override("font_color", Color("#B6CCBA"))
+	poster_vb.add_child(foot_lbl)
+
+	add_child(vp)
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		await tree.process_frame
+		if DisplayServer.get_name() != "headless":
+			vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+			await RenderingServer.frame_post_draw
+		else:
+			await tree.process_frame
+
+	var img: Image = null
+	if DisplayServer.get_name() != "headless":
+		var vp_tex: ViewportTexture = vp.get_texture()
+		if vp_tex != null:
+			img = vp_tex.get_image()
+	if img == null or img.is_empty():
+		img = Image.create(540, 960, false, Image.FORMAT_RGB8)
+		img.fill(Color("#132519"))
+	else:
+		img.convert(Image.FORMAT_RGB8)
+
+	var user_dir_abs: String = ProjectSettings.globalize_path("user://")
+	if user_dir_abs != "":
+		DirAccess.make_dir_recursive_absolute(user_dir_abs)
+	img.save_png(out_path)
+	vp.queue_free()
+	_victory_export_busy = false
+
+	_show_victory_toast("📸 Resumo da partida salvo com sucesso!")
+	show_event_toast("Pôster Salvo!", "📸 Resumo da partida salvo com sucesso!", "positive")
+	return out_path
 
 func hide_victory_modal() -> void:
 	if _victory_overlay != null:
 		_victory_overlay.visible = false
+	if _victory_toast_panel != null:
+		_victory_toast_panel.visible = false
 
 # 6. Modal Dedicado de Carta de Sorte ou Azar (Automático ou Manual Configurável)
 func _build_chance_card_modal() -> void:

@@ -35,6 +35,23 @@ const DS_RADIUS_MAX: int = 10
 const TOUCH_MIN_HEIGHT: float = 44.0
 const TOUCH_CTA_HEIGHT: float = 62.0
 const TOUCH_SCROLL_DEADZONE: int = 18
+const DEED_SHEET_HEIGHT_MOBILE: float = 520.0
+const DEED_PANEL_WIDTH_DESKTOP: float = 480.0
+const DEED_MOBILE_ACTION_MIN_H: float = 72.0
+const DEED_TIER_BTN_SIZE_MOBILE: Vector2 = Vector2(72.0, 64.0)
+
+## Gera textura procedural listrada diagonal (-45°) para faixa de hipoteca na Carta do Lote.
+static func create_mortgage_hatch_texture(stripe_px: int = 8) -> ImageTexture:
+	var safe_stripe: int = maxi(1, stripe_px)
+	var dim: int = safe_stripe * 2
+	var img: Image = Image.create(dim, dim, false, Image.FORMAT_RGBA8)
+	var dark_col: Color = Color("#1A1412", 0.86)
+	var red_col: Color = Color("#8A1C14", 0.90)
+	for y: int in range(dim):
+		for x: int in range(dim):
+			var is_dark: bool = ((x + y) % dim) < safe_stripe
+			img.set_pixel(x, y, dark_col if is_dark else red_col)
+	return ImageTexture.create_from_image(img)
 
 ## Limita o raio de borda à escala do design system (6px a 10px).
 static func ds_radius(radius: int) -> int:

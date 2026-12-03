@@ -137,7 +137,14 @@ var _house_rules: Dictionary = {
 }
 var autosave_file_path: String = AUTOSAVE_FILE_PATH
 var _match_stats: Dictionary[int, Dictionary] = {}
-var _net_worth_history: Array[Dictionary] = []
+var _net_worth_history: Dictionary[int, Array] = {}
+var _team_net_worth_history: Dictionary[String, Array] = {}
+var _highest_rent_paid: Dictionary = {"amount": 0, "payer_id": -1, "receiver_id": -1, "tile_idx": -1}
+var _dice_roll_frequencies: Dictionary[int, int] = {}
+var _lowest_cash_recovered: Dictionary[int, int] = {}
+var _lowest_cash_round: Dictionary[int, int] = {}
+var _total_mortgage_interest_paid: Dictionary[int, int] = {}
+var _last_snapshot_round: int = -1
 var _last_reaction_sent_msec: int = 0
 
 var board_view: Board3DClass = null
@@ -860,6 +867,13 @@ func _reset_match_state() -> void:
 	_last_victory_info.clear()
 	_match_stats.clear()
 	_net_worth_history.clear()
+	_team_net_worth_history.clear()
+	_highest_rent_paid = {"amount": 0, "payer_id": -1, "receiver_id": -1, "tile_idx": -1}
+	_dice_roll_frequencies.clear()
+	_lowest_cash_recovered.clear()
+	_lowest_cash_round.clear()
+	_total_mortgage_interest_paid.clear()
+	_last_snapshot_round = -1
 	_victory_modal_shown = false
 	_pending_initial_logs.clear()
 	_collecting_initial_logs = false
@@ -1111,6 +1125,16 @@ func _get_actor_or_team_properties(player_id: int) -> Array[int]:
 	result.sort()
 	return result
 
+func _track_lowest_cash(member: Dictionary, new_cash: int) -> void:
+	if bool(member.get("bankrupt", false)) or new_cash <= 0:
+		return
+	var member_pid: int = int(member.get("id", -1))
+	if member_pid < 0:
+		return
+	if not _lowest_cash_recovered.has(member_pid) or new_cash < int(_lowest_cash_recovered[member_pid]):
+		_lowest_cash_recovered[member_pid] = new_cash
+		_lowest_cash_round[member_pid] = current_round
+
 func _adjust_player_money(player: Dictionary, delta: int) -> void:
 	if player.is_empty():
 		return
@@ -1122,8 +1146,11 @@ func _adjust_player_money(player: Dictionary, delta: int) -> void:
 		for member: Dictionary in players:
 			if int(member.get("team_id", -1)) == tid:
 				member["money"] = updated
+				_track_lowest_cash(member, updated)
 	else:
-		player["money"] = int(player.get("money", 0)) + delta
+		var updated: int = int(player.get("money", 0)) + delta
+		player["money"] = updated
+		_track_lowest_cash(player, updated)
 
 func _build_player_teams_map() -> Dictionary[int, int]:
 	var out: Dictionary[int, int] = {}
@@ -1705,6 +1732,42 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 	elif tile_type == "PROPERTY" or tile_type == "COMPANY":
 		mortgage_label = "Hipotecar (+P$ %d)" % _get_mortgage_value(tile)
 
+	var simulation_levels: Array[Dictionary] = []
+	if tile_type == "PROPERTY":
+		simulation_levels = TradeAndAuctionHelper.calculate_all_deed_simulations(
+			tile_idx,
+			tiles,
+			property_buildings,
+			property_owners,
+			mortgaged_tiles,
+			bank_houses_left,
+			bank_hotels_left,
+			_build_player_teams_map(),
+			_get_effective_house_cost_multiplier()
+		)
+
+	var current_rent: int = 0
+	if is_owned and not bool(mortgaged_tiles.get(tile_idx, false)) and tile_type == "PROPERTY":
+		current_rent = _calculate_rent(tile, tile_idx, owner_id, 7)
+
+	var group_total_count: int = group_peers.size()
+	var group_owned_count: int = 0
+	var ref_group_pid: int = owner_id if is_owned else active_pid
+	if ref_group_pid >= 0:
+		for peer: Dictionary in group_peers:
+			var peer_owner_id: int = int(peer.get("owner_id", -1))
+			if peer_owner_id >= 0 and (peer_owner_id == ref_group_pid or are_allied_players(peer_owner_id, ref_group_pid)):
+				group_owned_count += 1
+
+	var can_buy_tile: bool = (
+		not is_owned
+		and human_can_act
+		and active_pid >= 0
+		and int(players[current_player_index].get("position", -1)) == tile_idx
+		and _can_buy_current_tile()
+	)
+	var buy_tile_label: String = ("Comprar (P$ %d)" % int(tile.get("price", 0))) if can_buy_tile else ""
+
 	return {
 		"tile_index": tile_idx,
 		"tile": tile,
@@ -1730,7 +1793,13 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 		"can_propose_trade": can_trade_this_tile,
 		"can_open_build_cart": can_cart_this_tile,
 		"can_auction_owned": can_auction_owned,
-		"group_peers": group_peers
+		"group_peers": group_peers,
+		"simulation_levels": simulation_levels,
+		"current_rent": current_rent,
+		"group_owned_count": group_owned_count,
+		"group_total_count": group_total_count,
+		"can_buy_tile": can_buy_tile,
+		"buy_tile_label": buy_tile_label
 	}
 
 func _on_tile_inspected(tile_idx: int) -> void:
@@ -2757,7 +2826,7 @@ func _advance_round_if_complete(finished_player_id: int) -> void:
 		return
 	current_round += 1
 	_acted_in_current_round.clear()
-	_record_net_worth_snapshot()
+	_record_net_worth_snapshot(current_round)
 	if not _rent_waiver_pacts.is_empty():
 		var surviving_pacts: Array[Dictionary] = []
 		for pact: Dictionary in _rent_waiver_pacts:
@@ -3526,6 +3595,8 @@ func toggle_mortgage(tile_idx: int) -> void:
 	var was_mortgaged: bool = mortgaged_tiles.get(tile_idx, false)
 	if was_mortgaged:
 		var redeem_cost: int = _get_redeem_cost(tile)
+		var interest_paid: int = maxi(0, redeem_cost - m_val)
+		_total_mortgage_interest_paid[pid] = int(_total_mortgage_interest_paid.get(pid, 0)) + interest_paid
 		_adjust_player_money(player, -redeem_cost)
 		mortgaged_tiles[tile_idx] = false
 		mortgaged_properties_rounds.erase(tile_idx)
@@ -3597,6 +3668,11 @@ func use_jail_free_card() -> void:
 	if hud != null:
 		hud.flash_action_feedback("positive")
 
+func _record_dice_roll(total: int) -> void:
+	if total < 2 or total > 12:
+		return
+	_dice_roll_frequencies[total] = int(_dice_roll_frequencies.get(total, 0)) + 1
+
 func roll_dice() -> void:
 	if not _can_roll_dice() or _is_animating:
 		return
@@ -3611,6 +3687,7 @@ func roll_dice() -> void:
 	_is_animating = true
 	current_state = TurnState.MOVING
 	_last_dice_sum = total
+	_record_dice_roll(total)
 	_has_extra_roll = false
 	_last_tile_summary = "%s arremessou os dados..." % str(player["name"])
 	_play_sfx("roll")
@@ -3847,6 +3924,13 @@ func _settle_rival_rent(player: Dictionary, owner: Dictionary, tile: Dictionary,
 			_log_both("Fim de Safra: retido %d Pilas (%d%% Fim de Safra) do aluguel de %s." % [tax_amount, tax_pct, str(tile["name"])])
 	_inc_match_stat(landing_pid, "rent_paid", actual_paid)
 	_inc_match_stat(owner_id, "rent_collected", net_rent)
+	if actual_paid > int(_highest_rent_paid.get("amount", 0)):
+		_highest_rent_paid = {
+			"amount": actual_paid,
+			"payer_id": landing_pid,
+			"receiver_id": owner_id,
+			"tile_idx": pos
+		}
 	var owner_name: String = str(owner.get("name", "Banco"))
 	_last_tile_summary = "Pagou %d Pilas de aluguel em %s para %s!" % [actual_paid, str(tile["name"]), owner_name]
 	_log_both(_last_tile_summary)
@@ -4405,6 +4489,8 @@ func _trigger_victory(winner_player: Dictionary, custom_summary: String = "", vi
 					team_member_names.append(m_lbl)
 		var w_color: Color = Color(w_team_hex) if w_team_hex != "" else (board_view.get_player_color(w_id) if board_view != null else Color("#E9C46A"))
 		var shown_rounds: int = _round_limit if (_round_limit > 0 and current_round > _round_limit) else current_round
+		if shown_rounds > _last_snapshot_round:
+			_record_net_worth_snapshot(shown_rounds)
 		var victory_info: Dictionary = {
 			"name": str(winner_player.get("name", "Campeão")),
 			"is_bot": bool(winner_player.get("is_bot", false)),
@@ -4427,7 +4513,8 @@ func _trigger_victory(winner_player: Dictionary, custom_summary: String = "", vi
 			"rounds_played": shown_rounds,
 			"total_players": players.size(),
 			"team_rankings": _build_team_rankings(),
-			"match_awards": _build_match_awards()
+			"match_awards": _build_match_awards(),
+			"analytics": _build_match_analytics(shown_rounds)
 		}
 		_last_victory_info = victory_info.duplicate(true)
 		if not _is_online_match():
@@ -4510,19 +4597,66 @@ func _count_player_monopolies(player_id: int) -> int:
 			count += 1
 	return count
 
-func _compute_player_net_worth(player: Dictionary) -> int:
-	var worth: int = int(player.get("money", 0))
-	var pid: int = int(player.get("id", -1))
-	for tid: int in _get_actor_or_team_properties(pid):
+func _compute_properties_liquidation_value(prop_ids: Array[int]) -> int:
+	var total: int = 0
+	for tid: int in prop_ids:
 		if tid < 0 or tid >= tiles.size():
 			continue
 		var tile: Dictionary = tiles[tid]
 		var price: int = int(tile.get("price", 0))
-		worth += _get_mortgage_value(tile) if mortgaged_tiles.get(tid, false) else price
-		var b_lvl: int = clampi(property_buildings.get(tid, 0), 0, 5)
+		if bool(mortgaged_tiles.get(tid, false)):
+			total += floori(float(price) * 0.5)
+		else:
+			total += price
+		var b_lvl: int = clampi(int(property_buildings.get(tid, 0)), 0, 5)
 		if b_lvl > 0:
-			worth += b_lvl * mini(int(tile.get("house_cost", 50)), _get_effective_house_cost(tile))
-	return worth
+			total += b_lvl * floori(float(int(tile.get("house_cost", 50))) * 0.5)
+	return total
+
+func _compute_team_net_worth(team_id: int) -> int:
+	if team_id < 0:
+		return 0
+	var has_alive: bool = false
+	var team_props: Array[int] = []
+	for p: Dictionary in players:
+		if int(p.get("team_id", -1)) != team_id:
+			continue
+		if not bool(p.get("bankrupt", false)):
+			has_alive = true
+		for tid_v: Variant in (p.get("properties", []) as Array):
+			var tid: int = int(tid_v)
+			if not (tid in team_props):
+				team_props.append(tid)
+	if not has_alive:
+		return 0
+	return int(_team_wallets.get(team_id, 0)) + _compute_properties_liquidation_value(team_props)
+
+func _compute_individual_net_worth(player: Dictionary) -> int:
+	if player.is_empty() or bool(player.get("bankrupt", false)):
+		return 0
+	var pid: int = int(player.get("id", -1))
+	var own_props: Array[int] = []
+	for tid_v: Variant in (player.get("properties", []) as Array):
+		own_props.append(int(tid_v))
+	var tid: int = get_player_team_id(pid)
+	if not is_team_mode() or tid < 0:
+		return int(player.get("money", 0)) + _compute_properties_liquidation_value(own_props)
+	var alive_cnt: int = 0
+	for member: Dictionary in players:
+		if int(member.get("team_id", -1)) == tid and not bool(member.get("bankrupt", false)):
+			alive_cnt += 1
+	var wallet_cash: int = int(_team_wallets.get(tid, int(player.get("money", 0))))
+	var cash_share: int = floori(float(wallet_cash) / float(maxi(1, alive_cnt)))
+	return cash_share + _compute_properties_liquidation_value(own_props)
+
+func _compute_player_net_worth(player: Dictionary) -> int:
+	if player.is_empty() or bool(player.get("bankrupt", false)):
+		return 0
+	var pid: int = int(player.get("id", -1))
+	var tid: int = get_player_team_id(pid)
+	if is_team_mode() and tid >= 0:
+		return _compute_team_net_worth(tid)
+	return _compute_individual_net_worth(player)
 
 func _check_dynamic_victory_conditions() -> bool:
 	if not _is_accelerated_rules_mode() or not _match_active or current_state == TurnState.GAME_OVER:
@@ -6254,9 +6388,32 @@ func _is_owner_side_in_jail(owner_id: int) -> bool:
 				return false
 	return found_alive
 
+func _get_player_team_label(player: Dictionary, tid: int) -> String:
+	var raw_name: String = str(player.get("team_name", "")).strip_edges()
+	if raw_name != "":
+		return raw_name
+	return "Equipe %d" % (tid + 1)
+
+func _format_public_player_name(player: Dictionary) -> String:
+	if player.is_empty():
+		return ""
+	var raw_name: String = str(player.get("name", "Estanceiro"))
+	if bool(player.get("is_bot", false)) and not raw_name.ends_with("[BOT]"):
+		return "%s [BOT]" % raw_name
+	return raw_name
+
 func _init_match_stats() -> void:
 	_match_stats.clear()
 	_net_worth_history.clear()
+	_team_net_worth_history.clear()
+	_highest_rent_paid = {"amount": 0, "payer_id": -1, "receiver_id": -1, "tile_idx": -1}
+	_dice_roll_frequencies.clear()
+	for dice_sum: int in range(2, 13):
+		_dice_roll_frequencies[dice_sum] = 0
+	_lowest_cash_recovered.clear()
+	_lowest_cash_round.clear()
+	_total_mortgage_interest_paid.clear()
+	_last_snapshot_round = -1
 	for p: Dictionary in players:
 		var pid: int = int(p.get("id", -1))
 		if pid >= 0:
@@ -6269,7 +6426,21 @@ func _init_match_stats() -> void:
 				"auctions_won": 0,
 				"chance_cards_drawn": 0
 			}
-	_record_net_worth_snapshot()
+			var nw_arr: Array[int] = []
+			_net_worth_history[pid] = nw_arr
+			_total_mortgage_interest_paid[pid] = 0
+			var start_cash: int = int(p.get("money", 0))
+			if start_cash > 0:
+				_lowest_cash_recovered[pid] = start_cash
+				_lowest_cash_round[pid] = 0
+			if is_team_mode():
+				var tid: int = get_player_team_id(pid)
+				if tid >= 0:
+					var t_name: String = _get_player_team_label(p, tid)
+					if not _team_net_worth_history.has(t_name):
+						var t_arr: Array[int] = []
+						_team_net_worth_history[t_name] = t_arr
+	_record_net_worth_snapshot(0)
 
 func _inc_match_stat(player_id: int, stat_key: String, delta: int = 1) -> void:
 	if player_id < 0 or delta == 0:
@@ -6287,16 +6458,195 @@ func _inc_match_stat(player_id: int, stat_key: String, delta: int = 1) -> void:
 	var st: Dictionary = _match_stats[player_id]
 	st[stat_key] = int(st.get(stat_key, 0)) + delta
 
-func _record_net_worth_snapshot() -> void:
-	var row: Dictionary = { "round": current_round, "values": {} }
-	var vals: Dictionary = row["values"]
+func _record_net_worth_snapshot(round_tag: int = -1) -> void:
+	var effective_round: int = round_tag if round_tag >= 0 else current_round
+	if round_tag >= 0 and round_tag == _last_snapshot_round:
+		return
 	for p: Dictionary in players:
 		var pid: int = int(p.get("id", -1))
-		if pid >= 0:
-			vals[str(pid)] = 0 if bool(p.get("bankrupt", false)) else _compute_player_net_worth(p)
-	_net_worth_history.append(row)
-	if _net_worth_history.size() > 60:
-		_net_worth_history.pop_front()
+		if pid < 0:
+			continue
+		if not _net_worth_history.has(pid):
+			var init_arr: Array[int] = []
+			_net_worth_history[pid] = init_arr
+		var p_hist: Array = _net_worth_history[pid]
+		p_hist.append(_compute_individual_net_worth(p))
+	if is_team_mode():
+		var recorded_teams: Dictionary[String, bool] = {}
+		for p: Dictionary in players:
+			var tid: int = get_player_team_id(int(p.get("id", -1)))
+			if tid < 0:
+				continue
+			var t_name: String = _get_player_team_label(p, tid)
+			if recorded_teams.has(t_name):
+				continue
+			recorded_teams[t_name] = true
+			if not _team_net_worth_history.has(t_name):
+				var init_t_arr: Array[int] = []
+				_team_net_worth_history[t_name] = init_t_arr
+			var t_hist: Array = _team_net_worth_history[t_name]
+			t_hist.append(_compute_team_net_worth(tid))
+	_last_snapshot_round = effective_round
+
+func _build_team_roles() -> Dictionary:
+	var roles: Dictionary = {}
+	if players.is_empty():
+		return roles
+	var groups: Dictionary[int, Array] = {}
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
+		if pid < 0:
+			continue
+		var g_key: int = get_player_team_id(pid) if is_team_mode() else -1
+		if not groups.has(g_key):
+			var g_arr: Array[Dictionary] = []
+			groups[g_key] = g_arr
+		(groups[g_key] as Array).append(p)
+
+	for g_key: int in groups.keys():
+		var members: Array = groups[g_key]
+		var assigned: Dictionary[int, bool] = {}
+		var role_axes: Array[Dictionary] = [
+			{ "label": "Construtor-Chefe", "axis": "builds" },
+			{ "label": "Barão do Aluguel", "axis": "rent" },
+			{ "label": "Negociador de Galpão", "axis": "deals" },
+			{ "label": "Senhor das Escrituras", "axis": "props" },
+			{ "label": "Âncora de Liquidez", "axis": "cash" }
+		]
+		for ax: Dictionary in role_axes:
+			var axis_name: String = str(ax["axis"])
+			var best_pid: int = -1
+			var best_score: int = 0
+			for m_v: Variant in members:
+				var m: Dictionary = m_v as Dictionary
+				var m_pid: int = int(m.get("id", -1))
+				if m_pid < 0 or assigned.has(m_pid):
+					continue
+				var st: Dictionary = _match_stats.get(m_pid, {}) as Dictionary
+				var score: int = 0
+				match axis_name:
+					"builds":
+						score = int(st.get("builds_made", 0))
+					"rent":
+						score = int(st.get("rent_collected", 0))
+					"deals":
+						score = int(st.get("trades_completed", 0)) + int(st.get("auctions_won", 0))
+					"props":
+						score = (m.get("properties", []) as Array).size()
+					"cash":
+						if not bool(m.get("bankrupt", false)):
+							score = maxi(0, int(m.get("money", 0)))
+				if score > best_score:
+					best_score = score
+					best_pid = m_pid
+			if best_pid >= 0 and best_score > 0:
+				roles["p%d" % best_pid] = str(ax["label"])
+				assigned[best_pid] = true
+
+		for m_v: Variant in members:
+			var m: Dictionary = m_v as Dictionary
+			var m_pid: int = int(m.get("id", -1))
+			if m_pid < 0 or assigned.has(m_pid):
+				continue
+			var st: Dictionary = _match_stats.get(m_pid, {}) as Dictionary
+			var fallback_role: String = "Parceiro de Galpão" if is_team_mode() else "Tropeiro da Estância"
+			if int(st.get("builds_made", 0)) > 0:
+				fallback_role = "Construtor-Chefe"
+			elif int(st.get("rent_collected", 0)) > 0:
+				fallback_role = "Barão do Aluguel"
+			elif int(st.get("trades_completed", 0)) + int(st.get("auctions_won", 0)) > 0:
+				fallback_role = "Negociador de Galpão"
+			elif (m.get("properties", []) as Array).size() > 0:
+				fallback_role = "Senhor das Escrituras"
+			elif not bool(m.get("bankrupt", false)) and int(m.get("money", 0)) > 0:
+				fallback_role = "Âncora de Liquidez"
+			roles["p%d" % m_pid] = fallback_role
+	return roles
+
+func _build_match_analytics(shown_rounds: int) -> Dictionary:
+	var nw_hist_copy: Dictionary[int, Array] = {}
+	for pid_k: int in _net_worth_history.keys():
+		var src_arr: Array = _net_worth_history[pid_k]
+		var dst_arr: Array[int] = []
+		for v: Variant in src_arr:
+			dst_arr.append(int(v))
+		nw_hist_copy[pid_k] = dst_arr
+
+	var team_nw_copy: Dictionary[String, Array] = {}
+	for t_k: String in _team_net_worth_history.keys():
+		var src_t_arr: Array = _team_net_worth_history[t_k]
+		var dst_t_arr: Array[int] = []
+		for v: Variant in src_t_arr:
+			dst_t_arr.append(int(v))
+		team_nw_copy[t_k] = dst_t_arr
+
+	var players_meta: Array[Dictionary] = []
+	var alive_lowest: Dictionary[int, int] = {}
+	var alive_lowest_rounds: Dictionary[int, int] = {}
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
+		if pid < 0:
+			continue
+		var is_bankrupt: bool = bool(p.get("bankrupt", false))
+		var tid: int = get_player_team_id(pid)
+		var st: Dictionary = _match_stats.get(pid, {}) as Dictionary
+		players_meta.append({
+			"id": pid,
+			"name": _format_public_player_name(p),
+			"is_bot": bool(p.get("is_bot", false)),
+			"color_hex": str(p.get("color_hex", "")),
+			"team_id": tid,
+			"team_name": _get_player_team_label(p, tid) if (is_team_mode() and tid >= 0) else "",
+			"team_color_hex": str(p.get("team_color_hex", "")) if is_team_mode() else "",
+			"net_worth": _compute_individual_net_worth(p),
+			"properties_count": (p.get("properties", []) as Array).size(),
+			"rent_collected": int(st.get("rent_collected", 0)),
+			"bankrupt": is_bankrupt,
+			"pawn_id": str(p.get("pawn_id", "cuia"))
+		})
+		if not is_bankrupt and _lowest_cash_recovered.has(pid):
+			alive_lowest[pid] = int(_lowest_cash_recovered[pid])
+			alive_lowest_rounds[pid] = int(_lowest_cash_round.get(pid, 0))
+
+	var hr_payer_id: int = int(_highest_rent_paid.get("payer_id", -1))
+	var hr_receiver_id: int = int(_highest_rent_paid.get("receiver_id", -1))
+	var hr_tile_idx: int = int(_highest_rent_paid.get("tile_idx", -1))
+	var hr_payer: Dictionary = _get_player_by_id(hr_payer_id)
+	var hr_receiver: Dictionary = _get_player_by_id(hr_receiver_id)
+	var hr_tile_name: String = str(tiles[hr_tile_idx].get("name", "")) if (hr_tile_idx >= 0 and hr_tile_idx < tiles.size()) else ""
+	var highest_rent_enriched: Dictionary = {
+		"amount": int(_highest_rent_paid.get("amount", 0)),
+		"payer_id": hr_payer_id,
+		"receiver_id": hr_receiver_id,
+		"tile_idx": hr_tile_idx,
+		"payer_name": _format_public_player_name(hr_payer),
+		"receiver_name": _format_public_player_name(hr_receiver),
+		"tile_name": hr_tile_name
+	}
+
+	var dice_stats_copy: Dictionary[int, int] = {}
+	for d_sum: int in range(2, 13):
+		dice_stats_copy[d_sum] = int(_dice_roll_frequencies.get(d_sum, 0))
+
+	var mortgage_int_copy: Dictionary[int, int] = {}
+	for m_pid: int in _total_mortgage_interest_paid.keys():
+		mortgage_int_copy[m_pid] = int(_total_mortgage_interest_paid[m_pid])
+
+	return {
+		"net_worth_history": nw_hist_copy,
+		"team_net_worth_history": team_nw_copy,
+		"rounds_total": shown_rounds,
+		"is_team_mode": is_team_mode(),
+		"players_meta": players_meta,
+		"causos": {
+			"highest_rent": highest_rent_enriched,
+			"dice_stats": dice_stats_copy,
+			"lowest_cash_recovered": alive_lowest,
+			"lowest_cash_rounds": alive_lowest_rounds,
+			"mortgage_interest": mortgage_int_copy
+		},
+		"team_roles": _build_team_roles()
+	}
 
 func _build_team_rankings() -> Array[Dictionary]:
 	if not is_team_mode():
@@ -6309,7 +6659,7 @@ func _build_team_rankings() -> Array[Dictionary]:
 		if not buckets.has(tid):
 			buckets[tid] = {
 				"team_id": tid,
-				"team_name": str(p.get("team_name", "Equipe %d" % (tid + 1))),
+				"team_name": _get_player_team_label(p, tid),
 				"team_color_hex": str(p.get("team_color_hex", "#E9C46A")),
 				"alive": false,
 				"money": 0,
@@ -6561,6 +6911,24 @@ func save_local_autosave() -> bool:
 	var stats_ser: Dictionary = {}
 	for k: int in _match_stats.keys():
 		stats_ser[str(k)] = (_match_stats[k] as Dictionary).duplicate(true)
+	var nw_hist_ser: Dictionary = {}
+	for k: int in _net_worth_history.keys():
+		nw_hist_ser[str(k)] = (_net_worth_history[k] as Array).duplicate()
+	var team_nw_ser: Dictionary = {}
+	for k: String in _team_net_worth_history.keys():
+		team_nw_ser[k] = (_team_net_worth_history[k] as Array).duplicate()
+	var dice_ser: Dictionary = {}
+	for k: int in _dice_roll_frequencies.keys():
+		dice_ser[str(k)] = _dice_roll_frequencies[k]
+	var low_cash_ser: Dictionary = {}
+	for k: int in _lowest_cash_recovered.keys():
+		low_cash_ser[str(k)] = _lowest_cash_recovered[k]
+	var low_round_ser: Dictionary = {}
+	for k: int in _lowest_cash_round.keys():
+		low_round_ser[str(k)] = _lowest_cash_round[k]
+	var mort_int_ser: Dictionary = {}
+	for k: int in _total_mortgage_interest_paid.keys():
+		mort_int_ser[str(k)] = _total_mortgage_interest_paid[k]
 
 	var payload: Dictionary = {
 		"version": 1,
@@ -6593,7 +6961,14 @@ func save_local_autosave() -> bool:
 		"rent_waiver_pacts": _rent_waiver_pacts.duplicate(true),
 		"secret_missions": miss_ser,
 		"match_stats": stats_ser,
-		"net_worth_history": _net_worth_history.duplicate(true),
+		"net_worth_history": nw_hist_ser,
+		"team_net_worth_history": team_nw_ser,
+		"highest_rent_paid": _highest_rent_paid.duplicate(true),
+		"dice_roll_frequencies": dice_ser,
+		"lowest_cash_recovered": low_cash_ser,
+		"lowest_cash_round": low_round_ser,
+		"total_mortgage_interest_paid": mort_int_ser,
+		"last_snapshot_round": _last_snapshot_round,
 		"last_tile_summary": _last_tile_summary,
 		"last_creditor_id": _last_creditor_id,
 		"has_extra_roll": _has_extra_roll,
@@ -6728,11 +7103,79 @@ func resume_local_autosave() -> bool:
 			if p_item is Dictionary:
 				_rent_waiver_pacts.append((p_item as Dictionary).duplicate(true))
 	_net_worth_history.clear()
-	var raw_hist: Variant = data.get("net_worth_history", [])
-	if raw_hist is Array:
+	var raw_hist: Variant = data.get("net_worth_history", {})
+	if raw_hist is Dictionary:
+		for k: Variant in (raw_hist as Dictionary).keys():
+			var vals_arr: Variant = (raw_hist as Dictionary)[k]
+			if vals_arr is Array:
+				var clean_nw: Array[int] = []
+				for v: Variant in (vals_arr as Array):
+					clean_nw.append(int(v))
+				_net_worth_history[int(k)] = clean_nw
+	elif raw_hist is Array:
 		for h_item: Variant in (raw_hist as Array):
 			if h_item is Dictionary:
-				_net_worth_history.append((h_item as Dictionary).duplicate(true))
+				var vals_var: Variant = (h_item as Dictionary).get("values", {})
+				if vals_var is Dictionary:
+					for pid_k: Variant in (vals_var as Dictionary).keys():
+						var pid_i: int = int(pid_k)
+						if not _net_worth_history.has(pid_i):
+							var init_nw: Array[int] = []
+							_net_worth_history[pid_i] = init_nw
+						(_net_worth_history[pid_i] as Array).append(int((vals_var as Dictionary)[pid_k]))
+
+	_team_net_worth_history.clear()
+	var raw_team_hist: Variant = data.get("team_net_worth_history", {})
+	if raw_team_hist is Dictionary:
+		for k: Variant in (raw_team_hist as Dictionary).keys():
+			var vals_arr: Variant = (raw_team_hist as Dictionary)[k]
+			if vals_arr is Array:
+				var clean_tnw: Array[int] = []
+				for v: Variant in (vals_arr as Array):
+					clean_tnw.append(int(v))
+				_team_net_worth_history[str(k)] = clean_tnw
+
+	var raw_hrp: Variant = data.get("highest_rent_paid", {})
+	if raw_hrp is Dictionary:
+		var hrp_d: Dictionary = raw_hrp as Dictionary
+		_highest_rent_paid = {
+			"amount": int(hrp_d.get("amount", 0)),
+			"payer_id": int(hrp_d.get("payer_id", -1)),
+			"receiver_id": int(hrp_d.get("receiver_id", -1)),
+			"tile_idx": int(hrp_d.get("tile_idx", -1))
+		}
+	else:
+		_highest_rent_paid = {"amount": 0, "payer_id": -1, "receiver_id": -1, "tile_idx": -1}
+
+	_dice_roll_frequencies.clear()
+	for d_sum: int in range(2, 13):
+		_dice_roll_frequencies[d_sum] = 0
+	var raw_dice: Variant = data.get("dice_roll_frequencies", {})
+	if raw_dice is Dictionary:
+		for k: Variant in (raw_dice as Dictionary).keys():
+			var d_key: int = int(k)
+			if d_key >= 2 and d_key <= 12:
+				_dice_roll_frequencies[d_key] = int((raw_dice as Dictionary)[k])
+
+	_lowest_cash_recovered.clear()
+	var raw_lc: Variant = data.get("lowest_cash_recovered", {})
+	if raw_lc is Dictionary:
+		for k: Variant in (raw_lc as Dictionary).keys():
+			_lowest_cash_recovered[int(k)] = int((raw_lc as Dictionary)[k])
+
+	_lowest_cash_round.clear()
+	var raw_lcr: Variant = data.get("lowest_cash_round", {})
+	if raw_lcr is Dictionary:
+		for k: Variant in (raw_lcr as Dictionary).keys():
+			_lowest_cash_round[int(k)] = int((raw_lcr as Dictionary)[k])
+
+	_total_mortgage_interest_paid.clear()
+	var raw_mi: Variant = data.get("total_mortgage_interest_paid", {})
+	if raw_mi is Dictionary:
+		for k: Variant in (raw_mi as Dictionary).keys():
+			_total_mortgage_interest_paid[int(k)] = int((raw_mi as Dictionary)[k])
+
+	_last_snapshot_round = int(data.get("last_snapshot_round", -1))
 	_last_tile_summary = str(data.get("last_tile_summary", "Partida retomada"))
 	_last_creditor_id = int(data.get("last_creditor_id", -1))
 	_has_extra_roll = bool(data.get("has_extra_roll", false))

@@ -1,0 +1,298 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Modo Espectador e Oráculo do Pampa — Android</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+        'chart-grid': '#2A3A2F',
+        'spectator-frame': '#1E3A5F',
+        'oracle-accent': '#4A2840',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface-dim text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="relative min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- CABEÇALHO SUPERIOR COMPACTO (0 a 64px) -->
+    <header class="w-full bg-spectator-frame border-b-2 border-primary px-3 py-2 flex flex-col gap-2 z-20">
+      <div class="flex items-center justify-between gap-2">
+        <span class="px-2.5 py-1 rounded-sm bg-surface-dim border border-primary inline-flex items-center gap-1.5 font-body text-label-sm text-primary">
+          <span class="material-symbols-outlined text-sm">visibility</span>
+          <span>MODO ESPECTADOR • TORCENDO PELA EQUIPE FARRAPOS</span>
+        </span>
+        <button type="button" onclick="toggleMobBankruptcy(true)" class="min-h-8 px-2 py-1 rounded-sm bg-surface-dim border border-outline font-body text-label-sm text-on-surface cursor-pointer">
+          Falência
+        </button>
+      </div>
+
+      <!-- Seletor rápido de câmera entre aliados restantes -->
+      <nav aria-label="Foco da Câmera" class="grid grid-cols-3 gap-1.5">
+        <button type="button" onclick="setMobCam(&#39;Estanceiro Norte&#39;, this)" class="mob-cam-btn min-h-9 px-2 py-1 rounded-sm bg-primary text-on-primary font-body text-label-sm cursor-pointer">
+          Aliado 1
+        </button>
+        <button type="button" onclick="setMobCam(&#39;Peão Sul [BOT]&#39;, this)" class="mob-cam-btn min-h-9 px-2 py-1 rounded-sm bg-surface-dim text-on-surface border border-outline font-body text-label-sm cursor-pointer">
+          Aliado 2
+        </button>
+        <button type="button" onclick="setMobCam(&#39;Visão Livre&#39;, this)" class="mob-cam-btn min-h-9 px-2 py-1 rounded-sm bg-surface-dim text-on-surface border border-outline font-body text-label-sm cursor-pointer">
+          Visão Livre
+        </button>
+      </nav>
+    </header>
+
+    <!-- ÁREA CENTRAL DO TABULEIRO (64 a 680px) -->
+    <main class="relative flex-1 px-4 py-4 flex flex-col justify-between gap-3 overflow-hidden">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrBL2WsBfezFLypnRuq8m9FJyP1OJ2VAmCHB0xdo7_vRffdNs9_1f22iOAg_uk8IW0snbEnbKd_G0cqlMoF5AZOcbiOZR3snattlTLH4VwMaKklrGN7JRunbUjb0TNPwB6EHbXep6EDSBmSp3TcRZwzocfeaqeBwwSNtAg4i7aM-c_f7E-J2NdB-aa6eMl25pAJ4szk5owNQBiN4oIu2C1kJyUQV5Mb4AihDHuigbSa5imqbLFgHZHI1H9sc" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none">
+
+      <!-- Indicador de Foco Automático -->
+      <div class="relative z-10 px-3 py-2 rounded bg-surface-container-low border border-spectator-frame flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-1.5 font-body text-body-sm text-on-surface">
+          <span class="material-symbols-outlined text-primary text-base">center_focus_strong</span>
+          <span>Câmera: <strong id="mob-cam-label" class="text-primary">Estanceiro Norte</strong></span>
+        </span>
+        <span class="font-mono text-label-sm text-on-surface-variant">Toque no lote para consultar</span>
+      </div>
+
+      <!-- Grade do Tabuleiro com Peão em Foco e Ping Ativo -->
+      <section class="relative z-10 grid grid-cols-2 gap-3 my-auto">
+        <button type="button" onclick="openReadOnlyLot(&#39;Santa Maria&#39;, &#39;P$ 280&#39;, &#39;Equipe Farrapos&#39;)" class="p-3.5 rounded bg-surface-container-low border border-outline flex flex-col gap-1.5 text-left cursor-pointer">
+          <div class="w-full h-2 rounded-sm bg-primary"></div>
+          <span class="font-headline text-title-lg text-on-surface">Santa Maria</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 280 · Aliado</span>
+        </button>
+
+        <button type="button" onclick="openReadOnlyLot(&#39;Passo Fundo&#39;, &#39;P$ 300&#39;, &#39;Sem Dono (Livre)&#39;)" class="relative p-3.5 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-1.5 text-left cursor-pointer">
+          <div id="mob-spec-pill" class="h-7 px-2 rounded-full bg-ping-focus border-2 border-primary inline-flex items-center gap-1 self-start -mt-6">
+            <span id="mob-spec-pill-icon" class="material-symbols-outlined text-on-primary text-sm">my_location</span>
+            <span id="mob-spec-pill-text" class="font-body text-label-sm text-on-primary">Foco!</span>
+          </div>
+          <div class="w-full h-2 rounded-sm bg-primary"></div>
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-headline text-title-lg text-on-surface">Passo Fundo</span>
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDqHifnwwJBCPk2iA2vfr9H2kICJgOxXCDydVJS99zKcvx7xprKtASkDUK5BbhPFSRlPoEa2eZjJonkwyq7keQU0ORZc7XPDVyuekyeqoFjtGxn2GhAa9zeQYetW25vy3dq6OAwg7Az_wfxg79jEEH6k6bC8jagZha9oyxtK8kKR7SOgDPVVhcbnjiuQa4pKwlabQTXlatVIazHZw4Q9e3YEEU7cD9wOG0r2q7UI-e4PU0" alt="Peão Norte" class="w-7 h-7 rounded-full border-2 border-primary object-cover">
+          </div>
+          <span class="font-mono text-mono-sm text-primary tabular-nums">P$ 300 · Livre</span>
+        </button>
+
+        <button type="button" onclick="openReadOnlyLot(&#39;Caxias do Sul&#39;, &#39;P$ 340&#39;, &#39;Equipe Maragatos&#39;)" class="p-3.5 rounded bg-surface-container-low border border-outline flex flex-col gap-1.5 text-left cursor-pointer">
+          <div class="w-full h-2 rounded-sm bg-faction-maragatos"></div>
+          <span class="font-headline text-title-lg text-on-surface">Caxias do Sul</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 340 · Rival</span>
+        </button>
+
+        <button type="button" onclick="openReadOnlyLot(&#39;Sorte / Revés&#39;, &#39;Evento&#39;, &#39;Casa Neutra&#39;)" class="p-3.5 rounded bg-oracle-accent border border-primary flex flex-col gap-1.5 text-left cursor-pointer">
+          <div class="w-full h-2 rounded-sm bg-primary"></div>
+          <span class="font-headline text-title-lg text-on-surface">Sorte / Revés</span>
+          <span class="font-mono text-mono-sm text-primary">Carta do Turno</span>
+        </button>
+      </section>
+
+      <!-- Card Compacto Somente Leitura do Lote Consultado -->
+      <div id="mob-ro-lot" class="relative z-10 p-3 rounded bg-surface-container border border-spectator-frame flex items-center justify-between gap-2">
+        <div class="flex flex-col">
+          <span class="font-mono text-label-sm text-primary">Somente Leitura · Consulta</span>
+          <span id="mob-ro-title" class="font-body text-title-md text-on-surface">Passo Fundo · Sem Dono (Livre)</span>
+        </div>
+        <span id="mob-ro-price" class="font-mono text-mono-md text-primary tabular-nums">P$ 300</span>
+      </div>
+    </main>
+
+    <!-- DOCK INFERIOR TÁTICO E ORÁCULO (ZONA DO POLEGAR — ZERO ATALHOS, ZERO P$ NOS PALPITES) -->
+    <footer class="w-full bg-surface-dim border-t-2 border-primary px-3 py-3 flex flex-col gap-3 z-20">
+
+      <!-- Linha Superior: 4 Pings Táticos de Galpão -->
+      <div class="grid grid-cols-4 gap-2">
+        <button type="button" onclick="sendMobSpecPing(&#39;Bloqueie!&#39;, &#39;shield&#39;, &#39;bg-secondary text-on-secondary&#39;)" class="min-h-12 px-1 py-1.5 rounded bg-secondary text-on-secondary flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+          <span class="material-symbols-outlined text-lg">shield</span>
+          <span class="font-body text-label-sm">Bloqueie!</span>
+        </button>
+        <button type="button" onclick="sendMobSpecPing(&#39;Compre!&#39;, &#39;paid&#39;, &#39;bg-primary text-on-primary&#39;)" class="min-h-12 px-1 py-1.5 rounded bg-primary text-on-primary flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+          <span class="material-symbols-outlined text-lg">paid</span>
+          <span class="font-body text-label-sm">Compre!</span>
+        </button>
+        <button type="button" onclick="sendMobSpecPing(&#39;Economize!&#39;, &#39;savings&#39;, &#39;bg-balance-fair text-on-error&#39;)" class="min-h-12 px-1 py-1.5 rounded bg-balance-fair text-on-error flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+          <span class="material-symbols-outlined text-lg">savings</span>
+          <span class="font-body text-label-sm">Economize!</span>
+        </button>
+        <button type="button" onclick="sendMobSpecPing(&#39;Foco!&#39;, &#39;my_location&#39;, &#39;bg-ping-focus text-on-primary&#39;)" class="min-h-12 px-1 py-1.5 rounded bg-ping-focus text-on-primary border-2 border-primary flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+          <span class="material-symbols-outlined text-lg">my_location</span>
+          <span class="font-body text-label-sm">Foco!</span>
+        </button>
+      </div>
+
+      <!-- Card Retrátil do "Oráculo do Pampa" -->
+      <section class="p-3 rounded-md bg-oracle-accent border-2 border-primary flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" onclick="toggleOracleBody()" class="inline-flex items-center gap-1.5 font-headline text-title-md text-on-surface cursor-pointer">
+            <span class="material-symbols-outlined text-primary text-lg">auto_awesome</span>
+            <span>Oráculo do Pampa</span>
+          </button>
+          <span class="font-mono text-mono-sm text-primary tabular-nums">Pontos de Chimarrão: 350 pts</span>
+        </div>
+
+        <div id="mob-oracle-body" class="flex flex-col gap-2">
+          <p class="font-body text-body-sm text-on-surface">Onde o estanceiro vai parar?</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" onclick="pickMobOracle(this)" class="mob-oracle-pill min-h-12 px-2 py-1.5 rounded bg-surface-dim border border-outline text-on-surface font-body text-label-sm text-center cursor-pointer">
+              Lote Rival
+            </button>
+            <button type="button" onclick="pickMobOracle(this)" class="mob-oracle-pill min-h-12 px-2 py-1.5 rounded bg-primary text-on-primary border-2 border-primary font-body text-label-sm text-center cursor-pointer">
+              Lote Neutro/Próprio
+            </button>
+            <button type="button" onclick="pickMobOracle(this)" class="mob-oracle-pill min-h-12 px-2 py-1.5 rounded bg-surface-dim border border-outline text-on-surface font-body text-label-sm text-center cursor-pointer">
+              Sorte/Revés
+            </button>
+          </div>
+        </div>
+      </section>
+    </footer>
+
+    <!-- MODAL DE FALÊNCIA COM BOTÃO PRIMÁRIO DE 72px (h-18) -->
+    <div id="mob-bankruptcy-modal" class="hidden fixed inset-0 bg-surface-dim/95 flex items-center justify-center p-5 z-50">
+      <div class="w-full p-5 rounded-md bg-surface-container border-2 border-primary flex flex-col gap-4 text-center">
+        <span class="material-symbols-outlined text-4xl text-secondary mx-auto">gavel</span>
+        <h2 class="font-headline text-display-lg-mobile text-on-surface">Estância Liquidada</h2>
+        <p class="font-body text-body-md text-on-surface-variant text-pretty">
+          Sua estância foi encerrada, mas sua equipe Farrapos continua na disputa. Assuma o galpão para orientar seus parceiros.
+        </p>
+        <button type="button" onclick="toggleMobBankruptcy(false)" class="min-h-18 w-full px-4 py-3 rounded bg-primary text-on-primary font-body text-label-lg cursor-pointer">
+          ASSUMIR O GALPÃO (ESPECTADOR)
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    function setMobCam(label, btn) {
+      document.getElementById('mob-cam-label').textContent = label;
+      document.querySelectorAll('.mob-cam-btn').forEach(b => {
+        b.className = 'mob-cam-btn min-h-9 px-2 py-1 rounded-sm bg-surface-dim text-on-surface border border-outline font-body text-label-sm cursor-pointer';
+      });
+      btn.className = 'mob-cam-btn min-h-9 px-2 py-1 rounded-sm bg-primary text-on-primary font-body text-label-sm cursor-pointer';
+    }
+
+    function openReadOnlyLot(name, price, owner) {
+      document.getElementById('mob-ro-title').textContent = name + ' · ' + owner;
+      document.getElementById('mob-ro-price').textContent = price;
+    }
+
+    function sendMobSpecPing(label, icon, colors) {
+      document.getElementById('mob-spec-pill').className = 'h-7 px-2 rounded-full ' + colors + ' border-2 border-primary inline-flex items-center gap-1 self-start -mt-6';
+      document.getElementById('mob-spec-pill-icon').textContent = icon;
+      document.getElementById('mob-spec-pill-text').textContent = label;
+    }
+
+    function toggleOracleBody() {
+      document.getElementById('mob-oracle-body').classList.toggle('hidden');
+    }
+
+    function pickMobOracle(btn) {
+      document.querySelectorAll('.mob-oracle-pill').forEach(b => {
+        b.className = 'mob-oracle-pill min-h-12 px-2 py-1.5 rounded bg-surface-dim border border-outline text-on-surface font-body text-label-sm text-center cursor-pointer';
+      });
+      btn.className = 'mob-oracle-pill min-h-12 px-2 py-1.5 rounded bg-primary text-on-primary border-2 border-primary font-body text-label-sm text-center cursor-pointer';
+    }
+
+    function toggleMobBankruptcy(show) {
+      document.getElementById('mob-bankruptcy-modal').classList.toggle('hidden', !show);
+    }
+  </script>
+
+
+</body></html>

@@ -4,6 +4,8 @@ const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 
 const TRADE_CASH_STEPS: Array[int] = [50, 100, 250]
 const PASSE_PORTEIRA_VALUATION: int = 150
+const BANK_MAX_HOUSES: int = 32
+const BANK_MAX_HOTELS: int = 12
 
 static func apply_cash_step(current_cash: int, step: int, max_limit: int) -> int:
 	if step == 0:
@@ -269,4 +271,177 @@ static func format_auction_status(
 	if current_bid <= 0 or highest_bidder_name == "":
 		return "Nenhum lance ainda • Lance inicial mínimo: %s%s" % [UIStyleTokens.format_brl(min_bid), clock_suffix]
 	return "Maior lance: %s por %s%s" % [UIStyleTokens.format_brl(current_bid), highest_bidder_name, clock_suffix]
+
+static func _empty_deed_simulation(clamped_target: int, unmortgage_cost: int = 0) -> Dictionary:
+	return {
+		"target_rent": 0,
+		"rent_delta": 0,
+		"incremental_cost": 0,
+		"group_uniform_cost": 0,
+		"payback_visits": 0.0,
+		"is_buildable": false,
+		"unmortgage_cost": unmortgage_cost,
+		"target_level": clamped_target,
+		"current_level": 0
+	}
+
+static func calculate_deed_simulation(
+	tile_idx: int,
+	target_level: int,
+	tiles_data: Array,
+	buildings_map: Dictionary,
+	owners_map: Dictionary,
+	mortgaged_map: Dictionary,
+	bank_houses_left: int = -1,
+	bank_hotels_left: int = -1,
+	player_teams: Dictionary = {},
+	house_cost_multiplier: float = 1.0
+) -> Dictionary:
+	var clamped_target: int = clampi(target_level, 0, 5)
+	if tile_idx < 0 or tile_idx >= tiles_data.size():
+		return _empty_deed_simulation(clamped_target, 0)
+	var raw_tile: Variant = tiles_data[tile_idx]
+	if not (raw_tile is Dictionary):
+		return _empty_deed_simulation(clamped_target, 0)
+
+	var tile: Dictionary = raw_tile
+	var tile_type: String = str(tile.get("type", ""))
+	var price: int = int(tile.get("price", 0))
+	var is_mortgaged: bool = bool(mortgaged_map.get(tile_idx, false))
+	var unmortgage_cost: int = floori(float(price) * 0.5 * 1.1 + 0.000001) if is_mortgaged else 0
+
+	if tile_type != "PROPERTY":
+		return _empty_deed_simulation(clamped_target, unmortgage_cost)
+
+	var group_name: String = str(tile.get("group", ""))
+	var group_indices: Array[int] = []
+	if group_name != "":
+		for idx: int in range(tiles_data.size()):
+			var raw_item: Variant = tiles_data[idx]
+			if not (raw_item is Dictionary):
+				continue
+			var item: Dictionary = raw_item
+			if str(item.get("type", "")) == "PROPERTY" and str(item.get("group", "")) == group_name:
+				group_indices.append(idx)
+
+	var owner_id: int = int(owners_map.get(tile_idx, -1))
+	var owner_team: int = int(player_teams.get(owner_id, -1)) if owner_id >= 0 else -1
+	var all_same_side: bool = (owner_id >= 0) and (not group_indices.is_empty())
+	var any_group_mortgaged: bool = false
+
+	for g_idx: int in group_indices:
+		var g_owner: int = int(owners_map.get(g_idx, -1))
+		var g_team: int = int(player_teams.get(g_owner, -1)) if g_owner >= 0 else -1
+		var same_side: bool = g_owner >= 0 and (g_owner == owner_id or (owner_team >= 0 and g_team == owner_team))
+		if not same_side:
+			all_same_side = false
+		if bool(mortgaged_map.get(g_idx, false)):
+			any_group_mortgaged = true
+
+	var has_monopoly: bool = (owner_id >= 0) and (not group_indices.is_empty()) and all_same_side
+
+	var raw_rent: Variant = tile.get("rent", [])
+	var rent_list: Array = raw_rent if (raw_rent is Array) else []
+	var base_rent: int = int(rent_list[0]) if rent_list.size() > 0 else 0
+	var cur_lvl: int = clampi(int(buildings_map.get(tile_idx, 0)), 0, 5)
+
+	var current_rent: int = 0
+	if not is_mortgaged:
+		if cur_lvl == 0:
+			current_rent = base_rent * 2 if has_monopoly else base_rent
+		elif rent_list.size() > 0:
+			current_rent = int(rent_list[mini(cur_lvl, rent_list.size() - 1)])
+
+	var target_rent: int = 0
+	if clamped_target == 0:
+		target_rent = base_rent * 2 if has_monopoly else base_rent
+	elif rent_list.size() > 0:
+		target_rent = int(rent_list[mini(clamped_target, rent_list.size() - 1)])
+
+	var rent_delta: int = target_rent - current_rent
+
+	var raw_house_cost: int = int(tile.get("house_cost", 50))
+	var eff_house_cost: int = maxi(20, roundi(float(raw_house_cost) * house_cost_multiplier)) if house_cost_multiplier < 1.0 else raw_house_cost
+	var incremental_cost: int = maxi(0, clamped_target - cur_lvl) * eff_house_cost
+
+	var group_uniform_cost: int = 0
+	var net_houses_delta: int = 0
+	var net_hotels_delta: int = 0
+	for g_idx: int in group_indices:
+		var g_cur: int = clampi(int(buildings_map.get(g_idx, 0)), 0, 5)
+		var g_req: int = maxi(g_cur, clamped_target) if g_idx == tile_idx else maxi(g_cur, maxi(0, clamped_target - 1))
+		group_uniform_cost += maxi(0, g_req - g_cur) * eff_house_cost
+		var old_h: int = g_cur if g_cur <= 4 else 0
+		var old_hot: int = 1 if g_cur >= 5 else 0
+		var new_h: int = g_req if g_req <= 4 else 0
+		var new_hot: int = 1 if g_req >= 5 else 0
+		net_houses_delta += (new_h - old_h)
+		net_hotels_delta += (new_hot - old_hot)
+
+	var required_houses: int = maxi(net_houses_delta, (4 - cur_lvl) if (clamped_target == 5 and cur_lvl < 4) else 0)
+
+	var used_houses: int = 0
+	var used_hotels: int = 0
+	if bank_houses_left < 0 or bank_hotels_left < 0:
+		for b_key: Variant in buildings_map.keys():
+			var b_lvl: int = int(buildings_map[b_key])
+			if b_lvl >= 5:
+				used_hotels += 1
+			elif b_lvl >= 1:
+				used_houses += b_lvl
+
+	var avail_houses: int = maxi(0, BANK_MAX_HOUSES - used_houses) if bank_houses_left < 0 else bank_houses_left
+	var avail_hotels: int = maxi(0, BANK_MAX_HOTELS - used_hotels) if bank_hotels_left < 0 else bank_hotels_left
+
+	var is_buildable: bool = false
+	if clamped_target > 0 and clamped_target > cur_lvl:
+		var tier_stock_ok: bool = (avail_hotels >= 1) if clamped_target == 5 else (avail_houses >= maxi(1, net_houses_delta))
+		is_buildable = (
+			has_monopoly
+			and (not any_group_mortgaged)
+			and (avail_houses >= required_houses)
+			and (avail_hotels >= maxi(0, net_hotels_delta))
+			and tier_stock_ok
+		)
+
+	var payback_visits: float = float(incremental_cost) / maxf(float(rent_delta), 1.0) if (incremental_cost > 0 and rent_delta > 0) else 0.0
+
+	return {
+		"target_rent": target_rent,
+		"rent_delta": rent_delta,
+		"incremental_cost": incremental_cost,
+		"group_uniform_cost": group_uniform_cost,
+		"payback_visits": payback_visits,
+		"is_buildable": is_buildable,
+		"unmortgage_cost": unmortgage_cost,
+		"target_level": clamped_target,
+		"current_level": cur_lvl
+	}
+
+static func calculate_all_deed_simulations(
+	tile_idx: int,
+	tiles_data: Array,
+	buildings_map: Dictionary,
+	owners_map: Dictionary,
+	mortgaged_map: Dictionary,
+	bank_houses_left: int = -1,
+	bank_hotels_left: int = -1,
+	player_teams: Dictionary = {},
+	house_cost_multiplier: float = 1.0
+) -> Array[Dictionary]:
+	var simulations: Array[Dictionary] = []
+	for lvl: int in range(6):
+		simulations.append(calculate_deed_simulation(
+			tile_idx,
+			lvl,
+			tiles_data,
+			buildings_map,
+			owners_map,
+			mortgaged_map,
+			bank_houses_left,
+			bank_hotels_left,
+			player_teams,
+			house_cost_multiplier
+		))
+	return simulations
 

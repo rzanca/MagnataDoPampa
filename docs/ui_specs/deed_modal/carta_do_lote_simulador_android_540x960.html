@@ -1,0 +1,277 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carta do Lote &amp; Simulador — Android</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .mortgage-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(26, 20, 18, 0.75),
+        rgba(26, 20, 18, 0.75) 8px,
+        rgba(138, 28, 20, 0.85) 8px,
+        rgba(138, 28, 20, 0.85) 16px
+      );
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- ÁREA SUPERIOR DO TABULEIRO VISÍVEL AO FUNDO (440px) -->
+    <header class="relative flex-1 px-4 pt-4 pb-4 flex flex-col justify-between overflow-hidden">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrCXonkYwCBuDDxcv7j0_SNQlTwH5tBZY1UtRvNxGKM0U-W1mEki7qj1sosVcSdCLyjCnVi7tsn-6gGkAyIKLmzOcmxMOYECNS_nFUGr_65-Z3D4hzO2jxumJr-TPcQOuceZV--HrCRw7vA-QfxFgIBMmTp-us9YKBFqgbH8HXo4asr9TS38v5vPjQP1vHPHZ0a16kV74KF7opeuUp8-Js9d9dQR_YOfBheEYoe7jNO8_qjLNZYTBicT1gyO" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none">
+      <div class="relative z-10 flex items-center justify-between">
+        <div class="flex items-center gap-2 px-3 py-1.5 rounded bg-surface-dim border border-outline">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrATAK5NiqBhE7wdr7RwgwDYaaa9IUE3lowWofbwoQSrF87OcgcxkRwLekNzN8nWUNcuJAxhbxkaEZMD6ISlVdH83n5TCk6xtGuDfrmYfbMxL34qkiYgTPSEN1SDx_TGAjDs4DAX4LFhrapMnuwFKsOJMfPozArePZMhtLgWtXwyGrz6gMozVd6gxsXjKAe9kO6GmabrowABZVV-LeBBSzp7JqwrTuJ3-BR6Pm_Jy_20c3G6ypHkTg" alt="Brasão" class="w-7 h-7 rounded-sm border border-primary object-cover">
+          <span class="font-headline text-title-md text-on-surface">MAGNATA DO PAMPA</span>
+        </div>
+        <button type="button" onclick="toggleMobMortgage()" class="min-h-11 px-3 py-1.5 rounded bg-surface-dim border border-outline font-mono text-label-sm text-primary cursor-pointer">
+          Simular Hipoteca
+        </button>
+      </div>
+
+      <div class="relative z-10 my-auto p-3.5 rounded bg-surface-dim/90 border border-primary flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBVKuyImR1el9YUrvpslZp-Iewsv_xd1HMbFePsyrco-B8w697Sv4AwzwTVaW4hp_62YR9o016UjJ4olgkgBSrR0ToUHX2ugmcPMQoFVYsX2F0MvBAFK7rHGwtn8rFxA7L79ZDJPJkJitiOCoAhpLTxrPBPyDy2Cer5Fr7mnwSHAZrGANn-dmzMMUorMiAoRgUpvt5vm5Yal_N4X2svXuOzMfAKghx7UWYzLeFykHpRZBc" alt="Peão Cuia" class="w-10 h-10 rounded-full border border-primary object-cover">
+          <div class="flex flex-col">
+            <span class="font-mono text-label-sm text-primary">Casa Inspecionada</span>
+            <span class="font-body text-title-md text-on-surface">Av. Borges de Medeiros</span>
+          </div>
+        </div>
+        <span class="font-mono text-title-md text-primary tabular-nums">P$ 4.820</span>
+      </div>
+    </header>
+
+    <!-- MODAL BOTTOM SHEET (520px altura, corner_radius = 28px) -->
+    <section role="dialog" aria-modal="true" aria-labelledby="mob-lot-title" class="h-[520px] w-full rounded-t-sheet bg-surface-dim border-t-2 border-primary flex flex-col justify-between overflow-hidden">
+
+      <!-- 1. CABEÇALHO (0 a 88px) -->
+      <div class="flex flex-col">
+        <!-- Alça de arraste centralizada (120x48px área transparente) -->
+        <div class="w-[120px] h-12 mx-auto flex items-center justify-center shrink-0">
+          <div class="w-14 h-1.5 rounded-full bg-outline-variant"></div>
+        </div>
+
+        <!-- Faixa do Grupo de Cor + Título + Fechar (64x64px) -->
+        <div id="mob-group-band" class="px-4 py-2 bg-faction-farrapos flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-on-surface text-[22px] shrink-0" aria-hidden="true">location_city</span>
+            <div class="flex flex-col min-w-0">
+              <h1 id="mob-lot-title" class="font-headline text-title-lg text-on-surface leading-tight truncate">Av. Borges de Medeiros</h1>
+              <span id="mob-mortgage-tag" class="hidden font-mono text-label-sm text-on-secondary font-bold">HIPOTECADA • SEM ALUGUEL</span>
+            </div>
+          </div>
+          <button type="button" aria-label="Fechar Carta" class="w-16 h-16 -my-3 rounded-full flex items-center justify-center text-on-surface shrink-0 cursor-pointer">
+            <span class="material-symbols-outlined text-[24px]">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. RESUMO EXECUTIVO (3 KPIs horizontais sem rolagem) -->
+      <div id="mob-lot-kpis" class="px-4 py-2.5 grid grid-cols-3 gap-2">
+        <div class="p-2.5 rounded bg-surface-container border border-outline flex flex-col">
+          <span class="font-body text-label-sm text-on-surface-variant">Preço Base</span>
+          <span class="font-mono text-title-md text-primary tabular-nums">P$ 320</span>
+        </div>
+        <div class="p-2.5 rounded bg-surface-container border border-outline flex flex-col">
+          <span class="font-body text-label-sm text-on-surface-variant">Aluguel</span>
+          <span id="mob-current-rent" class="font-mono text-title-md text-on-surface tabular-nums">P$ 26</span>
+        </div>
+        <div class="p-2.5 rounded bg-surface-container border border-outline flex flex-col">
+          <span class="font-body text-label-sm text-on-surface-variant">Grupo</span>
+          <span class="font-mono text-title-md text-primary tabular-nums">2/3</span>
+        </div>
+      </div>
+
+      <!-- 3. SIMULADOR DE RENTABILIDADE (6 degraus 78x64px, gap 8px) -->
+      <div class="px-4 flex flex-col gap-2.5">
+        <div class="grid grid-cols-6 gap-2" role="tablist" aria-label="Nível de construção">
+          <button type="button" onclick="selectMobTier(0)" id="mob-tier-0" class="h-16 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex items-center justify-center cursor-pointer">Base</button>
+          <button type="button" onclick="selectMobTier(1)" id="mob-tier-1" class="h-16 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex items-center justify-center cursor-pointer">1</button>
+          <button type="button" onclick="selectMobTier(2)" id="mob-tier-2" class="h-16 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex items-center justify-center cursor-pointer">2</button>
+          <button type="button" onclick="selectMobTier(3)" id="mob-tier-3" class="h-16 rounded-sm bg-surface-container-high border-2 border-primary text-primary font-mono text-label-sm font-bold flex items-center justify-center cursor-pointer">3</button>
+          <button type="button" onclick="selectMobTier(4)" id="mob-tier-4" class="h-16 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex items-center justify-center cursor-pointer">4</button>
+          <button type="button" onclick="selectMobTier(5)" id="mob-tier-5" class="h-16 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex items-center justify-center cursor-pointer">Estância</button>
+        </div>
+
+        <!-- Caixa de Delta Informativo -->
+        <div class="p-3 rounded bg-surface-container-low border border-outline flex flex-col gap-1">
+          <div class="flex items-center justify-between font-mono tabular-nums">
+            <span id="mob-sim-rent" class="text-title-md text-primary font-bold">Aluguel Simulado: P$ 450 (+P$ 424)</span>
+          </div>
+          <div class="flex items-center justify-between font-mono text-body-sm text-on-surface-variant tabular-nums">
+            <span id="mob-sim-cost">Custo Estimado: P$ 300*</span>
+            <span id="mob-sim-roi" class="text-on-surface">Retorno: ~0,7 visitas</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. BARRA DE AÇÃO FIXA NA ZONA DO POLEGAR (ZERO ATALHOS DE TECLADO) -->
+      <footer class="px-4 py-3 bg-surface-container border-t border-outline flex items-center gap-3">
+        <button id="mob-btn-primary" type="button" class="flex-1 h-18 rounded-md bg-primary text-on-primary font-body text-label-lg flex items-center justify-center cursor-pointer">
+          <span id="mob-btn-primary-label">Construir</span>
+        </button>
+
+        <button id="mob-btn-mortgage" type="button" onclick="toggleMobMortgage()" class="w-24 h-18 rounded bg-surface-dim border border-outline text-on-surface font-body text-label-md flex items-center justify-center cursor-pointer">
+          <span id="mob-btn-mortgage-label">Hipotecar</span>
+        </button>
+
+        <button type="button" class="w-24 h-18 rounded bg-surface-dim border border-outline text-on-surface font-body text-label-md flex items-center justify-center cursor-pointer">
+          <span>Trocar</span>
+        </button>
+      </footer>
+
+    </section>
+  </div>
+
+  <script>
+    const mobTiers = [
+      { rent: 26, delta: 0, cost: 0, roi: '—' },
+      { rent: 110, delta: 84, cost: 100, roi: '~0,9 visitas' },
+      { rent: 260, delta: 234, cost: 200, roi: '~0,8 visitas' },
+      { rent: 450, delta: 424, cost: 300, roi: '~0,7 visitas' },
+      { rent: 680, delta: 654, cost: 400, roi: '~0,6 visitas' },
+      { rent: 950, delta: 924, cost: 500, roi: '~0,5 visitas' }
+    ];
+    let mobMortgaged = false;
+
+    function selectMobTier(idx) {
+      for (let i = 0; i < 6; i++) {
+        const b = document.getElementById('mob-tier-' + i);
+        b.className = i === idx
+          ? 'h-16 rounded-sm bg-surface-container-high border-2 border-primary text-primary font-mono text-label-sm font-bold flex items-center justify-center cursor-pointer'
+          : 'h-16 rounded-sm bg-surface-container border border-outline text-on-surface-variant font-mono text-label-sm flex items-center justify-center cursor-pointer';
+      }
+      const t = mobTiers[idx];
+      document.getElementById('mob-sim-rent').textContent = `Aluguel Simulado: P$ ${t.rent} (+P$ ${t.delta})`;
+      document.getElementById('mob-sim-cost').textContent = `Custo Estimado: P$ ${t.cost}*`;
+      document.getElementById('mob-sim-roi').textContent = `Retorno: ${t.roi}`;
+    }
+
+    function toggleMobMortgage() {
+      mobMortgaged = !mobMortgaged;
+      const band = document.getElementById('mob-group-band');
+      const tag = document.getElementById('mob-mortgage-tag');
+      const kpis = document.getElementById('mob-lot-kpis');
+      const rentEl = document.getElementById('mob-current-rent');
+      const primLbl = document.getElementById('mob-btn-primary-label');
+      const mortLbl = document.getElementById('mob-btn-mortgage-label');
+
+      if (mobMortgaged) {
+        band.classList.add('mortgage-hatch');
+        tag.classList.remove('hidden');
+        kpis.classList.add('opacity-45');
+        rentEl.textContent = 'P$ 0';
+        primLbl.textContent = 'Desipotecar: P$ 352';
+        mortLbl.textContent = 'Hipotecada';
+      } else {
+        band.classList.remove('mortgage-hatch');
+        tag.classList.add('hidden');
+        kpis.classList.remove('opacity-45');
+        rentEl.textContent = 'P$ 26';
+        primLbl.textContent = 'Construir';
+        mortLbl.textContent = 'Hipotecar';
+      }
+    }
+  </script>
+
+
+</body></html>
