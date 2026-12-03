@@ -23,6 +23,7 @@ const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.gd")
 const BuildInfoClass = preload("res://core/BuildInfo.gd")
 const PuzzleScenarioClass = preload("res://core/PuzzleScenarioResource.gd")
+const RulesHelpData = preload("res://ui/shared/RulesHelpData.gd")
 
 const MAX_PLAYERS: int = 6
 const MIN_PLAYERS: int = 2
@@ -92,9 +93,15 @@ var _player_count: int = 2
 var _main_card: PanelContainer
 var _cards_grid: GridContainer
 var _count_buttons: Array[Button] = []
+var _btn_count_minus: Button = null
+var _btn_count_plus: Button = null
+var _roster_hint_label: Label = null
 var _error_label: Label
 
 var _slot_rows: Array[PanelContainer] = []
+var _slot_active: Array[bool] = []
+var _slot_active_buttons: Array[Button] = []
+var _slot_team_assignments: Array[int] = [0, 1, 0, 1, 0, 1]
 var _slot_accent_styles: Array[StyleBoxFlat] = []
 var _slot_medal_styles: Array[StyleBoxFlat] = []
 var _slot_medal_textures: Array[TextureRect] = []
@@ -107,7 +114,7 @@ var _slot_pawn_indices: Array[int] = []
 var _slot_color_indices: Array[int] = []
 var _slot_peer_ids: Array[int] = []
 var _slot_peer_statuses: Array[String] = []
-var _slot_team_badges: Array[Label] = []
+var _slot_team_badges: Array[Button] = []
 var _slot_swatch_rows: Array[HBoxContainer] = []
 var _slot_team_color_pills: Array[Label] = []
 var _slot_up_btns: Array[Button] = []
@@ -216,12 +223,22 @@ var _hr_btn_auction: Button = null
 var _hr_btn_cash: Button = null
 var _hr_btn_jail_rent: Button = null
 var _hr_btn_fim_de_safra: Button = null
+var _hr_btn_periodic_auction: Button = null
 var _house_rules: Dictionary = {
 	"auction_on_decline": false,
 	"starting_cash": 2558,
 	"rent_in_jail": true,
-	"fim_de_safra": false
+	"fim_de_safra": false,
+	"auction_interval_rounds": 3
 }
+var _rule_help_overlay: Control = null
+var _rule_help_card: PanelContainer = null
+var _rule_help_title_lbl: Label = null
+var _rule_help_what_lbl: Label = null
+var _rule_help_how_lbl: Label = null
+var _rule_help_numbers_lbl: Label = null
+var _rule_help_tip_lbl: Label = null
+var _rule_help_close_btn: Button = null
 var _summary_pill_label: Label
 var _quick_buttons: Array[Button] = []
 var _brand_emblem_tex: Texture2D = null
@@ -717,15 +734,9 @@ func _build_ui() -> void:
 	hc_vb.add_theme_constant_override("separation", 10)
 	_host_config_box.add_child(hc_vb)
 
-	var rules_row: Container = HFlowContainer.new() if _is_touch_mode else HBoxContainer.new()
-	if rules_row is HBoxContainer:
-		(rules_row as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-		rules_row.add_theme_constant_override("separation", 10)
-	else:
-		(rules_row as HFlowContainer).alignment = FlowContainer.ALIGNMENT_CENTER
-		rules_row.add_theme_constant_override("h_separation", 8)
-		rules_row.add_theme_constant_override("v_separation", 8)
-	hc_vb.add_child(rules_row)
+	var rules_hdr_row: HBoxContainer = HBoxContainer.new()
+	rules_hdr_row.add_theme_constant_override("separation", 8)
+	hc_vb.add_child(rules_hdr_row)
 
 	var rules_lbl: Label = Label.new()
 	rules_lbl.text = "Conjunto de Regras:"
@@ -733,25 +744,38 @@ func _build_ui() -> void:
 		rules_lbl.add_theme_font_override("font", _bold_font)
 	rules_lbl.add_theme_font_size_override("font_size", roundi(14.0 * f_scale))
 	rules_lbl.add_theme_color_override("font_color", Color("#EDF5F0"))
-	rules_row.add_child(rules_lbl)
+	rules_hdr_row.add_child(rules_lbl)
+
+	var rules_row: GridContainer = GridContainer.new()
+	rules_row.columns = 1 if _is_touch_mode else 3
+	rules_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rules_row.add_theme_constant_override("h_separation", 8)
+	rules_row.add_theme_constant_override("v_separation", 8)
+	hc_vb.add_child(rules_row)
 
 	_btn_rules_dynamic = Button.new()
-	_btn_rules_dynamic.text = "Estância Dinâmica"
-	_btn_rules_dynamic.tooltip_text = "Estações do Pampa, draft inicial de 2 escrituras e meta ágil (30 rodadas ou 3 monopólios)."
+	_btn_rules_dynamic.text = "Estância Dinâmica\n%s" % RulesHelpData.get_mode_two_line_summary("dynamic")
+	_btn_rules_dynamic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not _is_touch_mode:
+		_btn_rules_dynamic.tooltip_text = "Estações do Pampa, draft inicial de 2 escrituras e metas ágeis."
 	_btn_rules_dynamic.pressed.connect(func() -> void: _set_rules_mode("dynamic"))
-	rules_row.add_child(_btn_rules_dynamic)
+	rules_row.add_child(_wrap_mode_btn_with_info(_btn_rules_dynamic, "mode_dynamic", _is_touch_mode))
 
 	_btn_rules_express = Button.new()
-	_btn_rules_express.text = "Tropeiro Express"
-	_btn_rules_express.tooltip_text = "Partida rápida (~15 min): draft de 3 lotes, leilão ao recusar e limite de 18 rodadas."
+	_btn_rules_express.text = "Tropeiro Express\n%s" % RulesHelpData.get_mode_two_line_summary("express")
+	_btn_rules_express.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not _is_touch_mode:
+		_btn_rules_express.tooltip_text = "Partida rápida (~15 min): draft de 3 lotes, leilão ao recusar e limite de 18 rodadas."
 	_btn_rules_express.pressed.connect(func() -> void: _set_rules_mode("express"))
-	rules_row.add_child(_btn_rules_express)
+	rules_row.add_child(_wrap_mode_btn_with_info(_btn_rules_express, "mode_express", _is_touch_mode))
 
 	_btn_rules_classic = Button.new()
-	_btn_rules_classic.text = "Clássico Tradicional"
-	_btn_rules_classic.tooltip_text = "Regras tradicionais completas sem draft inicial nem limite de rodadas."
+	_btn_rules_classic.text = "Clássico Tradicional\n%s" % RulesHelpData.get_mode_two_line_summary("classic")
+	_btn_rules_classic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not _is_touch_mode:
+		_btn_rules_classic.tooltip_text = "Regras tradicionais completas sem draft inicial nem limite de rodadas."
 	_btn_rules_classic.pressed.connect(func() -> void: _set_rules_mode("classic"))
-	rules_row.add_child(_btn_rules_classic)
+	rules_row.add_child(_wrap_mode_btn_with_info(_btn_rules_classic, "mode_classic", _is_touch_mode))
 	_build_rules_details_section(hc_vb, _is_touch_mode)
 	_refresh_rules_mode_buttons()
 
@@ -994,106 +1018,6 @@ func _build_ui() -> void:
 	_web_status_label.add_theme_color_override("font_color", Color("#9ED8F5"))
 	web_vb.add_child(_web_status_label)
 
-	# --- Barra de Quantidade de Jogadores + Times + Atalhos Rápidos (dentro do painel do HOST/Local) ---
-	var toolbar_panel: PanelContainer = PanelContainer.new()
-	var tb_style: StyleBoxFlat = _make_box("#101B15", "#283D32", 10, 1)
-	tb_style.content_margin_left = 12.0
-	tb_style.content_margin_right = 12.0
-	tb_style.content_margin_top = 8.0
-	tb_style.content_margin_bottom = 8.0
-	toolbar_panel.add_theme_stylebox_override("panel", tb_style)
-	hc_vb.add_child(toolbar_panel)
-
-	var toolbar: Container = HFlowContainer.new() if _is_touch_mode else HBoxContainer.new()
-	if toolbar is HBoxContainer:
-		(toolbar as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-		toolbar.add_theme_constant_override("separation", 10)
-	else:
-		(toolbar as HFlowContainer).alignment = FlowContainer.ALIGNMENT_CENTER
-		toolbar.add_theme_constant_override("h_separation", 8)
-		toolbar.add_theme_constant_override("v_separation", 8)
-	toolbar_panel.add_child(toolbar)
-
-	var count_lbl: Label = Label.new()
-	count_lbl.text = "Jogadores:"
-	if _bold_font != null:
-		count_lbl.add_theme_font_override("font", _bold_font)
-	count_lbl.add_theme_font_size_override("font_size", roundi(15.0 * f_scale))
-	count_lbl.add_theme_color_override("font_color", Color("#EDF5F0"))
-	toolbar.add_child(count_lbl)
-
-	_count_buttons.clear()
-	for n: int in range(MIN_PLAYERS, MAX_PLAYERS + 1):
-		var c_btn: Button = Button.new()
-		c_btn.text = "%d" % n
-		var target_n: int = n
-		c_btn.pressed.connect(func() -> void: _set_player_count(target_n))
-		toolbar.add_child(c_btn)
-		_count_buttons.append(c_btn)
-
-	var spacer_tb: Control = Control.new()
-	spacer_tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toolbar.add_child(spacer_tb)
-
-	var team_lbl: Label = Label.new()
-	team_lbl.text = "Formato:"
-	team_lbl.add_theme_font_size_override("font_size", roundi(12.5 * f_scale))
-	team_lbl.add_theme_color_override("font_color", Color("#9EB7A8"))
-	toolbar.add_child(team_lbl)
-
-	_btn_team_ffa = Button.new()
-	_btn_team_ffa.text = "Livre"
-	_btn_team_ffa.tooltip_text = "Todos contra Todos (individual)"
-	_btn_team_ffa.pressed.connect(func() -> void: set_team_mode("ffa"))
-	toolbar.add_child(_btn_team_ffa)
-
-	_btn_team_2v2 = Button.new()
-	_btn_team_2v2.text = "2x2"
-	_btn_team_2v2.tooltip_text = "Equipes 2 contra 2 (caixa e escrituras compartilhadas)"
-	_btn_team_2v2.pressed.connect(func() -> void: set_team_mode("2v2"))
-	toolbar.add_child(_btn_team_2v2)
-
-	_btn_team_3v3 = Button.new()
-	_btn_team_3v3.text = "3x3"
-	_btn_team_3v3.tooltip_text = "Equipes 3 contra 3 (caixa e escrituras compartilhadas)"
-	_btn_team_3v3.pressed.connect(func() -> void: set_team_mode("3v3"))
-	toolbar.add_child(_btn_team_3v3)
-
-	_btn_team_2v2v2 = Button.new()
-	_btn_team_2v2v2.text = "2x2x2"
-	_btn_team_2v2v2.tooltip_text = "3 duplas frente a frente (caixa e escrituras compartilhadas por dupla)"
-	_btn_team_2v2v2.pressed.connect(func() -> void: set_team_mode("2v2v2"))
-	toolbar.add_child(_btn_team_2v2v2)
-
-	_btn_team_theme = Button.new()
-	_btn_team_theme.text = "Maragatos x Chimangos"
-	_btn_team_theme.tooltip_text = "Clique para alternar os nomes e cores das equipes"
-	_btn_team_theme.pressed.connect(_cycle_team_preset)
-	toolbar.add_child(_btn_team_theme)
-	_refresh_team_controls()
-
-	var quick_lbl: Label = Label.new()
-	quick_lbl.text = "Início rápido:"
-	quick_lbl.add_theme_font_size_override("font_size", roundi(13.0 * f_scale))
-	quick_lbl.add_theme_color_override("font_color", Color("#9EB7A8"))
-	toolbar.add_child(quick_lbl)
-
-	var quick_presets: Array[Array] = [
-		["Duelo 1v1", 2],
-		["Mesa 4", 4],
-		["Mesa 6", 6]
-	]
-	var q_h: float = 42.0 if _is_touch_mode else 34.0
-	_quick_buttons.clear()
-	for qp: Array in quick_presets:
-		var q_btn: Button = Button.new()
-		q_btn.text = str(qp[0])
-		var q_count: int = int(qp[1])
-		_style_button(q_btn, "#1B3429", "#25493A", "#14261E", "#4A7D65", Color("#E4F5EC"), roundi(12.5 * f_scale), Vector2(104.0, q_h), 9, 1)
-		q_btn.pressed.connect(func() -> void: _apply_quick_solo_preset(q_count))
-		toolbar.add_child(q_btn)
-		_quick_buttons.append(q_btn)
-
 	var s2_spacer: Control = Control.new()
 	s2_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_step2_panel.add_child(s2_spacer)
@@ -1156,6 +1080,8 @@ func _build_ui() -> void:
 	_btn_step3_leave.pressed.connect(_on_disconnect_pressed)
 	s3b_row.add_child(_btn_step3_leave)
 
+	_build_step3_roster_toolbar(_step3_panel, _is_touch_mode)
+
 	# --- Grade Visual de Cartões de Jogadores (2 colunas com rolagem de segurança) ---
 	var slots_scroll: ScrollContainer = ScrollContainer.new()
 	slots_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1174,7 +1100,10 @@ func _build_ui() -> void:
 	_slot_team_color_pills.clear()
 	_slot_up_btns.clear()
 	_slot_down_btns.clear()
+	_slot_active.clear()
+	_slot_active_buttons.clear()
 	for i: int in range(MAX_PLAYERS):
+		_slot_active.append(i < _player_count)
 		_slot_pawn_indices.append(i)
 		_slot_color_indices.append(i)
 		_slot_is_bot.append(i > 0)
@@ -1316,11 +1245,17 @@ func _build_slot_card(slot_idx: int, f_scale: float, ctrl_h: float) -> PanelCont
 	idx_lbl.add_theme_color_override("font_color", Color("#F3C969"))
 	row_a.add_child(idx_lbl)
 
-	var team_badge: Label = Label.new()
+	var active_btn: Button = Button.new()
+	active_btn.pressed.connect(func() -> void: _toggle_slot_active(slot_idx))
+	row_a.add_child(active_btn)
+	_slot_active_buttons.append(active_btn)
+	_refresh_slot_active_button(slot_idx)
+
+	var team_badge: Button = Button.new()
 	team_badge.visible = false
-	if _bold_font != null:
-		team_badge.add_theme_font_override("font", _bold_font)
-	team_badge.add_theme_font_size_override("font_size", roundi(10.5 * f_scale))
+	if not _is_touch_mode:
+		team_badge.tooltip_text = "Clique para trocar este estanceiro de equipe"
+	team_badge.pressed.connect(func() -> void: _cycle_slot_team(slot_idx))
 	row_a.add_child(team_badge)
 	_slot_team_badges.append(team_badge)
 
@@ -1443,15 +1378,245 @@ func _on_viewport_size_changed() -> void:
 			_cards_grid.columns = 1 if vp_size.x < 1080.0 else 2
 	_layout_puzzle_hub()
 
+func _get_active_slot_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i: int in range(mini(MAX_PLAYERS, _slot_active.size())):
+		if _slot_active[i]:
+			out.append(i)
+	return out
+
+func _get_active_slot_count() -> int:
+	var cnt: int = 0
+	for i: int in range(mini(MAX_PLAYERS, _slot_active.size())):
+		if _slot_active[i]:
+			cnt += 1
+	return cnt
+
+func _set_roster_hint(msg: String, is_warn: bool = false) -> void:
+	if _roster_hint_label == null:
+		return
+	_roster_hint_label.text = msg
+	_roster_hint_label.visible = (msg != "")
+	_roster_hint_label.add_theme_color_override("font_color", Color("#F5D06F") if is_warn else Color("#9EB7A8"))
+
+func _build_step3_roster_toolbar(parent_vb: VBoxContainer, is_mobile_ui: bool) -> void:
+	var f_scale: float = 1.18 if is_mobile_ui else 1.0
+	var b_h: float = 44.0 if is_mobile_ui else 34.0
+	var toolbar_panel: PanelContainer = PanelContainer.new()
+	var tb_style: StyleBoxFlat = _make_box("#101B15", "#283D32", 10, 1)
+	tb_style.content_margin_left = 12.0
+	tb_style.content_margin_right = 12.0
+	tb_style.content_margin_top = 8.0
+	tb_style.content_margin_bottom = 8.0
+	toolbar_panel.add_theme_stylebox_override("panel", tb_style)
+	parent_vb.add_child(toolbar_panel)
+
+	var tb_vb: VBoxContainer = VBoxContainer.new()
+	tb_vb.add_theme_constant_override("separation", 8)
+	toolbar_panel.add_child(tb_vb)
+
+	var toolbar: Container = HFlowContainer.new() if is_mobile_ui else HBoxContainer.new()
+	if toolbar is HBoxContainer:
+		(toolbar as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
+		toolbar.add_theme_constant_override("separation", 8)
+	else:
+		(toolbar as HFlowContainer).alignment = FlowContainer.ALIGNMENT_CENTER
+		toolbar.add_theme_constant_override("h_separation", 6)
+		toolbar.add_theme_constant_override("v_separation", 6)
+	tb_vb.add_child(toolbar)
+
+	var count_lbl: Label = Label.new()
+	count_lbl.text = "Ativos:"
+	if _bold_font != null:
+		count_lbl.add_theme_font_override("font", _bold_font)
+	count_lbl.add_theme_font_size_override("font_size", roundi(14.0 * f_scale))
+	count_lbl.add_theme_color_override("font_color", Color("#EDF5F0"))
+	toolbar.add_child(count_lbl)
+
+	_btn_count_minus = Button.new()
+	_btn_count_minus.text = "−"
+	_style_button(_btn_count_minus, "#1A2B22", "#263E31", "#111D17", "#486858", Color("#E4F5EC"), roundi(15.0 * f_scale), Vector2(44.0 if is_mobile_ui else 36.0, b_h), 8, 1)
+	_btn_count_minus.pressed.connect(func() -> void: _set_player_count(_get_active_slot_count() - 1))
+	toolbar.add_child(_btn_count_minus)
+
+	_count_buttons.clear()
+	for n: int in range(MIN_PLAYERS, MAX_PLAYERS + 1):
+		var c_btn: Button = Button.new()
+		c_btn.text = "%d" % n
+		var target_n: int = n
+		c_btn.pressed.connect(func() -> void: _set_player_count(target_n))
+		toolbar.add_child(c_btn)
+		_count_buttons.append(c_btn)
+
+	_btn_count_plus = Button.new()
+	_btn_count_plus.text = "+"
+	_style_button(_btn_count_plus, "#1A2B22", "#263E31", "#111D17", "#486858", Color("#E4F5EC"), roundi(15.0 * f_scale), Vector2(44.0 if is_mobile_ui else 36.0, b_h), 8, 1)
+	_btn_count_plus.pressed.connect(func() -> void: _set_player_count(_get_active_slot_count() + 1))
+	toolbar.add_child(_btn_count_plus)
+
+	if not is_mobile_ui:
+		var spacer_tb: Control = Control.new()
+		spacer_tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		toolbar.add_child(spacer_tb)
+
+	var team_lbl: Label = Label.new()
+	team_lbl.text = "Formato:"
+	team_lbl.add_theme_font_size_override("font_size", roundi(12.5 * f_scale))
+	team_lbl.add_theme_color_override("font_color", Color("#9EB7A8"))
+	toolbar.add_child(team_lbl)
+
+	_btn_team_ffa = Button.new()
+	_btn_team_ffa.text = "Livre"
+	if not is_mobile_ui:
+		_btn_team_ffa.tooltip_text = "Todos contra Todos (individual)"
+	_btn_team_ffa.pressed.connect(func() -> void: set_team_mode("ffa"))
+	toolbar.add_child(_btn_team_ffa)
+
+	_btn_team_2v2 = Button.new()
+	_btn_team_2v2.text = "2x2"
+	if not is_mobile_ui:
+		_btn_team_2v2.tooltip_text = "Equipes 2 contra 2 (exige 4 estanceiros ativos)"
+	_btn_team_2v2.pressed.connect(func() -> void: set_team_mode("2v2"))
+	toolbar.add_child(_btn_team_2v2)
+
+	_btn_team_3v3 = Button.new()
+	_btn_team_3v3.text = "3x3"
+	if not is_mobile_ui:
+		_btn_team_3v3.tooltip_text = "Equipes 3 contra 3 (exige 6 estanceiros ativos)"
+	_btn_team_3v3.pressed.connect(func() -> void: set_team_mode("3v3"))
+	toolbar.add_child(_btn_team_3v3)
+
+	_btn_team_2v2v2 = Button.new()
+	_btn_team_2v2v2.text = "2x2x2"
+	if not is_mobile_ui:
+		_btn_team_2v2v2.tooltip_text = "3 duplas frente a frente (exige 6 estanceiros ativos)"
+	_btn_team_2v2v2.pressed.connect(func() -> void: set_team_mode("2v2v2"))
+	toolbar.add_child(_btn_team_2v2v2)
+
+	_btn_team_theme = Button.new()
+	_btn_team_theme.text = "Maragatos x Chimangos"
+	if not is_mobile_ui:
+		_btn_team_theme.tooltip_text = "Clique para alternar os nomes e cores das equipes"
+	_btn_team_theme.pressed.connect(_cycle_team_preset)
+	toolbar.add_child(_btn_team_theme)
+
+	var quick_presets: Array[Array] = [
+		["1v1", 2],
+		["Mesa 4", 4],
+		["Mesa 6", 6]
+	]
+	_quick_buttons.clear()
+	for qp: Array in quick_presets:
+		var q_btn: Button = Button.new()
+		q_btn.text = str(qp[0])
+		var q_count: int = int(qp[1])
+		_style_button(q_btn, "#1B3429", "#25493A", "#14261E", "#4A7D65", Color("#E4F5EC"), roundi(12.0 * f_scale), Vector2(74.0 if not is_mobile_ui else 80.0, b_h), 8, 1)
+		q_btn.pressed.connect(func() -> void: _apply_quick_solo_preset(q_count))
+		toolbar.add_child(q_btn)
+		_quick_buttons.append(q_btn)
+
+	_roster_hint_label = Label.new()
+	_roster_hint_label.visible = false
+	_roster_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_roster_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_roster_hint_label.add_theme_font_size_override("font_size", roundi(12.0 * f_scale))
+	_roster_hint_label.add_theme_color_override("font_color", Color("#9EB7A8"))
+	tb_vb.add_child(_roster_hint_label)
+	_refresh_team_controls()
+	_refresh_count_buttons()
+
+func _refresh_slot_active_button(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= _slot_active_buttons.size():
+		return
+	var btn: Button = _slot_active_buttons[slot_idx]
+	if btn == null:
+		return
+	var is_on: bool = slot_idx < _slot_active.size() and _slot_active[slot_idx]
+	var f_scale: float = 1.18 if _is_touch_mode else 1.0
+	var b_h: float = 44.0 if _is_touch_mode else 34.0
+	var b_w: float = 78.0 if _is_touch_mode else 72.0
+	btn.text = "Ativo" if is_on else "Inativo"
+	if is_on:
+		_style_button(btn, "#1E4B37", "#2A684C", "#153628", "#52B788", Color("#E9FFF3"), roundi(12.0 * f_scale), Vector2(b_w, b_h), 8, 1)
+	else:
+		_style_button(btn, "#141D18", "#1E2B24", "#101713", "#364A3E", Color("#8EA396"), roundi(12.0 * f_scale), Vector2(b_w, b_h), 8, 1)
+	var is_peer_locked: bool = (_net_mode == 1) and (not _slot_is_bot[slot_idx]) and (_slot_peer_ids[slot_idx] > 0)
+	btn.disabled = (_net_mode == 2) or is_peer_locked
+
+func _toggle_slot_active(slot_idx: int) -> void:
+	if _net_mode == 2 or slot_idx < 0 or slot_idx >= _slot_active.size():
+		return
+	if _net_mode == 1 and not _slot_is_bot[slot_idx] and _slot_peer_ids[slot_idx] > 0:
+		_set_roster_hint("Não é possível desativar um estanceiro online conectado.", true)
+		return
+	var cur_on: bool = _slot_active[slot_idx]
+	var cur_count: int = _get_active_slot_count()
+	if cur_on and cur_count <= MIN_PLAYERS:
+		_set_roster_hint("A mesa exige pelo menos %d estanceiros ativos." % MIN_PLAYERS, true)
+		return
+	_slot_active[slot_idx] = not cur_on
+	_player_count = _get_active_slot_count()
+	if _team_mode == "2v2" and _player_count != 4:
+		_team_mode = "ffa"
+		_set_roster_hint("Formato ajustado para Livre (2x2 exige 4 estanceiros ativos).", true)
+	elif (_team_mode == "3v3" or _team_mode == "2v2v2") and _player_count != 6:
+		_team_mode = "ffa"
+		_set_roster_hint("Formato ajustado para Livre (%s exige 6 estanceiros ativos)." % _team_mode.replace("v", "x"), true)
+	else:
+		_set_roster_hint("")
+	_refresh_team_controls()
+	_refresh_count_buttons()
+	_refresh_visible_slots()
+	_deduplicate_active_slot_choices()
+	_refresh_exclusive_choices()
+	_on_viewport_size_changed()
+	if _net_mode == 1:
+		lobby_config_changed.emit()
+
+func _cycle_slot_team(slot_idx: int) -> void:
+	if _net_mode == 2 or _team_mode == "ffa" or slot_idx < 0 or slot_idx >= MAX_PLAYERS:
+		return
+	var team_count: int = 3 if _team_mode == "2v2v2" else 2
+	_slot_team_assignments[slot_idx] = (_slot_team_assignments[slot_idx] + 1) % team_count
+	_refresh_team_controls()
+	_refresh_table_summary()
+	if _net_mode == 1:
+		lobby_config_changed.emit()
+
 func _set_player_count(new_count: int) -> void:
 	if _net_mode == 2:
 		return
-	if _team_mode == "2v2" and new_count != 4:
-		_team_mode = "ffa"
-	elif (_team_mode == "3v3" or _team_mode == "2v2v2") and new_count != 6:
-		_team_mode = "ffa"
 	var min_allowed: int = maxi(MIN_PLAYERS, _connected_peers.size() if _net_mode == 1 else MIN_PLAYERS)
-	_player_count = clampi(new_count, min_allowed, MAX_PLAYERS)
+	var target_count: int = clampi(new_count, min_allowed, MAX_PLAYERS)
+	while _slot_active.size() < MAX_PLAYERS:
+		_slot_active.append(_slot_active.size() < target_count)
+	var cur_count: int = _get_active_slot_count()
+	if cur_count < target_count:
+		for i: int in range(MAX_PLAYERS):
+			if cur_count >= target_count:
+				break
+			if not _slot_active[i]:
+				_slot_active[i] = true
+				cur_count += 1
+	elif cur_count > target_count:
+		for i: int in range(MAX_PLAYERS - 1, -1, -1):
+			if cur_count <= target_count:
+				break
+			if not _slot_active[i]:
+				continue
+			if _net_mode == 1 and not _slot_is_bot[i] and _slot_peer_ids[i] > 0:
+				continue
+			_slot_active[i] = false
+			cur_count -= 1
+	_player_count = _get_active_slot_count()
+	if _team_mode == "2v2" and _player_count != 4:
+		_team_mode = "ffa"
+		_set_roster_hint("Formato ajustado para Livre (2x2 exige 4 estanceiros ativos).", true)
+	elif (_team_mode == "3v3" or _team_mode == "2v2v2") and _player_count != 6:
+		_team_mode = "ffa"
+		_set_roster_hint("Formato ajustado para Livre (%s exige 6 estanceiros ativos)." % _team_mode.replace("v", "x"), true)
+	else:
+		_set_roster_hint("")
 	_refresh_team_controls()
 	_refresh_count_buttons()
 	_refresh_visible_slots()
@@ -1477,9 +1642,29 @@ func set_team_mode(mode_id: String, preset_idx: int = -1) -> void:
 	if preset_idx >= 0:
 		_team_preset_idx = posmod(preset_idx, TEAM_PRESETS.size())
 	if _team_mode == "2v2":
-		_player_count = 4
+		var need_4: int = 4
+		if _get_active_slot_count() != need_4:
+			_set_roster_hint("2x2 ativado: ajustado automaticamente para 4 estanceiros ativos (2 por equipe).", false)
+		else:
+			_set_roster_hint("Equipes 2x2: toque na tag da equipe em cada cartão para trocar de lado.", false)
+		_team_mode = "2v2"
+		_force_active_count_for_team(need_4)
+		var team_i: int = 0
+		for i: int in range(MAX_PLAYERS):
+			if _slot_active[i]:
+				_slot_team_assignments[i] = team_i % 2
+				team_i += 1
 	elif _team_mode == "3v3" or _team_mode == "2v2v2":
-		_player_count = 6
+		var mod_t: int = 3 if _team_mode == "2v2v2" else 2
+		if _get_active_slot_count() != 6:
+			_set_roster_hint("%s ativado: ajustado automaticamente para 6 estanceiros ativos." % _team_mode.replace("v", "x"), false)
+		else:
+			_set_roster_hint("Equipes %s: toque na tag da equipe em cada cartão para trocar de lado." % _team_mode.replace("v", "x"), false)
+		_force_active_count_for_team(6)
+		for i: int in range(MAX_PLAYERS):
+			_slot_team_assignments[i] = i % mod_t
+	else:
+		_set_roster_hint("")
 	_refresh_team_controls()
 	_refresh_count_buttons()
 	_refresh_visible_slots()
@@ -1488,6 +1673,27 @@ func set_team_mode(mode_id: String, preset_idx: int = -1) -> void:
 	_on_viewport_size_changed()
 	if _net_mode == 1:
 		lobby_config_changed.emit()
+
+func _force_active_count_for_team(target_count: int) -> void:
+	var cur_count: int = _get_active_slot_count()
+	if cur_count < target_count:
+		for i: int in range(MAX_PLAYERS):
+			if cur_count >= target_count:
+				break
+			if not _slot_active[i]:
+				_slot_active[i] = true
+				cur_count += 1
+	elif cur_count > target_count:
+		for i: int in range(MAX_PLAYERS - 1, -1, -1):
+			if cur_count <= target_count:
+				break
+			if not _slot_active[i]:
+				continue
+			if _net_mode == 1 and not _slot_is_bot[i] and _slot_peer_ids[i] > 0:
+				continue
+			_slot_active[i] = false
+			cur_count -= 1
+	_player_count = _get_active_slot_count()
 
 func _cycle_team_preset() -> void:
 	if _net_mode == 2:
@@ -1503,13 +1709,14 @@ func _get_slot_team_info(slot_idx: int) -> Dictionary:
 		return {}
 	var preset: Dictionary = TEAM_PRESETS[clampi(_team_preset_idx, 0, TEAM_PRESETS.size() - 1)]
 	var teams: Array = preset.get("teams", [])
+	var assign: int = _slot_team_assignments[slot_idx] if (slot_idx >= 0 and slot_idx < _slot_team_assignments.size()) else slot_idx
 	if _team_mode == "2v2v2":
 		if teams.size() < 3:
 			return {}
-		return (teams[slot_idx % 3] as Dictionary).duplicate()
+		return (teams[posmod(assign, 3)] as Dictionary).duplicate()
 	if teams.size() < 2:
 		return {}
-	return (teams[slot_idx % 2] as Dictionary).duplicate()
+	return (teams[posmod(assign, 2)] as Dictionary).duplicate()
 
 func _refresh_team_controls() -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
@@ -1541,16 +1748,19 @@ func _refresh_team_controls() -> void:
 		_btn_team_theme.text = preset_lbl
 		_style_button(_btn_team_theme, "#1B2E3B", "#254052", "#13212B", "#4EA8DE", Color("#DDF4FF"), roundi(11.5 * f_scale), Vector2(168.0, b_h), 8, 1)
 	for i: int in range(_slot_team_badges.size()):
-		var lbl: Label = _slot_team_badges[i]
-		if lbl == null:
+		var t_btn: Button = _slot_team_badges[i]
+		if t_btn == null:
 			continue
 		var t_info: Dictionary = _get_slot_team_info(i)
+		var is_on: bool = i < _slot_active.size() and _slot_active[i]
 		if t_info.is_empty():
-			lbl.visible = false
+			t_btn.visible = false
 		else:
-			lbl.visible = true
-			lbl.text = "[%s]" % str(t_info.get("name", "Equipe")).to_upper()
-			lbl.add_theme_color_override("font_color", Color(str(t_info.get("hex", "#F5D06F"))))
+			t_btn.visible = true
+			var t_hex: String = str(t_info.get("hex", "#F5D06F"))
+			t_btn.text = "[%s]" % str(t_info.get("name", "Equipe")).to_upper()
+			_style_button(t_btn, "#0F1B15", "#1A2E24", "#0C1510", t_hex, Color(t_hex), roundi(10.5 * f_scale), Vector2(0.0, 32.0 if not _is_touch_mode else 40.0), 6, 1)
+			t_btn.disabled = (_net_mode == 2) or (not is_on)
 	for i: int in range(_slot_accent_styles.size()):
 		_refresh_slot_color_visuals(i)
 	_refresh_reorder_buttons()
@@ -1558,6 +1768,9 @@ func _refresh_team_controls() -> void:
 func _apply_quick_solo_preset(target_count: int) -> void:
 	if _net_mode != 0:
 		return
+	for i: int in range(MAX_PLAYERS):
+		if i < _slot_active.size():
+			_slot_active[i] = (i < target_count)
 	_set_player_count(target_count)
 	for i: int in range(MAX_PLAYERS):
 		var want_bot: bool = (i > 0)
@@ -1573,18 +1786,40 @@ func _apply_quick_solo_preset(target_count: int) -> void:
 
 func _refresh_count_buttons() -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
-	var btn_sz: Vector2 = Vector2(58.0, 44.0) if _is_touch_mode else Vector2(48.0, 36.0)
+	var btn_sz: Vector2 = Vector2(46.0, 44.0) if _is_touch_mode else Vector2(40.0, 34.0)
+	var active_cnt: int = _get_active_slot_count()
+	_player_count = active_cnt
 	for i: int in range(_count_buttons.size()):
 		var n: int = MIN_PLAYERS + i
-		var active: bool = (n == _player_count)
+		var active: bool = (n == active_cnt)
 		if active:
-			_style_button(_count_buttons[i], UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), roundi(15.0 * f_scale), btn_sz, 9, 2)
+			_style_button(_count_buttons[i], UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B8870F", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), roundi(14.0 * f_scale), btn_sz, 9, 2)
 		else:
-			_style_button(_count_buttons[i], "#1D2E25", "#294034", "#15221B", "#375244", Color("#DCE8E0"), roundi(15.0 * f_scale), btn_sz, 9, 1)
+			_style_button(_count_buttons[i], "#1D2E25", "#294034", "#15221B", "#375244", Color("#DCE8E0"), roundi(14.0 * f_scale), btn_sz, 9, 1)
+	if _btn_count_minus != null:
+		_btn_count_minus.disabled = (_net_mode == 2) or (active_cnt <= MIN_PLAYERS)
+	if _btn_count_plus != null:
+		_btn_count_plus.disabled = (_net_mode == 2) or (active_cnt >= MAX_PLAYERS)
 
 func _refresh_visible_slots() -> void:
 	for i: int in range(_slot_rows.size()):
-		_slot_rows[i].visible = (i < _player_count)
+		var is_on: bool = i < _slot_active.size() and _slot_active[i]
+		_slot_rows[i].visible = true
+		_slot_rows[i].modulate = Color.WHITE if is_on else Color(0.75, 0.80, 0.77, 0.48)
+		_refresh_slot_active_button(i)
+		if i < _slot_name_edits.size() and _slot_name_edits[i] != null:
+			if not is_on:
+				_slot_name_edits[i].editable = false
+			elif _net_mode == 0:
+				_slot_name_edits[i].editable = true
+			elif _net_mode == 1:
+				_slot_name_edits[i].editable = _slot_is_bot[i] or (_slot_peer_ids[i] == _local_peer_id)
+		if i < _slot_type_buttons.size() and _slot_type_buttons[i] != null and not is_on:
+			_slot_type_buttons[i].disabled = true
+		elif is_on:
+			_refresh_slot_type_button(i)
+		if i < _slot_team_badges.size() and _slot_team_badges[i] != null and not is_on:
+			_slot_team_badges[i].disabled = true
 	_refresh_reorder_buttons()
 	_refresh_table_summary()
 
@@ -1593,11 +1828,16 @@ func _refresh_table_summary() -> void:
 		return
 	var humans: int = 0
 	var bots: int = 0
-	for i: int in range(mini(_player_count, _slot_is_bot.size())):
+	var active_cnt: int = 0
+	for i: int in range(mini(MAX_PLAYERS, _slot_is_bot.size())):
+		if i < _slot_active.size() and not _slot_active[i]:
+			continue
+		active_cnt += 1
 		if _slot_is_bot[i]:
 			bots += 1
 		else:
 			humans += 1
+	_player_count = active_cnt
 	var mode_txt: String = "Local"
 	if _net_mode != 0:
 		mode_txt = "Online (Relay WSS)" if _net_transport == 2 else "P2P LAN (ENet)"
@@ -1610,7 +1850,7 @@ func _refresh_table_summary() -> void:
 		rules_txt,
 		team_txt,
 		mode_txt,
-		_player_count,
+		active_cnt,
 		humans,
 		"s" if humans != 1 else "",
 		bots,
@@ -1662,27 +1902,33 @@ func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) 
 
 	_dyn_btn_draft = Button.new()
 	_dyn_btn_draft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_dyn_btn_draft.tooltip_text = str(RulesHelpData.get_rule_help("initial_draft").get("what_is", ""))
 	_dyn_btn_draft.pressed.connect(func() -> void:
 		_dynamic_options["initial_draft"] = not bool(_dynamic_options.get("initial_draft", true))
 		_notify_dynamic_options_changed()
 	)
-	mod_grid.add_child(_dyn_btn_draft)
+	mod_grid.add_child(_wrap_opt_btn_with_info(_dyn_btn_draft, "initial_draft", is_mobile_ui))
 
 	_dyn_btn_seasons = Button.new()
 	_dyn_btn_seasons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_dyn_btn_seasons.tooltip_text = str(RulesHelpData.get_rule_help("seasons_enabled").get("what_is", ""))
 	_dyn_btn_seasons.pressed.connect(func() -> void:
 		_dynamic_options["seasons_enabled"] = not bool(_dynamic_options.get("seasons_enabled", true))
 		_notify_dynamic_options_changed()
 	)
-	mod_grid.add_child(_dyn_btn_seasons)
+	mod_grid.add_child(_wrap_opt_btn_with_info(_dyn_btn_seasons, "seasons_enabled", is_mobile_ui))
 
 	_dyn_btn_missions = Button.new()
 	_dyn_btn_missions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_dyn_btn_missions.tooltip_text = str(RulesHelpData.get_rule_help("secret_missions").get("what_is", ""))
 	_dyn_btn_missions.pressed.connect(func() -> void:
 		_dynamic_options["secret_missions"] = not bool(_dynamic_options.get("secret_missions", true))
 		_notify_dynamic_options_changed()
 	)
-	mod_grid.add_child(_dyn_btn_missions)
+	mod_grid.add_child(_wrap_opt_btn_with_info(_dyn_btn_missions, "secret_missions", is_mobile_ui))
 
 	var win_hdr: Label = Label.new()
 	win_hdr.text = "Condições de Vitória Extras (toque para alterar ou desligar):"
@@ -1699,27 +1945,33 @@ func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) 
 
 	_dyn_btn_rounds = Button.new()
 	_dyn_btn_rounds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_dyn_btn_rounds.tooltip_text = str(RulesHelpData.get_rule_help("round_limit").get("what_is", ""))
 	_dyn_btn_rounds.pressed.connect(func() -> void:
 		_dynamic_options["round_limit"] = _cycle_int_option(int(_dynamic_options.get("round_limit", 30)), [30, 40, 0, 20])
 		_notify_dynamic_options_changed()
 	)
-	win_grid.add_child(_dyn_btn_rounds)
+	win_grid.add_child(_wrap_opt_btn_with_info(_dyn_btn_rounds, "round_limit", is_mobile_ui))
 
 	_dyn_btn_monopolies = Button.new()
 	_dyn_btn_monopolies.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_dyn_btn_monopolies.tooltip_text = str(RulesHelpData.get_rule_help("monopoly_goal").get("what_is", ""))
 	_dyn_btn_monopolies.pressed.connect(func() -> void:
 		_dynamic_options["monopoly_goal"] = _cycle_int_option(int(_dynamic_options.get("monopoly_goal", 3)), [3, 4, 0, 2])
 		_notify_dynamic_options_changed()
 	)
-	win_grid.add_child(_dyn_btn_monopolies)
+	win_grid.add_child(_wrap_opt_btn_with_info(_dyn_btn_monopolies, "monopoly_goal", is_mobile_ui))
 
 	_dyn_btn_worth = Button.new()
 	_dyn_btn_worth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_dyn_btn_worth.tooltip_text = str(RulesHelpData.get_rule_help("net_worth_goal").get("what_is", ""))
 	_dyn_btn_worth.pressed.connect(func() -> void:
 		_dynamic_options["net_worth_goal"] = _cycle_int_option(int(_dynamic_options.get("net_worth_goal", 12000)), [12000, 15000, 0, 8000])
 		_notify_dynamic_options_changed()
 	)
-	win_grid.add_child(_dyn_btn_worth)
+	win_grid.add_child(_wrap_opt_btn_with_info(_dyn_btn_worth, "net_worth_goal", is_mobile_ui))
 
 	_refresh_dynamic_options_ui()
 
@@ -1736,56 +1988,248 @@ func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) 
 	hr_vb.add_theme_constant_override("separation", 6)
 	_house_rules_box.add_child(hr_vb)
 
+	var hr_hdr_row: HBoxContainer = HBoxContainer.new()
+	hr_hdr_row.add_theme_constant_override("separation", 8)
+	hr_vb.add_child(hr_hdr_row)
+
 	var hr_hdr: Label = Label.new()
 	hr_hdr.text = "Regras da Casa (Modificadores Rápidos)"
+	hr_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _bold_font != null:
 		hr_hdr.add_theme_font_override("font", _bold_font)
 	hr_hdr.add_theme_font_size_override("font_size", 13 if is_mobile_ui else 12)
 	hr_hdr.add_theme_color_override("font_color", Color("#9ED9BA"))
-	hr_vb.add_child(hr_hdr)
+	hr_hdr_row.add_child(hr_hdr)
+
+	var btn_info_20set: Button = Button.new()
+	btn_info_20set.text = "ⓘ Evento 20 de Setembro"
+	_style_button(btn_info_20set, "#162A21", "#203D30", "#101E17", "#3E6B55", Color("#CBE8D8"), 11 if not is_mobile_ui else 12, Vector2(154.0, 30.0 if not is_mobile_ui else 40.0), 8, 1)
+	btn_info_20set.pressed.connect(func() -> void: show_rule_help_modal("feriadao_20_setembro"))
+	hr_hdr_row.add_child(btn_info_20set)
 
 	var hr_grid: GridContainer = GridContainer.new()
-	hr_grid.columns = 2
+	hr_grid.columns = 1 if is_mobile_ui else 2
 	hr_grid.add_theme_constant_override("h_separation", 6)
 	hr_grid.add_theme_constant_override("v_separation", 6)
 	hr_vb.add_child(hr_grid)
 
 	_hr_btn_auction = Button.new()
 	_hr_btn_auction.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_hr_btn_auction.tooltip_text = str(RulesHelpData.get_rule_help("auction_on_decline").get("what_is", ""))
 	_hr_btn_auction.pressed.connect(func() -> void:
 		if _rules_mode == "express":
 			return
 		_house_rules["auction_on_decline"] = not bool(_house_rules.get("auction_on_decline", false))
 		_notify_house_rules_changed()
 	)
-	hr_grid.add_child(_hr_btn_auction)
+	hr_grid.add_child(_wrap_opt_btn_with_info(_hr_btn_auction, "auction_on_decline", is_mobile_ui))
 
 	_hr_btn_cash = Button.new()
 	_hr_btn_cash.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_hr_btn_cash.tooltip_text = str(RulesHelpData.get_rule_help("starting_cash").get("what_is", ""))
 	_hr_btn_cash.pressed.connect(func() -> void:
-		_house_rules["starting_cash"] = _cycle_int_option(int(_house_rules.get("starting_cash", 2558)), [2558, 3500, 1800])
+		_house_rules["starting_cash"] = _cycle_int_option(int(_house_rules.get("starting_cash", 2558)), [2558, 3500, 1800, 5000])
 		_notify_house_rules_changed()
 	)
-	hr_grid.add_child(_hr_btn_cash)
+	hr_grid.add_child(_wrap_opt_btn_with_info(_hr_btn_cash, "starting_cash", is_mobile_ui))
 
 	_hr_btn_jail_rent = Button.new()
 	_hr_btn_jail_rent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_hr_btn_jail_rent.tooltip_text = str(RulesHelpData.get_rule_help("rent_in_jail").get("what_is", ""))
 	_hr_btn_jail_rent.pressed.connect(func() -> void:
 		_house_rules["rent_in_jail"] = not bool(_house_rules.get("rent_in_jail", true))
 		_notify_house_rules_changed()
 	)
-	hr_grid.add_child(_hr_btn_jail_rent)
+	hr_grid.add_child(_wrap_opt_btn_with_info(_hr_btn_jail_rent, "rent_in_jail", is_mobile_ui))
 
 	_hr_btn_fim_de_safra = Button.new()
 	_hr_btn_fim_de_safra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_hr_btn_fim_de_safra.tooltip_text = str(RulesHelpData.get_rule_help("fim_de_safra").get("what_is", ""))
 	_hr_btn_fim_de_safra.pressed.connect(func() -> void:
 		if _rules_mode == "classic":
 			return
 		_house_rules["fim_de_safra"] = not bool(_house_rules.get("fim_de_safra", false))
 		_notify_house_rules_changed()
 	)
-	hr_grid.add_child(_hr_btn_fim_de_safra)
+	hr_grid.add_child(_wrap_opt_btn_with_info(_hr_btn_fim_de_safra, "fim_de_safra", is_mobile_ui))
+
+	_hr_btn_periodic_auction = Button.new()
+	_hr_btn_periodic_auction.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile_ui:
+		_hr_btn_periodic_auction.tooltip_text = str(RulesHelpData.get_rule_help("periodic_auction").get("what_is", ""))
+	_hr_btn_periodic_auction.pressed.connect(func() -> void:
+		_house_rules["auction_interval_rounds"] = _cycle_int_option(int(_house_rules.get("auction_interval_rounds", 3)), [0, 3, 4, 5])
+		_notify_house_rules_changed()
+	)
+	hr_grid.add_child(_wrap_opt_btn_with_info(_hr_btn_periodic_auction, "periodic_auction", is_mobile_ui))
 	_refresh_house_rules_ui()
+
+func _make_info_icon_button(help_key: String, is_mobile_ui: bool, min_h: float = 0.0) -> Button:
+	var info_btn: Button = Button.new()
+	info_btn.text = "ⓘ"
+	var dim_w: float = 48.0 if is_mobile_ui else 40.0
+	var dim_h: float = maxf(min_h, 48.0 if is_mobile_ui else 40.0)
+	if not is_mobile_ui:
+		info_btn.tooltip_text = "Ver detalhes, números e dica estratégica"
+	_style_button(info_btn, "#182C22", "#244435", "#112018", "#52B788", Color("#DDF7E8"), 16 if is_mobile_ui else 14, Vector2(dim_w, dim_h), 8, 1)
+	info_btn.pressed.connect(func() -> void: show_rule_help_modal(help_key))
+	return info_btn
+
+func _wrap_mode_btn_with_info(mode_btn: Button, help_key: String, is_mobile_ui: bool) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 4)
+	row.add_child(mode_btn)
+	row.add_child(_make_info_icon_button(help_key, is_mobile_ui, 68.0 if is_mobile_ui else 62.0))
+	return row
+
+func _wrap_opt_btn_with_info(opt_btn: Button, help_key: String, is_mobile_ui: bool) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 4)
+	row.add_child(opt_btn)
+	row.add_child(_make_info_icon_button(help_key, is_mobile_ui, 48.0 if is_mobile_ui else 40.0))
+	return row
+
+func _ensure_rule_help_modal() -> void:
+	if _rule_help_overlay != null and is_instance_valid(_rule_help_overlay):
+		return
+	var is_mobile_ui: bool = _is_touch_mode
+	_rule_help_overlay = Control.new()
+	_rule_help_overlay.name = "RuleHelpOverlay"
+	_rule_help_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rule_help_overlay.visible = false
+	_rule_help_overlay.z_index = 60
+	add_child(_rule_help_overlay)
+
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.02, 0.04, 0.03, 0.80)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+				hide_rule_help_modal()
+	)
+	_rule_help_overlay.add_child(backdrop)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rule_help_overlay.add_child(center)
+
+	_rule_help_card = PanelContainer.new()
+	var card_w: float = 490.0 if is_mobile_ui else 620.0
+	_rule_help_card.custom_minimum_size = Vector2(card_w, 0.0)
+	_rule_help_card.add_theme_stylebox_override("panel", _make_box("#132519", "#D4A017", 12, 2, 8))
+	center.add_child(_rule_help_card)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	_rule_help_card.add_child(margin)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	margin.add_child(vb)
+
+	_rule_help_title_lbl = Label.new()
+	_rule_help_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_rule_help_title_lbl.add_theme_font_override("font", _bold_font)
+	_rule_help_title_lbl.add_theme_font_size_override("font_size", 20 if is_mobile_ui else 21)
+	_rule_help_title_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
+	vb.add_child(_rule_help_title_lbl)
+
+	_rule_help_what_lbl = Label.new()
+	_rule_help_what_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rule_help_what_lbl.add_theme_font_size_override("font_size", 14 if is_mobile_ui else 14)
+	_rule_help_what_lbl.add_theme_color_override("font_color", Color("#EDF5F0"))
+	vb.add_child(_rule_help_what_lbl)
+
+	var how_hdr: Label = Label.new()
+	how_hdr.text = "Como funciona"
+	if _bold_font != null:
+		how_hdr.add_theme_font_override("font", _bold_font)
+	how_hdr.add_theme_font_size_override("font_size", 13)
+	how_hdr.add_theme_color_override("font_color", Color("#7BF1A8"))
+	vb.add_child(how_hdr)
+
+	_rule_help_how_lbl = Label.new()
+	_rule_help_how_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rule_help_how_lbl.add_theme_font_size_override("font_size", 13)
+	_rule_help_how_lbl.add_theme_color_override("font_color", Color("#CFE4D8"))
+	vb.add_child(_rule_help_how_lbl)
+
+	var num_box: PanelContainer = PanelContainer.new()
+	var n_sb: StyleBoxFlat = _make_box("#0D1712", "#355443", 8, 1)
+	n_sb.content_margin_left = 10.0
+	n_sb.content_margin_right = 10.0
+	n_sb.content_margin_top = 8.0
+	n_sb.content_margin_bottom = 8.0
+	num_box.add_theme_stylebox_override("panel", n_sb)
+	vb.add_child(num_box)
+
+	_rule_help_numbers_lbl = Label.new()
+	_rule_help_numbers_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rule_help_numbers_lbl.add_theme_font_size_override("font_size", 13)
+	_rule_help_numbers_lbl.add_theme_color_override("font_color", Color("#F8D568"))
+	num_box.add_child(_rule_help_numbers_lbl)
+
+	_rule_help_tip_lbl = Label.new()
+	_rule_help_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rule_help_tip_lbl.add_theme_font_size_override("font_size", 13)
+	_rule_help_tip_lbl.add_theme_color_override("font_color", Color("#9ED8F5"))
+	vb.add_child(_rule_help_tip_lbl)
+
+	_rule_help_close_btn = Button.new()
+	_rule_help_close_btn.text = "Voltar" if is_mobile_ui else "Fechar [ESC]"
+	_style_button(_rule_help_close_btn, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), 15 if is_mobile_ui else 14, Vector2(0.0, 50.0 if is_mobile_ui else 42.0), 10, 1)
+	_rule_help_close_btn.pressed.connect(hide_rule_help_modal)
+	vb.add_child(_rule_help_close_btn)
+
+func show_rule_help_modal(help_key: String) -> void:
+	_ensure_rule_help_modal()
+	var ctx: Dictionary = {
+		"starting_cash": int(_house_rules.get("starting_cash", 2558)),
+		"auction_interval_rounds": int(_house_rules.get("auction_interval_rounds", 3)),
+		"round_limit": int(_dynamic_options.get("round_limit", 30)),
+		"monopoly_goal": int(_dynamic_options.get("monopoly_goal", 3)),
+		"net_worth_goal": int(_dynamic_options.get("net_worth_goal", 12000))
+	}
+	var info: Dictionary = RulesHelpData.get_rule_help(help_key, ctx)
+	_rule_help_title_lbl.text = str(info.get("title", "Regra"))
+	_rule_help_what_lbl.text = str(info.get("what_is", ""))
+	_rule_help_how_lbl.text = str(info.get("how_it_works", ""))
+	_rule_help_numbers_lbl.text = "Efeito nos números: %s" % str(info.get("numbers", ""))
+	_rule_help_tip_lbl.text = "Dica estratégica: %s" % str(info.get("tip", ""))
+	if _rule_help_close_btn != null:
+		_rule_help_close_btn.text = "Voltar" if _is_touch_mode else "Fechar [ESC]"
+	_rule_help_overlay.visible = true
+
+func hide_rule_help_modal() -> void:
+	if _rule_help_overlay != null and is_instance_valid(_rule_help_overlay):
+		_rule_help_overlay.visible = false
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey:
+		var kev: InputEventKey = event as InputEventKey
+		if kev.pressed and not kev.echo and kev.keycode == KEY_ESCAPE:
+			if _rule_help_overlay != null and _rule_help_overlay.visible:
+				hide_rule_help_modal()
+				get_viewport().set_input_as_handled()
+			elif _puzzle_hub_overlay != null and _puzzle_hub_overlay.visible:
+				hide_puzzle_hub()
+				get_viewport().set_input_as_handled()
 
 func _cycle_int_option(current_val: int, choices: Array[int]) -> int:
 	var idx: int = choices.find(current_val)
@@ -1866,11 +2310,16 @@ func get_house_rules() -> Dictionary:
 	return _house_rules.duplicate(true)
 
 func set_house_rules(opts: Dictionary, should_emit: bool = false) -> void:
+	var cur_auc: int = int(_house_rules.get("auction_interval_rounds", 0 if _rules_mode == "classic" else 3))
+	var next_auc: int = int(opts.get("auction_interval_rounds", cur_auc))
+	if not (next_auc in [0, 3, 4, 5]):
+		next_auc = cur_auc
 	_house_rules = {
 		"auction_on_decline": bool(opts.get("auction_on_decline", _house_rules.get("auction_on_decline", false))),
 		"starting_cash": clampi(int(opts.get("starting_cash", _house_rules.get("starting_cash", 2558))), 1000, 10000),
 		"rent_in_jail": bool(opts.get("rent_in_jail", _house_rules.get("rent_in_jail", true))),
-		"fim_de_safra": bool(opts.get("fim_de_safra", _house_rules.get("fim_de_safra", false)))
+		"fim_de_safra": bool(opts.get("fim_de_safra", _house_rules.get("fim_de_safra", false))),
+		"auction_interval_rounds": next_auc
 	}
 	_refresh_house_rules_ui()
 	_refresh_table_summary()
@@ -1878,13 +2327,14 @@ func set_house_rules(opts: Dictionary, should_emit: bool = false) -> void:
 		house_rules_changed.emit(get_house_rules())
 
 func _refresh_house_rules_ui() -> void:
-	var btn_h: float = 44.0 if _is_touch_mode else 36.0
+	var btn_h: float = 48.0 if _is_touch_mode else 40.0
 	var btn_fs: int = 13 if _is_touch_mode else 12
 	var auc_on: bool = (_rules_mode == "express") or bool(_house_rules.get("auction_on_decline", false))
 	var start_cash: int = int(_house_rules.get("starting_cash", 2558))
 	var jail_rent: bool = bool(_house_rules.get("rent_in_jail", true))
 	var fds_classic: bool = (_rules_mode == "classic")
 	var fds_on: bool = bool(_house_rules.get("fim_de_safra", false)) and not fds_classic
+	var auc_iv: int = int(_house_rules.get("auction_interval_rounds", 0 if _rules_mode == "classic" else 3))
 	if _hr_btn_fim_de_safra != null:
 		_hr_btn_fim_de_safra.disabled = fds_classic
 		if fds_classic:
@@ -1902,6 +2352,9 @@ func _refresh_house_rules_ui() -> void:
 	if _hr_btn_jail_rent != null:
 		_hr_btn_jail_rent.text = "✓ Aluguel no Xadrez" if jail_rent else "✗ Sem Aluguel Preso"
 		_style_button(_hr_btn_jail_rent, "#1E4635" if jail_rent else "#332218", "#295C46" if jail_rent else "#473022", "#132E22", "#52B788" if jail_rent else "#F59E0B", Color("#E9FFF3") if jail_rent else Color("#FDE68A"), btn_fs, Vector2(0.0, btn_h), 8, 1)
+	if _hr_btn_periodic_auction != null:
+		_hr_btn_periodic_auction.text = ("Leilão Periódico: %d rod." % auc_iv) if auc_iv > 0 else "Leilão Periódico: Desligado"
+		_style_button(_hr_btn_periodic_auction, "#1E4635" if auc_iv > 0 else "#15211B", "#295C46" if auc_iv > 0 else "#1E2E26", "#132E22", "#E9C46A" if auc_iv > 0 else "#33473C", Color("#FFF3D1") if auc_iv > 0 else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
 
 func refresh_autosave_banner(summary: Dictionary) -> void:
 	if _btn_resume_autosave == null:
@@ -1917,17 +2370,21 @@ func get_rules_mode() -> String:
 	return _rules_mode
 
 func set_rules_mode(mode_id: String, should_emit: bool = false) -> void:
+	var prev_mode: String = _rules_mode
 	if mode_id == "express":
 		_rules_mode = "express"
 	elif mode_id == "classic":
 		_rules_mode = "classic"
 	else:
 		_rules_mode = "dynamic"
+	if should_emit and _rules_mode != prev_mode:
+		_house_rules["auction_interval_rounds"] = 0 if _rules_mode == "classic" else 3
 	_refresh_rules_mode_buttons()
 	_refresh_dynamic_options_ui()
 	_refresh_table_summary()
 	if should_emit:
 		rules_mode_changed.emit(_rules_mode)
+		house_rules_changed.emit(get_house_rules())
 		if _net_mode == 1 and not _updating_slots:
 			lobby_config_changed.emit()
 
@@ -1938,21 +2395,21 @@ func _refresh_rules_mode_buttons() -> void:
 	if _btn_rules_dynamic == null or _btn_rules_classic == null:
 		return
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
-	var b_h: float = 40.0 if _is_touch_mode else 34.0
-	var b_fs: int = roundi(12.5 * f_scale)
+	var b_h: float = 76.0 if _is_touch_mode else 62.0
+	var b_fs: int = roundi(11.5 * f_scale)
 	if _rules_mode == "dynamic":
-		_style_button(_btn_rules_dynamic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(166.0, b_h), 9, 2)
+		_style_button(_btn_rules_dynamic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(180.0, b_h), 9, 2)
 	else:
-		_style_button(_btn_rules_dynamic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(166.0, b_h), 9, 1)
+		_style_button(_btn_rules_dynamic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(180.0, b_h), 9, 1)
 	if _btn_rules_express != null:
 		if _rules_mode == "express":
-			_style_button(_btn_rules_express, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(158.0, b_h), 9, 2)
+			_style_button(_btn_rules_express, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(180.0, b_h), 9, 2)
 		else:
-			_style_button(_btn_rules_express, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(158.0, b_h), 9, 1)
+			_style_button(_btn_rules_express, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(180.0, b_h), 9, 1)
 	if _rules_mode == "classic":
-		_style_button(_btn_rules_classic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(158.0, b_h), 9, 2)
+		_style_button(_btn_rules_classic, "#24543B", "#2F6E4D", "#1A3D2B", "#F5D06F", Color("#FFF8D6"), b_fs, Vector2(180.0, b_h), 9, 2)
 	else:
-		_style_button(_btn_rules_classic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(158.0, b_h), 9, 1)
+		_style_button(_btn_rules_classic, "#14211A", "#1E3228", "#0F1813", "#364F41", Color("#9FB8AA"), b_fs, Vector2(180.0, b_h), 9, 1)
 
 func _refresh_slot_type_button(slot_idx: int) -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
@@ -2023,21 +2480,30 @@ func _refresh_slot_color_visuals(slot_idx: int) -> void:
 func _refresh_reorder_buttons() -> void:
 	var can_reorder: bool = (_net_mode != 2)
 	for i: int in range(MAX_PLAYERS):
-		var row_visible: bool = (i < _player_count)
+		var is_on: bool = i < _slot_active.size() and _slot_active[i]
 		if i < _slot_up_btns.size() and _slot_up_btns[i] != null:
-			_slot_up_btns[i].visible = can_reorder and row_visible
+			_slot_up_btns[i].visible = can_reorder and is_on
 			_slot_up_btns[i].disabled = (i <= 0)
 		if i < _slot_down_btns.size() and _slot_down_btns[i] != null:
-			_slot_down_btns[i].visible = can_reorder and row_visible
-			_slot_down_btns[i].disabled = (i >= _player_count - 1)
+			_slot_down_btns[i].visible = can_reorder and is_on
+			_slot_down_btns[i].disabled = (i >= MAX_PLAYERS - 1)
 
 func _move_slot(slot_idx: int, delta: int) -> void:
 	if _net_mode == 2 or _updating_slots:
 		return
 	var target_idx: int = slot_idx + delta
-	if slot_idx < 0 or slot_idx >= _player_count or target_idx < 0 or target_idx >= _player_count:
+	if slot_idx < 0 or slot_idx >= MAX_PLAYERS or target_idx < 0 or target_idx >= MAX_PLAYERS:
 		return
 	_updating_slots = true
+	if slot_idx < _slot_active.size() and target_idx < _slot_active.size():
+		var tmp_act: bool = _slot_active[slot_idx]
+		_slot_active[slot_idx] = _slot_active[target_idx]
+		_slot_active[target_idx] = tmp_act
+	if slot_idx < _slot_team_assignments.size() and target_idx < _slot_team_assignments.size():
+		var tmp_team: int = _slot_team_assignments[slot_idx]
+		_slot_team_assignments[slot_idx] = _slot_team_assignments[target_idx]
+		_slot_team_assignments[target_idx] = tmp_team
+
 	var tmp_bot: bool = _slot_is_bot[slot_idx]
 	_slot_is_bot[slot_idx] = _slot_is_bot[target_idx]
 	_slot_is_bot[target_idx] = tmp_bot
@@ -2072,8 +2538,8 @@ func _move_slot(slot_idx: int, delta: int) -> void:
 			_slot_name_edits[idx_u].editable = _slot_is_bot[idx_u] or (_slot_peer_ids[idx_u] == _local_peer_id)
 
 	_refresh_team_controls()
+	_refresh_visible_slots()
 	_refresh_exclusive_choices()
-	_refresh_table_summary()
 	_updating_slots = false
 	if _net_mode == 1:
 		lobby_config_changed.emit()
@@ -2125,38 +2591,45 @@ func _toggle_slot_type(slot_idx: int) -> void:
 	_refresh_table_summary()
 
 func _is_pawn_taken_by_other_active(slot_idx: int, pawn_idx: int) -> bool:
-	for j: int in range(_player_count):
-		if j != slot_idx and j < _slot_pawn_indices.size() and _slot_pawn_indices[j] == pawn_idx:
+	for j: int in range(MAX_PLAYERS):
+		if j != slot_idx and j < _slot_active.size() and _slot_active[j] and j < _slot_pawn_indices.size() and _slot_pawn_indices[j] == pawn_idx:
 			return true
 	return false
 
 func _is_pawn_taken_by_other_human(slot_idx: int, pawn_idx: int) -> bool:
-	for j: int in range(_player_count):
-		if j != slot_idx and not _slot_is_bot[j] and j < _slot_pawn_indices.size() and _slot_pawn_indices[j] == pawn_idx:
+	for j: int in range(MAX_PLAYERS):
+		if j != slot_idx and j < _slot_active.size() and _slot_active[j] and not _slot_is_bot[j] and j < _slot_pawn_indices.size() and _slot_pawn_indices[j] == pawn_idx:
 			return true
 	return false
 
 func _is_color_taken_by_other_active(slot_idx: int, color_idx: int) -> bool:
-	for j: int in range(_player_count):
-		if j != slot_idx and j < _slot_color_indices.size() and _slot_color_indices[j] == color_idx:
+	for j: int in range(MAX_PLAYERS):
+		if j != slot_idx and j < _slot_active.size() and _slot_active[j] and j < _slot_color_indices.size() and _slot_color_indices[j] == color_idx:
 			return true
 	return false
 
 func _is_color_taken_by_other_human(slot_idx: int, color_idx: int) -> bool:
-	for j: int in range(_player_count):
-		if j != slot_idx and not _slot_is_bot[j] and j < _slot_color_indices.size() and _slot_color_indices[j] == color_idx:
+	for j: int in range(MAX_PLAYERS):
+		if j != slot_idx and j < _slot_active.size() and _slot_active[j] and not _slot_is_bot[j] and j < _slot_color_indices.size() and _slot_color_indices[j] == color_idx:
 			return true
 	return false
 
 func _can_edit_slot_choices(slot_idx: int) -> bool:
+	if slot_idx < 0 or slot_idx >= MAX_PLAYERS:
+		return false
+	var is_on: bool = slot_idx < _slot_active.size() and _slot_active[slot_idx]
+	if not is_on:
+		return false
 	if _net_mode != 2:
 		return true
-	return slot_idx < _player_count and (not _slot_is_bot[slot_idx]) and (_slot_peer_ids[slot_idx] == _local_peer_id)
+	return (not _slot_is_bot[slot_idx]) and (_slot_peer_ids[slot_idx] == _local_peer_id)
 
 func _deduplicate_active_slot_choices() -> void:
 	var used_pawns: Array[int] = []
 	var used_colors: Array[int] = []
-	for i: int in range(_player_count):
+	for i: int in range(MAX_PLAYERS):
+		if i < _slot_active.size() and not _slot_active[i]:
+			continue
 		if i < _slot_pawn_indices.size():
 			var p_idx: int = _slot_pawn_indices[i]
 			if p_idx in used_pawns:
@@ -2368,7 +2841,9 @@ func apply_remote_peer_selection(sender_peer_id: int, pawn_idx: int, color_idx: 
 	if _net_mode != 1:
 		return false
 	var target_slot: int = -1
-	for i: int in range(_player_count):
+	for i: int in range(MAX_PLAYERS):
+		if i < _slot_active.size() and not _slot_active[i]:
+			continue
 		if not _slot_is_bot[i] and _slot_peer_ids[i] == sender_peer_id:
 			target_slot = i
 			break
@@ -2403,10 +2878,25 @@ func apply_remote_peer_selection(sender_peer_id: int, pawn_idx: int, color_idx: 
 func _on_start_pressed() -> void:
 	if _net_mode == 2:
 		return
+	var active_indices: Array[int] = _get_active_slot_indices()
+	if active_indices.size() < MIN_PLAYERS:
+		_error_label.text = "Ative pelo menos %d estanceiros para iniciar a partida." % MIN_PLAYERS
+		return
+
+	if _team_mode == "2v2":
+		if active_indices.size() != 4:
+			_error_label.text = "O formato 2x2 exige exatamente 4 estanceiros ativos."
+			return
+	elif _team_mode == "3v3" or _team_mode == "2v2v2":
+		if active_indices.size() != 6:
+			_error_label.text = "O formato %s exige exatamente 6 estanceiros ativos." % _team_mode.replace("v", "x")
+			return
+
 	var configs: Array[Dictionary] = []
 	var used_pawns: Array[String] = []
+	var team_counts: Dictionary[int, int] = {}
 
-	for i: int in range(_player_count):
+	for i: int in active_indices:
 		var is_bot: bool = _slot_is_bot[i]
 		var peer_id: int = 0 if is_bot else (_slot_peer_ids[i] if i < _slot_peer_ids.size() else 1)
 		var player_name: String = _slot_name_edits[i].text.strip_edges()
@@ -2430,6 +2920,8 @@ func _on_start_pressed() -> void:
 		var team_hex_val: String = str(t_info.get("hex", ""))
 		if team_hex_val != "":
 			color_hex = team_hex_val
+		if _team_mode != "ffa" and team_id_val >= 0:
+			team_counts[team_id_val] = int(team_counts.get(team_id_val, 0)) + 1
 
 		configs.append({
 			"name": player_name,
@@ -2444,8 +2936,21 @@ func _on_start_pressed() -> void:
 			"team_color_hex": team_hex_val
 		})
 
+	if _team_mode == "2v2":
+		if int(team_counts.get(0, 0)) != 2 or int(team_counts.get(1, 0)) != 2:
+			_error_label.text = "Em 2x2 cada equipe deve ter exatamente 2 estanceiros (toque nas tags de equipe)."
+			return
+	elif _team_mode == "3v3":
+		if int(team_counts.get(0, 0)) != 3 or int(team_counts.get(1, 0)) != 3:
+			_error_label.text = "Em 3x3 cada equipe deve ter exatamente 3 estanceiros (toque nas tags de equipe)."
+			return
+	elif _team_mode == "2v2v2":
+		if int(team_counts.get(0, 0)) != 2 or int(team_counts.get(1, 0)) != 2 or int(team_counts.get(2, 0)) != 2:
+			_error_label.text = "Em 2x2x2 cada uma das 3 equipes deve ter 2 estanceiros."
+			return
+
 	if _net_mode == 1:
-		for i: int in range(_player_count):
+		for i: int in active_indices:
 			if not _slot_is_bot[i] and i < _slot_peer_statuses.size() and _slot_peer_statuses[i] == "connecting":
 				_error_label.text = "Aguarde os convidados concluírem a conexão online antes de iniciar."
 				return
@@ -2471,6 +2976,9 @@ func _set_wizard_step(step_idx: int) -> void:
 func try_navigate_back() -> bool:
 	if not visible:
 		return false
+	if _rule_help_overlay != null and _rule_help_overlay.visible:
+		hide_rule_help_modal()
+		return true
 	if _puzzle_hub_overlay != null and _puzzle_hub_overlay.visible:
 		hide_puzzle_hub()
 		return true
@@ -2849,13 +3357,19 @@ func set_network_status(mode: int, status_text: String, connected_peers: Array[D
 			_slot_peer_ids[i] = 0 if _slot_is_bot[i] else 1
 			if i < _slot_peer_statuses.size():
 				_slot_peer_statuses[i] = "connected"
-			_slot_name_edits[i].editable = true
+			_slot_name_edits[i].editable = (i < _slot_active.size() and _slot_active[i])
 			_slot_pawn_selects[i].disabled = false
 			for sw_var: Variant in _slot_color_buttons[i]:
 				(sw_var as Button).disabled = false
 			_refresh_slot_type_button(i)
 		for cb: Button in _count_buttons:
 			cb.disabled = false
+		for tb: Button in [_btn_team_ffa, _btn_team_2v2, _btn_team_3v3, _btn_team_2v2v2, _btn_team_theme]:
+			if tb != null:
+				tb.disabled = false
+		_refresh_count_buttons()
+		_refresh_visible_slots()
+		_refresh_team_controls()
 		_refresh_exclusive_choices()
 
 	_refresh_wizard_ui()
@@ -2863,8 +3377,8 @@ func set_network_status(mode: int, status_text: String, connected_peers: Array[D
 
 func _sync_host_slots_with_peers() -> void:
 	var peer_count: int = mini(MAX_PLAYERS, _connected_peers.size())
-	if peer_count > _player_count:
-		_player_count = clampi(peer_count, MIN_PLAYERS, MAX_PLAYERS)
+	if peer_count > _get_active_slot_count():
+		_force_active_count_for_team(clampi(peer_count, MIN_PLAYERS, MAX_PLAYERS))
 	_refresh_count_buttons()
 	_refresh_visible_slots()
 
@@ -2878,9 +3392,10 @@ func _sync_host_slots_with_peers() -> void:
 		peer_order_ids.append(pid)
 
 	var assigned_peers: Dictionary[int, bool] = {}
-	for i: int in range(_player_count):
+	for i: int in range(MAX_PLAYERS):
+		var is_on: bool = i < _slot_active.size() and _slot_active[i]
 		var cur_pid: int = _slot_peer_ids[i]
-		if not _slot_is_bot[i] and cur_pid > 0 and peer_map.has(cur_pid) and not assigned_peers.has(cur_pid):
+		if is_on and not _slot_is_bot[i] and cur_pid > 0 and peer_map.has(cur_pid) and not assigned_peers.has(cur_pid):
 			assigned_peers[cur_pid] = true
 			var pd_keep: Dictionary = peer_map[cur_pid]
 			if i < _slot_peer_statuses.size():
@@ -2896,20 +3411,13 @@ func _sync_host_slots_with_peers() -> void:
 			var cur_n: String = _slot_name_edits[i].text.strip_edges()
 			if cur_n == "" or _is_default_human_name(cur_n):
 				_slot_name_edits[i].text = _pick_unused_generic_bot_name(i)
-			_slot_name_edits[i].editable = true
-
-	for j: int in range(_player_count, MAX_PLAYERS):
-		_slot_is_bot[j] = true
-		_slot_peer_ids[j] = 0
-		if j < _slot_peer_statuses.size():
-			_slot_peer_statuses[j] = "connected"
-		_slot_name_edits[j].editable = true
+			_slot_name_edits[i].editable = is_on
 
 	for pid_new: int in peer_order_ids:
 		if assigned_peers.has(pid_new):
 			continue
-		for slot_i: int in range(_player_count):
-			if _slot_is_bot[slot_i]:
+		for slot_i: int in range(MAX_PLAYERS):
+			if slot_i < _slot_active.size() and _slot_active[slot_i] and _slot_is_bot[slot_i]:
 				var pd_new: Dictionary = peer_map[pid_new]
 				_slot_is_bot[slot_i] = false
 				_slot_peer_ids[slot_i] = pid_new
@@ -2920,15 +3428,15 @@ func _sync_host_slots_with_peers() -> void:
 				assigned_peers[pid_new] = true
 				break
 
-	for i: int in range(MAX_PLAYERS):
-		_refresh_slot_type_button(i)
-
+	_refresh_visible_slots()
 	_deduplicate_active_slot_choices()
 	_refresh_exclusive_choices()
 
 	for idx: int in range(_count_buttons.size()):
 		var n: int = MIN_PLAYERS + idx
 		_count_buttons[idx].disabled = (n < peer_count)
+	if _btn_count_minus != null:
+		_btn_count_minus.disabled = (_get_active_slot_count() <= maxi(MIN_PLAYERS, peer_count))
 
 func _refresh_start_cta_for_network() -> void:
 	if _btn_start == null:
@@ -2945,21 +3453,27 @@ func _refresh_start_cta_for_network() -> void:
 
 func get_lobby_snapshot_for_network() -> Dictionary:
 	var slots: Array[Dictionary] = []
-	for i: int in range(_player_count):
+	for i: int in range(MAX_PLAYERS):
+		var is_on: bool = i < _slot_active.size() and _slot_active[i]
 		var t_info: Dictionary = _get_slot_team_info(i)
 		slots.append({
+			"slot_index": i,
+			"active": is_on,
 			"name": _slot_name_edits[i].text.strip_edges(),
 			"is_bot": _slot_is_bot[i],
 			"peer_id": _slot_peer_ids[i],
 			"status": _slot_peer_statuses[i] if i < _slot_peer_statuses.size() else "connected",
 			"pawn_idx": _slot_pawn_indices[i],
 			"color_idx": _slot_color_indices[i],
+			"team_slot_idx": _slot_team_assignments[i] if i < _slot_team_assignments.size() else (i % 2),
 			"team_id": int(t_info.get("id", -1)),
 			"team_name": str(t_info.get("name", "")),
 			"team_color_hex": str(t_info.get("hex", ""))
 		})
 	return {
-		"player_count": _player_count,
+		"player_count": _get_active_slot_count(),
+		"active_slots": _slot_active.duplicate(),
+		"slot_teams": _slot_team_assignments.duplicate(),
 		"team_mode": _team_mode,
 		"team_preset_idx": _team_preset_idx,
 		"rules_mode": _rules_mode,
@@ -2988,11 +3502,21 @@ func apply_remote_lobby_snapshot(lobby_data: Dictionary, local_peer_id: int) -> 
 	_team_mode = tm if (tm == "2v2" or tm == "3v3" or tm == "2v2v2") else "ffa"
 	_team_preset_idx = posmod(int(lobby_data.get("team_preset_idx", 0)), TEAM_PRESETS.size())
 	_player_count = clampi(int(lobby_data.get("player_count", 2)), MIN_PLAYERS, MAX_PLAYERS)
-	_refresh_team_controls()
-	_refresh_count_buttons()
-	_refresh_visible_slots()
-	for cb: Button in _count_buttons:
-		cb.disabled = true
+
+	var raw_active: Variant = lobby_data.get("active_slots", [])
+	if raw_active is Array and (raw_active as Array).size() >= MAX_PLAYERS:
+		for i: int in range(MAX_PLAYERS):
+			if i < _slot_active.size():
+				_slot_active[i] = bool((raw_active as Array)[i])
+	else:
+		for i: int in range(MAX_PLAYERS):
+			if i < _slot_active.size():
+				_slot_active[i] = (i < _player_count)
+
+	var raw_teams: Variant = lobby_data.get("slot_teams", [])
+	if raw_teams is Array:
+		for i: int in range(mini(MAX_PLAYERS, (raw_teams as Array).size())):
+			_slot_team_assignments[i] = int((raw_teams as Array)[i])
 
 	var raw_slots: Variant = lobby_data.get("slots", [])
 	if raw_slots is Array:
@@ -3001,11 +3525,15 @@ func apply_remote_lobby_snapshot(lobby_data: Dictionary, local_peer_id: int) -> 
 			if not (s_arr[i] is Dictionary):
 				continue
 			var sd: Dictionary = s_arr[i]
+			if sd.has("active") and i < _slot_active.size():
+				_slot_active[i] = bool(sd.get("active", _slot_active[i]))
+			if sd.has("team_slot_idx") and i < _slot_team_assignments.size():
+				_slot_team_assignments[i] = int(sd.get("team_slot_idx", _slot_team_assignments[i]))
 			_slot_is_bot[i] = bool(sd.get("is_bot", true))
 			_slot_peer_ids[i] = int(sd.get("peer_id", 0))
 			if i < _slot_peer_statuses.size():
 				_slot_peer_statuses[i] = str(sd.get("status", "connected"))
-			var is_my_client_slot: bool = (not _slot_is_bot[i]) and (_slot_peer_ids[i] == _local_peer_id)
+			var is_my_client_slot: bool = (i < _slot_active.size() and _slot_active[i]) and (not _slot_is_bot[i]) and (_slot_peer_ids[i] == _local_peer_id)
 			if not _slot_name_edits[i].has_focus():
 				_slot_name_edits[i].text = str(sd.get("name", "Estanceiro"))
 			_slot_name_edits[i].editable = is_my_client_slot
@@ -3017,6 +3545,15 @@ func apply_remote_lobby_snapshot(lobby_data: Dictionary, local_peer_id: int) -> 
 			_refresh_slot_pawn_visual(i)
 			_refresh_slot_color_visuals(i)
 			_refresh_slot_type_button(i)
+
+	_refresh_team_controls()
+	_refresh_count_buttons()
+	_refresh_visible_slots()
+	for cb: Button in _count_buttons:
+		cb.disabled = true
+	for tb: Button in [_btn_team_ffa, _btn_team_2v2, _btn_team_3v3, _btn_team_2v2v2, _btn_team_theme]:
+		if tb != null:
+			tb.disabled = true
 	_refresh_exclusive_choices()
 	_updating_slots = false
 	_refresh_wizard_ui()

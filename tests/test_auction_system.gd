@@ -139,3 +139,46 @@ func _run(gm: Node) -> void:
 	gm.start_periodic_land_auction(t3)
 	gm._process(5.1)
 	_check(not gm._is_auction_active() and not gm.property_owners.has(t3), "sem lances o lote permanece livre")
+
+	# T11: Regra de partida (0/3/5), colisão com 20 de Setembro, 0 lotes livres, cliente de rede
+	gm.set_rules_mode("classic")
+	_check(int(gm.get_house_rules().get("auction_interval_rounds", -1)) == 0, "Clássico tem padrão 0 (desligado)")
+	gm.setup_match(_configs(3, false))
+	for r_i: int in range(2):
+		for p_c: Dictionary in gm.players:
+			gm._advance_round_if_complete(int(p_c["id"]))
+	_check(not gm._pending_periodic_auction, "intervalo 0 nunca agenda leilão periódico")
+
+	gm.set_rules_mode("dynamic")
+	gm.set_house_rules({"auction_interval_rounds": 5})
+	gm.setup_match(_configs(3, false))
+	_check(gm.get_next_periodic_auction_round() == 5, "próximo leilão na rodada 5")
+	for r_step: int in range(4):
+		for p_d: Dictionary in gm.players:
+			gm._advance_round_if_complete(int(p_d["id"]))
+	_check(gm.current_round == 5 and gm._pending_periodic_auction, "intervalo 5 agenda na rodada 5")
+	_check(not gm._is_auction_active(), "20 de Setembro não duplica leilão quando periódico já está pendente")
+	gm._trigger_20_setembro_event(gm.players[0], 20)
+	_check(not gm._is_auction_active(), "20 de Setembro cai para rateio quando periódico está pendente")
+
+	# Sem lote livre -> não agenda
+	gm.setup_match(_configs(3, false))
+	gm.set_house_rules({"auction_interval_rounds": 3})
+	for ti: int in range(gm.tiles.size()):
+		var tt: String = str(gm.tiles[ti].get("type", ""))
+		if tt == "PROPERTY" or tt == "COMPANY":
+			gm.property_owners[ti] = int(gm.players[0]["id"])
+	_check(gm.get_next_periodic_auction_round() == 0, "sem lote livre next_auction_round == 0")
+	for r_j: int in range(2):
+		for p_f: Dictionary in gm.players:
+			gm._advance_round_if_complete(int(p_f["id"]))
+	_check(not gm._pending_periodic_auction, "sem lote livre não agenda leilão periódico")
+
+	# Cliente de rede nunca inicia leilão local
+	gm.setup_match(_configs(3, false))
+	gm._applying_remote_state = true
+	for r_k: int in range(2):
+		for p_r: Dictionary in gm.players:
+			gm._advance_round_if_complete(int(p_r["id"]))
+	_check(not gm._pending_periodic_auction, "cliente/aplicação remota não agenda leilão local")
+	gm._applying_remote_state = false

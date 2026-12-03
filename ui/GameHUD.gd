@@ -444,7 +444,6 @@ var _settings_bot_speed_btns: Dictionary[String, Button] = {}
 var _settings_cam_follow_btns: Dictionary[String, Button] = {}
 var _settings_scale_btns: Dictionary[String, Button] = {}
 var _settings_toast_btns: Dictionary[String, Button] = {}
-var _settings_auction_btns: Dictionary[String, Button] = {}
 var _settings_audio_btns: Dictionary[String, Button] = {}
 var _settings_volume_btns: Dictionary[String, Button] = {}
 var _settings_step_sfx_btns: Dictionary[String, Button] = {}
@@ -468,7 +467,6 @@ var _prefs_cache: Dictionary = {
 	"camera_follow": true,
 	"ui_comfort_scale": "normal",
 	"show_event_toasts": true,
-	"auction_interval_rounds": 3,
 	"audio_enabled": true,
 	"audio_volume": 0.75,
 	"audio_step_sfx": true,
@@ -9144,32 +9142,6 @@ func _build_settings_modal() -> void:
 		toast_row.add_child(t_btn)
 		_settings_toast_btns[t_key] = t_btn
 
-	# Leilão Periódico de Terrenos
-	var auc_lbl: Label = Label.new()
-	auc_lbl.text = "Leilão periódico de terrenos livres:"
-	auc_lbl.add_theme_font_size_override("font_size", _fs(12.5))
-	auc_lbl.add_theme_color_override("font_color", Color("#CFE0D6"))
-	s2_vb.add_child(auc_lbl)
-
-	var auc_row: HBoxContainer = HBoxContainer.new()
-	auc_row.add_theme_constant_override("separation", 8)
-	s2_vb.add_child(auc_row)
-	_settings_auction_btns.clear()
-	var auc_specs: Array[Array] = [
-		["0", "Desativado"],
-		["3", "A cada 3 rodadas"],
-		["4", "A cada 4 rodadas"]
-	]
-	for spec: Array in auc_specs:
-		var a_key: String = str(spec[0])
-		var a_val: int = int(a_key)
-		var a_btn: Button = Button.new()
-		a_btn.text = str(spec[1])
-		a_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		a_btn.pressed.connect(func() -> void: _set_global_pref("auction_interval_rounds", a_val))
-		auc_row.add_child(a_btn)
-		_settings_auction_btns[a_key] = a_btn
-
 	# --- Seção 3: Áudio & Efeitos Sonoros ---
 	var sec3: PanelContainer = PanelContainer.new()
 	var sec3_style: StyleBoxFlat = _make_panel_style("#0B1410", "#273C31", 12, 1)
@@ -9626,10 +9598,6 @@ func _refresh_settings_ui() -> void:
 	var toasts_on: bool = bool(_prefs_cache.get("show_event_toasts", true))
 	for t_key: String in _settings_toast_btns.keys():
 		_style_seg_btn(_settings_toast_btns[t_key], (t_key == "on") == toasts_on)
-
-	var auc_interval: String = str(int(_prefs_cache.get("auction_interval_rounds", 3)))
-	for a_key: String in _settings_auction_btns.keys():
-		_style_seg_btn(_settings_auction_btns[a_key], a_key == auc_interval)
 
 	var audio_on: bool = bool(_prefs_cache.get("audio_enabled", true))
 	for au_key: String in _settings_audio_btns.keys():

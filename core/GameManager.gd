@@ -38,6 +38,9 @@ const DYNAMIC_MONOPOLY_GOAL: int = 3
 const EXPRESS_ROUND_LIMIT: int = 18
 const EXPRESS_NET_WORTH_GOAL: int = 9000
 const EXPRESS_MONOPOLY_GOAL: int = 2
+const ALLOWED_PERIODIC_AUCTION_INTERVALS: Array[int] = [0, 3, 4, 5]
+const FERIADAO_RATEIO_PER_RIVAL: int = 20
+const FERIADAO_FALLBACK_GIFT: int = 25
 const SEASON_ORDER: Array[String] = ["PRIMAVERA", "VERAO", "OUTONO", "INVERNO"]
 const PREFS_FILE_PATH: String = "user://preferences.cfg"
 const ACHIEVEMENTS_FILE_PATH: String = "user://achievements.cfg"
@@ -136,7 +139,8 @@ var _house_rules: Dictionary = {
 	"auction_on_decline": false,
 	"starting_cash": 2558,
 	"rent_in_jail": true,
-	"fim_de_safra": false
+	"fim_de_safra": false,
+	"auction_interval_rounds": 3
 }
 var autosave_file_path: String = AUTOSAVE_FILE_PATH
 var _match_stats: Dictionary[int, Dictionary] = {}
@@ -188,6 +192,10 @@ var _unlocked_trophies: Dictionary[String, String] = {}
 var achievements_file_path: String = ACHIEVEMENTS_FILE_PATH
 var _auction_state: Dictionary = {}
 var _pending_periodic_auction: bool = false
+var _auction_round_flag: int = -1
+var _last_periodic_auction_tile: int = -1
+var _last_20_setembro_turn_key: int = -1
+var _toast_event_seq: int = 0
 var _auction_bot_token: int = 0
 var _auction_clock_emit_accum: float = 0.0
 var _player_auctioned_this_turn: bool = false
@@ -210,7 +218,6 @@ var _preferences: Dictionary = {
 	"camera_follow": true,
 	"ui_comfort_scale": "normal",
 	"show_event_toasts": true,
-	"auction_interval_rounds": 3,
 	"audio_enabled": true,
 	"audio_volume": 0.75,
 	"audio_step_sfx": true,
@@ -683,7 +690,9 @@ func _load_preferences() -> void:
 	_preferences["camera_follow"] = bool(cfg.get_value("visual", "camera_follow", true))
 	_preferences["ui_comfort_scale"] = str(cfg.get_value("visual", "ui_comfort_scale", "normal"))
 	_preferences["show_event_toasts"] = bool(cfg.get_value("visual", "show_event_toasts", true))
-	_preferences["auction_interval_rounds"] = int(cfg.get_value("gameplay", "auction_interval_rounds", 3))
+	var legacy_auction_interval: int = int(cfg.get_value("gameplay", "auction_interval_rounds", 3))
+	if legacy_auction_interval in ALLOWED_PERIODIC_AUCTION_INTERVALS:
+		_house_rules["auction_interval_rounds"] = legacy_auction_interval
 	_preferences["audio_enabled"] = bool(cfg.get_value("audio", "audio_enabled", true))
 	_preferences["audio_volume"] = clampf(float(cfg.get_value("audio", "audio_volume", 0.75)), 0.0, 1.0)
 	_preferences["audio_step_sfx"] = bool(cfg.get_value("audio", "audio_step_sfx", true))
@@ -701,7 +710,6 @@ func _save_preferences() -> void:
 	cfg.set_value("gameplay", "chance_close_mode", str(_preferences.get("chance_close_mode", "auto")))
 	cfg.set_value("gameplay", "chance_auto_duration", str(_preferences.get("chance_auto_duration", "default")))
 	cfg.set_value("gameplay", "bot_speed", str(_preferences.get("bot_speed", "normal")))
-	cfg.set_value("gameplay", "auction_interval_rounds", int(_preferences.get("auction_interval_rounds", 3)))
 	cfg.set_value("visual", "camera_follow", bool(_preferences.get("camera_follow", true)))
 	cfg.set_value("visual", "ui_comfort_scale", str(_preferences.get("ui_comfort_scale", "normal")))
 	cfg.set_value("visual", "show_event_toasts", bool(_preferences.get("show_event_toasts", true)))
@@ -898,6 +906,9 @@ func _reset_match_state() -> void:
 	_local_secret_mission.clear()
 	_auction_state.clear()
 	_pending_periodic_auction = false
+	_auction_round_flag = -1
+	_last_periodic_auction_tile = -1
+	_last_20_setembro_turn_key = -1
 	_player_auctioned_this_turn = false
 	_last_victory_info.clear()
 	_match_stats.clear()
@@ -978,18 +989,43 @@ func _is_accelerated_rules_mode() -> bool:
 func _is_auction_on_decline_active() -> bool:
 	return _game_rules_mode == "express" or bool(_house_rules.get("auction_on_decline", false))
 
+func get_default_auction_interval_for_mode(mode_id: String) -> int:
+	return 0 if mode_id == "classic" else 3
+
+func _normalize_auction_interval(raw_val: Variant, fallback: int) -> int:
+	var iv: int = int(raw_val)
+	if iv in ALLOWED_PERIODIC_AUCTION_INTERVALS:
+		return iv
+	return fallback if (fallback in ALLOWED_PERIODIC_AUCTION_INTERVALS) else 3
+
 func set_house_rules(opts: Dictionary) -> void:
+	var cur_auc: int = int(_house_rules.get("auction_interval_rounds", get_default_auction_interval_for_mode(_game_rules_mode)))
+	var next_auc: int = _normalize_auction_interval(opts.get("auction_interval_rounds", cur_auc), cur_auc) if opts.has("auction_interval_rounds") else cur_auc
 	_house_rules = {
 		"auction_on_decline": bool(opts.get("auction_on_decline", _house_rules.get("auction_on_decline", false))),
 		"starting_cash": clampi(int(opts.get("starting_cash", _house_rules.get("starting_cash", 2558))), 1000, 10000),
 		"rent_in_jail": bool(opts.get("rent_in_jail", _house_rules.get("rent_in_jail", true))),
-		"fim_de_safra": bool(opts.get("fim_de_safra", _house_rules.get("fim_de_safra", false)))
+		"fim_de_safra": bool(opts.get("fim_de_safra", _house_rules.get("fim_de_safra", false))),
+		"auction_interval_rounds": next_auc
 	}
 	if setup_screen != null and setup_screen.has_method("set_house_rules"):
 		setup_screen.call("set_house_rules", _house_rules, false)
 
 func get_house_rules() -> Dictionary:
 	return _house_rules.duplicate(true)
+
+func get_next_periodic_auction_round() -> int:
+	if _is_puzzle_mode:
+		return 0
+	var interval: int = int(_house_rules.get("auction_interval_rounds", get_default_auction_interval_for_mode(_game_rules_mode)))
+	if interval <= 0 or _count_unowned_buyables() <= 0 or _count_active_players() < 2:
+		return 0
+	if _pending_periodic_auction:
+		return current_round
+	var rem: int = current_round % interval
+	if rem == 0 and _auction_round_flag != current_round and current_round >= interval:
+		return current_round
+	return current_round + (interval - rem)
 
 func _serialize_mortgage_rounds() -> Dictionary:
 	var out: Dictionary = {}
@@ -1038,12 +1074,15 @@ func get_fim_de_safra_snapshot() -> Dictionary:
 	}
 
 func set_rules_mode(mode_id: String) -> void:
+	var prev_mode: String = _game_rules_mode
 	if mode_id == "express":
 		_game_rules_mode = "express"
 	elif mode_id == "dynamic":
 		_game_rules_mode = "dynamic"
 	else:
 		_game_rules_mode = "classic"
+	if _game_rules_mode != prev_mode and not _applying_remote_state:
+		_house_rules["auction_interval_rounds"] = get_default_auction_interval_for_mode(_game_rules_mode)
 	if _game_rules_mode == "express":
 		_seasons_enabled = true
 		_round_limit = EXPRESS_ROUND_LIMIT
@@ -1385,11 +1424,11 @@ func start_match_from_setup(player_configs: Array[Dictionary]) -> void:
 	if network != null and network.is_client():
 		return
 	if setup_screen != null and setup_screen.visible:
+		set_rules_mode(setup_screen.get_rules_mode())
 		if setup_screen.has_method("get_dynamic_options"):
 			set_dynamic_options(setup_screen.get_dynamic_options())
 		if setup_screen.has_method("get_house_rules"):
 			set_house_rules(setup_screen.get_house_rules())
-		set_rules_mode(setup_screen.get_rules_mode())
 	var saved_configs: Array[Dictionary] = []
 	for cfg: Dictionary in player_configs:
 		saved_configs.append(cfg.duplicate(true))
@@ -1572,6 +1611,9 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 	_local_secret_mission.clear()
 	_auction_state.clear()
 	_pending_periodic_auction = false
+	_auction_round_flag = -1
+	_last_periodic_auction_tile = -1
+	_last_20_setembro_turn_key = -1
 	_player_auctioned_this_turn = false
 	_auction_bot_token += 1
 	_last_victory_info.clear()
@@ -1810,6 +1852,7 @@ func load_puzzle_scenario(scenario: Resource) -> void:
 	_monopoly_goal = 0
 	_house_rules["auction_on_decline"] = false
 	_house_rules["fim_de_safra"] = false
+	_house_rules["auction_interval_rounds"] = 0
 	_team_mode = "ffa"
 	_active_net_session_id = 0
 
@@ -3397,9 +3440,10 @@ func _advance_round_if_complete(finished_player_id: int) -> void:
 				sound_manager.set_ambient_season(get_current_season_id())
 			_log_both("Mudança de Estação! Chegou %s: %s" % [str(s_info.get("label", "")), str(s_info.get("effect_desc", ""))])
 			_broadcast_toast_event("Estação: %s!" % str(s_info.get("label", "")), str(s_info.get("effect_desc", "")), "chance")
-	var auction_interval: int = int(_preferences.get("auction_interval_rounds", 3))
-	if not _applying_remote_state and not _is_network_client() and auction_interval > 0 and current_round >= auction_interval and current_round % auction_interval == 0:
-		if _count_unowned_buyables() > 0 and _count_active_players() >= 2:
+	_pending_periodic_auction = false
+	var auction_interval: int = int(_house_rules.get("auction_interval_rounds", get_default_auction_interval_for_mode(_game_rules_mode)))
+	if not _applying_remote_state and not _is_network_client() and not _is_puzzle_mode and auction_interval > 0 and current_round >= auction_interval and current_round % auction_interval == 0:
+		if _auction_round_flag != current_round and _count_unowned_buyables() > 0 and _count_active_players() >= 2:
 			_pending_periodic_auction = true
 	if current_round % TRADE_CYCLE_INTERVAL == 0:
 		_log_both("=== Rodada %d • Feira de Negócios: estanceiros mais abertos a trocas e obras! ===" % current_round)
@@ -4291,6 +4335,7 @@ func roll_dice() -> void:
 
 	_is_animating = true
 	current_state = TurnState.MOVING
+	_last_20_setembro_turn_key = -1
 	_last_dice_sum = total
 	_record_dice_roll(total)
 	_has_extra_roll = false
@@ -4650,34 +4695,49 @@ func evaluate_tile(player: Dictionary, tile: Dictionary, pos: int, dice_sum: int
 			current_state = TurnState.MANAGEMENT
 
 func _trigger_20_setembro_event(player: Dictionary, pos: int) -> void:
-	# Evento temático Feriadão de 20 de Setembro (Opção A - Festa Farroupilha equilibrada no Modo Clássico):
-	# 1. Havendo lote livre e quórum (>=2 solventes), convoca Acampamento de Remates (Leilão Farroupilha) imediato.
-	# 2. Caso contrário, promove o Rateio de Chimarrão no Galpão (+20 Pilas por adversário solvente, soma zero).
+	# Evento temático Feriadão de 20 de Setembro (ativo em todos os modos na casa FREE_PARKING):
+	# 1. Se não houver leilão periódico pendente/executado nesta rodada (e fora de puzzle), convoca Leilão Farroupilha (1x por rodada).
+	# 2. Caso contrário, promove o Rateio de Chimarrão no Galpão (+20 Pilas por lado adversário solvente, soma zero).
+	# 3. Sem lote nem adversário solvente, concede bônus simbólico da Semana Farroupilha (+25 Pilas).
+	var active_pid: int = int(player.get("id", -1))
+	var turn_key: int = current_round * 100 + maxi(0, active_pid)
+	if _last_20_setembro_turn_key == turn_key:
+		current_state = TurnState.MANAGEMENT
+		return
+	_last_20_setembro_turn_key = turn_key
+
 	var p_name: String = str(player.get("name", "Estanceiro"))
 	_play_sfx("festival")
 	if board_view != null:
 		_broadcast_tile_pulse(pos, Color("#22C55E"), "20 DE SETEMBRO!")
 	current_state = TurnState.MANAGEMENT
 
-	var auc_tile: int = _pick_periodic_auction_tile()
-	if auc_tile >= 0:
-		var auc_name: String = str(tiles[auc_tile].get("name", "Terreno"))
-		if start_periodic_land_auction(auc_tile, "Feriadão de 20 de Setembro!", "%s abriu Leilão Farroupilha por %s!" % [p_name, auc_name]):
-			_last_tile_summary = "20 de Setembro! %s convocou Leilão Farroupilha por %s!" % [p_name, auc_name]
-			return
+	var can_try_auction: bool = (
+		not _is_puzzle_mode
+		and not _pending_periodic_auction
+		and _auction_round_flag != current_round
+		and not _is_auction_active()
+	)
+	if can_try_auction:
+		var auc_tile: int = _pick_periodic_auction_tile()
+		if auc_tile >= 0:
+			var auc_name: String = str(tiles[auc_tile].get("name", "Terreno"))
+			if start_periodic_land_auction(auc_tile, "Feriadão de 20 de Setembro!", "%s abriu Leilão Farroupilha por %s!" % [p_name, auc_name]):
+				_auction_round_flag = current_round
+				_last_tile_summary = "20 de Setembro! %s convocou Leilão Farroupilha por %s!" % [p_name, auc_name]
+				return
 
-	var payer_contrib: int = 20
-	var active_pid: int = int(player.get("id", -1))
+	var payer_contrib: int = FERIADAO_RATEIO_PER_RIVAL
 	var collected_total: int = 0
 	var contributors_count: int = 0
 	for other: Dictionary in _get_rival_representatives(active_pid):
 		if int(other.get("money", 0)) >= payer_contrib:
 			_adjust_player_money(other, -payer_contrib)
-			_adjust_player_money(player, payer_contrib)
 			collected_total += payer_contrib
 			contributors_count += 1
 
 	if collected_total > 0:
+		_adjust_player_money(player, collected_total)
 		if int(player.get("money", 0)) >= 0:
 			_last_creditor_id = -1
 			player["debt_creditor_id"] = -1
@@ -4686,13 +4746,13 @@ func _trigger_20_setembro_event(player: Dictionary, pos: int) -> void:
 		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Rateio de Chimarrão no Galpão: %s recebeu +%d Pilas!" % [p_name, collected_total], "chance")
 		_evaluate_secret_missions()
 	else:
-		var bank_gift: int = 50
+		var bank_gift: int = FERIADAO_FALLBACK_GIFT
 		_adjust_player_money(player, bank_gift)
 		if int(player.get("money", 0)) >= 0:
 			_last_creditor_id = -1
 			player["debt_creditor_id"] = -1
-		_last_tile_summary = "20 de Setembro! %s recebeu pró-labore farroupilha de +%d Pilas!" % [p_name, bank_gift]
-		_log_both("Festa de 20 de Setembro! Sem lotes para leilão nem rateio — %s recebeu +%d Pilas da Semana Farroupilha." % [p_name, bank_gift])
+		_last_tile_summary = "20 de Setembro! %s recebeu bônus simbólico de +%d Pilas!" % [p_name, bank_gift]
+		_log_both("Festa de 20 de Setembro! Sem lotes para leilão nem rateio — %s recebeu bônus simbólico da Semana Farroupilha (+%d Pilas)." % [p_name, bank_gift])
 		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Semana Farroupilha: %s ganhou +%d Pilas." % [p_name, bank_gift], "chance")
 		_evaluate_secret_missions()
 
@@ -5443,9 +5503,23 @@ func _advance_turn_after_bankruptcy(finished_player_id: int) -> void:
 	if hud != null:
 		hud.flash_action_feedback("turn")
 	if _pending_periodic_auction:
-		_pending_periodic_auction = false
-		if start_periodic_land_auction():
-			return
+		var can_open_periodic: bool = (
+			not _is_network_client()
+			and not _applying_remote_state
+			and not _is_puzzle_mode
+			and not _is_animating
+			and not _is_auction_active()
+			and _pending_trade_offer.is_empty()
+			and current_state == TurnState.WAITING_ROLL
+			and _auction_round_flag != current_round
+			and int(next_p.get("money", 0)) >= 0
+		)
+		if can_open_periodic:
+			_pending_periodic_auction = false
+			if start_periodic_land_auction():
+				return
+		elif int(next_p.get("money", 0)) >= 0:
+			_pending_periodic_auction = false
 	call_deferred("_maybe_start_bot_turn")
 
 func end_turn() -> void:
@@ -5952,18 +6026,42 @@ func _commit_trade_agreement_multi(
 	else:
 		_broadcast_toast_event("Negócio Fechado!", "%s ⇄ %s (%s ↔ %s)" % [sender_label, target_label, s_part, t_part], "positive")
 
-# --- Sistema de Leilão Periódico de Terrenos (a cada 3 ou 4 rodadas) ---
+# --- Sistema de Leilão Periódico de Terrenos (regra de partida: 0, 3, 4 ou 5 rodadas) ---
 
 func _pick_periodic_auction_tile() -> int:
-	var candidates: Array[int] = []
+	var unowned_all: Array[int] = []
+	var owned_groups: Dictionary[String, bool] = {}
 	for i: int in range(tiles.size()):
 		var t: Dictionary = tiles[i]
 		var t_type: String = str(t.get("type", ""))
-		if (t_type == "PROPERTY" or t_type == "COMPANY") and not property_owners.has(i):
-			candidates.append(i)
-	if candidates.is_empty():
+		if property_owners.has(i):
+			var grp: String = str(t.get("group", ""))
+			if grp != "":
+				owned_groups[grp] = true
+		elif t_type == "PROPERTY" or t_type == "COMPANY":
+			unowned_all.append(i)
+	if unowned_all.is_empty():
 		return -1
-	return candidates[randi_range(0, candidates.size() - 1)]
+
+	var virgin_group_props: Array[int] = []
+	for tid: int in unowned_all:
+		var t_v: Dictionary = tiles[tid]
+		if str(t_v.get("type", "")) == "PROPERTY":
+			var grp_v: String = str(t_v.get("group", ""))
+			if grp_v != "" and not owned_groups.has(grp_v):
+				virgin_group_props.append(tid)
+
+	var pool: Array[int] = virgin_group_props if not virgin_group_props.is_empty() else unowned_all
+	if pool.size() > 1 and _last_periodic_auction_tile in pool:
+		var filtered: Array[int] = []
+		for tid: int in pool:
+			if tid != _last_periodic_auction_tile:
+				filtered.append(tid)
+		if not filtered.is_empty():
+			pool = filtered
+	if _is_puzzle_mode:
+		return pool[0]
+	return pool[randi_range(0, pool.size() - 1)]
 
 func _can_auction_owned_tile(player_id: int, tile_idx: int) -> bool:
 	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or _player_auctioned_this_turn or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
@@ -6100,8 +6198,10 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 		_log_both("=== %s %s (Preço base P$ %d • Lance inicial P$ %d)! ===" % [custom_title, str(tile["name"]), base_price, min_bid])
 		_broadcast_toast_event(custom_title, custom_detail if custom_detail != "" else "%s em disputa a partir de P$ %d!" % [str(tile["name"]), min_bid], "chance")
 	else:
+		_auction_round_flag = current_round
 		_log_both("=== LEILÃO DA RODADA %d: %s (Preço base P$ %d • Lance inicial P$ %d)! ===" % [current_round, str(tile["name"]), base_price, min_bid])
 		_broadcast_toast_event("Leilão Aberto!", "%s em disputa a partir de P$ %d!" % [str(tile["name"]), min_bid], "turn")
+	_last_periodic_auction_tile = tile_idx
 	_sync_auction_ui_and_network()
 	_maybe_step_auction_bot()
 	return true
@@ -6731,12 +6831,16 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 	_dynamic_secret_missions = bool(snapshot.get("dynamic_secret_missions", false))
 	var raw_hr: Variant = snapshot.get("house_rules", {})
 	if raw_hr is Dictionary and not (raw_hr as Dictionary).is_empty():
+		var hr_dict: Dictionary = raw_hr as Dictionary
+		var def_auc: int = get_default_auction_interval_for_mode(_game_rules_mode)
 		_house_rules = {
-			"auction_on_decline": bool((raw_hr as Dictionary).get("auction_on_decline", false)),
-			"starting_cash": clampi(int((raw_hr as Dictionary).get("starting_cash", 2558)), 1000, 10000),
-			"rent_in_jail": bool((raw_hr as Dictionary).get("rent_in_jail", true)),
-			"fim_de_safra": bool((raw_hr as Dictionary).get("fim_de_safra", false))
+			"auction_on_decline": bool(hr_dict.get("auction_on_decline", false)),
+			"starting_cash": clampi(int(hr_dict.get("starting_cash", 2558)), 1000, 10000),
+			"rent_in_jail": bool(hr_dict.get("rent_in_jail", true)),
+			"fim_de_safra": bool(hr_dict.get("fim_de_safra", false)),
+			"auction_interval_rounds": _normalize_auction_interval(hr_dict.get("auction_interval_rounds", def_auc), def_auc)
 		}
+	_pending_periodic_auction = false
 	_team_mode = str(snapshot.get("team_mode", "ffa"))
 	_team_wallets.clear()
 	var raw_tw: Variant = snapshot.get("team_wallets", {})
