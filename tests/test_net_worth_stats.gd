@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_test_team_consolidation_modes(gm)
 	_test_causos_and_bot_secrecy(gm)
 	_test_victory_analytics_and_autosave(gm)
+	_test_hud_strategic_extras(gm)
 
 	gm.clear_local_autosave()
 	if _failures.is_empty():
@@ -362,3 +363,63 @@ func _test_victory_analytics_and_autosave(gm: Node) -> void:
 	_check(roles.has("p0") and roles.has("p1") and roles.has("p2") and roles.has("p3"), "(e) team_roles cobre todos os jogadores p0..p3")
 	_check(str(roles.get("p0", "")) == "Construtor-Chefe", "(e) p0 recebeu papel Construtor-Chefe")
 	_check(str(roles.get("p1", "")) == "Barão do Aluguel", "(e) p1 recebeu papel Barão do Aluguel")
+
+func _test_hud_strategic_extras(gm: Node) -> void:
+	# 1. FFA + Estância Dinâmica + Missões Secretas (nunca vazar missão de rival!)
+	gm._reset_match_state()
+	gm.set_rules_mode("dynamic")
+	gm.set_dynamic_options({
+		"initial_draft": false,
+		"seasons_enabled": true,
+		"secret_missions": true,
+		"round_limit": 20,
+		"monopoly_goal": 2,
+		"net_worth_goal": 6000
+	})
+	gm.set_house_rules({
+		"auction_on_decline": false,
+		"starting_cash": 2558,
+		"rent_in_jail": true,
+		"fim_de_safra": false,
+		"auction_interval_rounds": 4
+	})
+	gm.setup_match(_make_ffa_configs(3, [false, true, true]))
+	gm._match_active = true
+	var buyables_total: int = gm._count_unowned_buyables()
+	_assign_tile(gm, 1, 0)
+	_assign_tile(gm, 3, 1)
+
+	# Injeta missão local e missão de rival distinta para testar zero vazamento
+	gm._secret_missions[0] = {"id": "LOCAL_M", "title": "Missão Local Secreta", "desc": "Objetivo do humano", "reward": 600, "completed": false}
+	gm._secret_missions[1] = {"id": "RIVAL_M", "title": "SEGREDO_RIVAL_PROIBIDO", "desc": "Não deve aparecer", "reward": 600, "completed": false}
+
+	var ffa_snap: Dictionary = gm.get_hud_strategic_extras()
+	_check(int(ffa_snap.get("free_lots", -1)) == buyables_total - 2, "(f) free_lots reflete contagem exata de terrenos livres")
+	_check(int(ffa_snap.get("max_houses_bank", 0)) == int(gm.board_config.get("max_houses_bank", 32)), "(f) max_houses_bank lido do board_config")
+	_check(int(ffa_snap.get("max_hotels_bank", 0)) == int(gm.board_config.get("max_hotels_bank", 12)), "(f) max_hotels_bank lido do board_config")
+	_check(int(ffa_snap.get("next_auction_round", 0)) == 4, "(f) next_auction_round == 4 no intervalo 4")
+
+	var ffa_pnw: Dictionary = ffa_snap.get("player_net_worths", {}) as Dictionary
+	_check(int(ffa_pnw.get(0, -1)) == gm._compute_individual_net_worth(gm.players[0]), "(f) player_net_worths[0] bate com _compute_individual_net_worth")
+
+	var objs: Array = ffa_snap.get("active_objectives", []) as Array
+	var obj_ids: Array[String] = []
+	var leaked_rival: bool = false
+	for ov: Variant in objs:
+		if ov is Dictionary:
+			var od: Dictionary = ov as Dictionary
+			obj_ids.append(str(od.get("id", "")))
+			if str(od.get("detail", "")).contains("SEGREDO_RIVAL_PROIBIDO"):
+				leaked_rival = true
+	_check("bankruptcy" in obj_ids and "round_limit" in obj_ids and "net_worth_goal" in obj_ids and "monopoly_goal" in obj_ids, "(f) active_objectives inclui metas configuradas")
+	_check("secret_mission" in obj_ids, "(f) active_objectives inclui missão secreta local")
+	_check(not leaked_rival, "(f) active_objectives nunca vaza missão secreta de rival")
+
+	# 2. Modo 2x2: team_net_worth bate com _compute_team_net_worth
+	_setup_clean_match(gm, _make_team_configs(2, 2), "classic")
+	_assign_tile(gm, 1, 0)
+	_assign_tile(gm, 3, 1)
+	var team_snap: Dictionary = gm.get_hud_strategic_extras()
+	var tnw_dict: Dictionary = team_snap.get("team_net_worth", {}) as Dictionary
+	_check(int(tnw_dict.get(0, -1)) == gm._compute_team_net_worth(0), "(f) team_net_worth[0] bate com _compute_team_net_worth")
+	_check(int(tnw_dict.get(1, -1)) == gm._compute_team_net_worth(1), "(f) team_net_worth[1] bate com _compute_team_net_worth")

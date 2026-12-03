@@ -8,6 +8,9 @@ var _last_core_round: int = 1
 var _mobile_qb_left_row: HBoxContainer = null
 var _mobile_qb_right_row: HBoxContainer = null
 var _mobile_top_panel: PanelContainer = null
+var _mobile_tabs_bar: HBoxContainer = null
+var _mobile_tab_frame: PanelContainer = null
+var _mobile_strategic_scroll: ScrollContainer = null
 
 func _resolve_platform_profile() -> RefCounted:
 	return AndroidProfileScript.create_android_profile()
@@ -176,7 +179,18 @@ func _build_ui() -> void:
 	_btn_pause.pressed.connect(show_pause_modal)
 	_mobile_qb_right_row.add_child(_btn_pause)
 
-	# Card de Informações do Turno integrado ao Topo!
+	# Faixa de Status da Mesa (T7) + Cartão de Informações do Turno integrado ao Topo!
+	_build_table_status_strip(top_vbox)
+	if _status_round_label != null:
+		_status_round_label.add_theme_font_size_override("font_size", 15)
+	if _status_season_label != null:
+		_status_season_label.add_theme_font_size_override("font_size", 14)
+	if _status_houses_label != null:
+		_status_houses_label.add_theme_font_size_override("font_size", 14)
+	if _status_hotels_label != null:
+		_status_hotels_label.add_theme_font_size_override("font_size", 14)
+	if _status_next_event_label != null:
+		_status_next_event_label.add_theme_font_size_override("font_size", 14)
 	_build_hero_zone(top_vbox)
 
 	# 1B. Toast Mobile Compacto sobre a borda superior do Tabuleiro Central
@@ -242,8 +256,38 @@ func _build_ui() -> void:
 	root_vbox.add_theme_constant_override("separation", 6)
 	margin.add_child(root_vbox)
 
+	_build_strategic_info_panel(root_vbox)
+	if _strategic_toggle_btn != null:
+		_strategic_toggle_btn.custom_minimum_size = Vector2(0.0, UIStyleTokens.TOUCH_MIN_HEIGHT)
+		_strategic_toggle_btn.add_theme_font_size_override("font_size", 14)
+	if _strategic_panel != null and _strategic_body != null and _strategic_body.get_parent() != null:
+		var st_parent: Node = _strategic_body.get_parent()
+		_mobile_strategic_scroll = ScrollContainer.new()
+		_mobile_strategic_scroll.visible = _strategic_expanded
+		_mobile_strategic_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mobile_strategic_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_mobile_strategic_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_mobile_strategic_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		UIStyleTokens.configure_touch_scroll(_mobile_strategic_scroll)
+		st_parent.remove_child(_strategic_body)
+		st_parent.add_child(_mobile_strategic_scroll)
+		_mobile_strategic_scroll.add_child(_strategic_body)
+		_strategic_body.visible = true
 	_build_tabs_zone(root_vbox)
 	_build_action_dock_zone(root_vbox)
+
+func _toggle_strategic_panel() -> void:
+	super._toggle_strategic_panel()
+	if _mobile_strategic_scroll != null:
+		_mobile_strategic_scroll.visible = _strategic_expanded
+	if _strategic_body != null:
+		_strategic_body.visible = true
+	if _mobile_tabs_bar != null:
+		_mobile_tabs_bar.visible = not _strategic_expanded
+	if _mobile_tab_frame != null:
+		_mobile_tab_frame.visible = not _strategic_expanded
+	if _strategic_panel != null:
+		_strategic_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if _strategic_expanded else Control.SIZE_SHRINK_BEGIN
 
 func _build_hero_zone(parent: VBoxContainer) -> void:
 	_status_card = PanelContainer.new()
@@ -353,29 +397,9 @@ func _build_hero_zone(parent: VBoxContainer) -> void:
 	_hero_pawn_name_label.add_theme_font_size_override("font_size", 11)
 	_hero_pawn_name_label.add_theme_color_override("font_color", Color("#BDD3C6"))
 	meta_row.add_child(_hero_pawn_name_label)
-
-	_round_badge = PanelContainer.new()
-	_round_badge_style = _make_panel_style("#182820", "#3B5949", 5, 1)
-	_round_badge_style.content_margin_left = 6.0
-	_round_badge_style.content_margin_right = 6.0
-	_round_badge_style.content_margin_top = 1.0
-	_round_badge_style.content_margin_bottom = 1.0
-	_round_badge.add_theme_stylebox_override("panel", _round_badge_style)
-	meta_row.add_child(_round_badge)
-
-	_round_label = Label.new()
-	_round_label.text = "ROD. 1"
-	if _bold_font != null:
-		_round_label.add_theme_font_override("font", _bold_font)
-	_round_label.add_theme_font_size_override("font_size", 10)
-	_round_label.add_theme_color_override("font_color", Color("#D8ECE0"))
-	_round_badge.add_child(_round_label)
-
-	_bank_label = Label.new()
-	_bank_label.text = "32C•12H"
-	_bank_label.add_theme_font_size_override("font_size", 11)
-	_bank_label.add_theme_color_override("font_color", Color("#95D5B2"))
-	meta_row.add_child(_bank_label)
+	_round_badge = null
+	_round_label = null
+	_bank_label = null
 
 	var tile_box: PanelContainer = PanelContainer.new()
 	var tile_style: StyleBoxFlat = _make_panel_style("#0B1410", "#263B30", 8, 1)
@@ -393,35 +417,9 @@ func _build_hero_zone(parent: VBoxContainer) -> void:
 	_tile_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tile_box.add_child(_tile_info_label)
 
-	# Micro-ticker compacto colado ao Hero (evita buraco preto dentro das abas!)
-	_ticker_panel = PanelContainer.new()
-	var tk_style: StyleBoxFlat = _make_panel_style("#0B130F", "#2A4033", 7, 1)
-	tk_style.content_margin_left = 8.0
-	tk_style.content_margin_right = 8.0
-	tk_style.content_margin_top = 3.0
-	tk_style.content_margin_bottom = 3.0
-	_ticker_panel.add_theme_stylebox_override("panel", tk_style)
-	hero_vbox.add_child(_ticker_panel)
-
-	var tk_row: HBoxContainer = HBoxContainer.new()
-	tk_row.add_theme_constant_override("separation", 6)
-	_ticker_panel.add_child(tk_row)
-
-	_ticker_hdr_label = Label.new()
-	_ticker_hdr_label.text = "AGORA:"
-	if _bold_font != null:
-		_ticker_hdr_label.add_theme_font_override("font", _bold_font)
-	_ticker_hdr_label.add_theme_font_size_override("font_size", 10)
-	_ticker_hdr_label.add_theme_color_override("font_color", Color("#E9C46A"))
-	tk_row.add_child(_ticker_hdr_label)
-
-	_ticker_label = Label.new()
-	_ticker_label.text = "Partida pronta para começar."
-	_ticker_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ticker_label.clip_text = true
-	_ticker_label.add_theme_font_size_override("font_size", 11)
-	_ticker_label.add_theme_color_override("font_color", Color("#D8E6DD"))
-	tk_row.add_child(_ticker_label)
+	_ticker_panel = null
+	_ticker_hdr_label = null
+	_ticker_label = null
 
 	_mission_bar = PanelContainer.new()
 	_mission_bar.visible = false
@@ -441,9 +439,9 @@ func _build_hero_zone(parent: VBoxContainer) -> void:
 	_mission_bar.add_child(_mission_label)
 
 func _build_tabs_zone(parent: VBoxContainer) -> void:
-	var tabs_bar: HBoxContainer = HBoxContainer.new()
-	tabs_bar.add_theme_constant_override("separation", 6)
-	parent.add_child(tabs_bar)
+	_mobile_tabs_bar = HBoxContainer.new()
+	_mobile_tabs_bar.add_theme_constant_override("separation", 6)
+	parent.add_child(_mobile_tabs_bar)
 
 	_tab_buttons.clear()
 	for i: int in range(2):
@@ -452,20 +450,20 @@ func _build_tabs_zone(parent: VBoxContainer) -> void:
 		t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var tab_idx: int = i
 		t_btn.pressed.connect(func() -> void: _switch_tab(tab_idx))
-		tabs_bar.add_child(t_btn)
+		_mobile_tabs_bar.add_child(t_btn)
 		_tab_buttons.append(t_btn)
 
-	var tab_frame: PanelContainer = PanelContainer.new()
-	tab_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tab_frame.clip_contents = true
+	_mobile_tab_frame = PanelContainer.new()
+	_mobile_tab_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mobile_tab_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mobile_tab_frame.clip_contents = true
 	var tf_style: StyleBoxFlat = _make_panel_style("#131D18", "#273B30", 11, 1)
 	tf_style.content_margin_left = 8.0
 	tf_style.content_margin_right = 8.0
 	tf_style.content_margin_top = 8.0
 	tf_style.content_margin_bottom = 8.0
-	tab_frame.add_theme_stylebox_override("panel", tf_style)
-	parent.add_child(tab_frame)
+	_mobile_tab_frame.add_theme_stylebox_override("panel", tf_style)
+	parent.add_child(_mobile_tab_frame)
 
 	_tab_panels.clear()
 
@@ -473,7 +471,7 @@ func _build_tabs_zone(parent: VBoxContainer) -> void:
 	var players_tab: VBoxContainer = VBoxContainer.new()
 	players_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	players_tab.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tab_frame.add_child(players_tab)
+	_mobile_tab_frame.add_child(players_tab)
 	_tab_panels.append(players_tab)
 
 	var players_scroll: ScrollContainer = ScrollContainer.new()
@@ -494,7 +492,7 @@ func _build_tabs_zone(parent: VBoxContainer) -> void:
 	log_tab.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	log_tab.add_theme_constant_override("separation", 6)
 	log_tab.visible = false
-	tab_frame.add_child(log_tab)
+	_mobile_tab_frame.add_child(log_tab)
 	_tab_panels.append(log_tab)
 
 	var log_filter_row: HBoxContainer = HBoxContainer.new()
@@ -625,7 +623,7 @@ func _build_action_dock_zone(parent: VBoxContainer) -> void:
 	_secondary_action_row.add_theme_constant_override("separation", 6)
 	_human_dock_vbox.add_child(_secondary_action_row)
 
-	var sec_h: float = 44.0
+	var sec_h: float = UIStyleTokens.TOUCH_MIN_HEIGHT
 
 	_btn_trade_open = Button.new()
 	_btn_trade_open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -676,7 +674,7 @@ func _update_responsive_layout() -> void:
 			_mobile_top_panel.offset_left = pad
 			_mobile_top_panel.offset_right = -pad
 			_mobile_top_panel.offset_top = pad
-			top_h = clampf(_mobile_top_panel.get_combined_minimum_size().y, 138.0, vp_size.y * 0.25)
+			top_h = clampf(_mobile_top_panel.get_combined_minimum_size().y, 138.0, vp_size.y * 0.29)
 			_mobile_top_panel.offset_bottom = pad + top_h
 			_mobile_top_panel.custom_minimum_size = Vector2(board_w, 0.0)
 		var board_top: float = pad + top_h + gap
@@ -749,6 +747,8 @@ func _update_responsive_layout() -> void:
 	_layout_event_toast()
 	_layout_spectator_hud()
 	_layout_puzzle_hud()
+	if _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("set_fallback_rect", _last_board_rect)
 	board_layout_updated.emit(_last_board_rect)
 
 func refresh_hud(

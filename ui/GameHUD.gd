@@ -193,6 +193,9 @@ var _deed_secondary_actions_grid: GridContainer
 var _deed_sell_btn: Button
 var _deed_cart_btn: Button
 var _deed_auction_btn: Button
+var _deed_state_pills_row: HFlowContainer = null
+var _deed_pending_confirm_action: String = ""
+var _deed_confirm_deadline_ms: int = 0
 var _deed_footer_panel: PanelContainer
 var _deed_footer_vbox: VBoxContainer
 var _deed_footer_top_row: HBoxContainer
@@ -513,6 +516,44 @@ var _cached_current_tile_name: String = ""
 var _cached_active_turn_name: String = ""
 var _cached_match_active: bool = true
 
+# T7: Painel de Status da Mesa (Rodada, Estação, Casas, Hotéis, Próximo Evento)
+var _status_strip_panel: PanelContainer = null
+var _status_round_label: Label = null
+var _status_season_label: Label = null
+var _status_houses_label: Label = null
+var _status_hotels_label: Label = null
+var _status_next_event_label: Label = null
+
+# T6: Painel Estratégico Expansível
+var _strategic_panel: PanelContainer = null
+var _strategic_toggle_btn: Button = null
+var _strategic_body: VBoxContainer = null
+var _strategic_summary_label: Label = null
+var _strategic_networth_box: VBoxContainer = null
+var _strategic_table_label: Label = null
+var _strategic_objectives_box: VBoxContainer = null
+var _strategic_expanded: bool = false
+var _cached_max_houses_bank: int = 32
+var _cached_max_hotels_bank: int = 12
+var _cached_unmortgage_rate: float = 0.1
+var _cached_free_lots: int = 0
+var _cached_mortgaged_total: int = 0
+var _cached_next_auction_round: int = 0
+var _cached_auction_interval: int = 0
+var _cached_round_limit: int = 0
+var _cached_net_worth_goal: int = 0
+var _cached_monopoly_goal: int = 0
+var _cached_is_market_push: bool = false
+var _cached_team_net_worths: Dictionary = {}
+var _cached_player_net_worths: Dictionary = {}
+var _cached_active_objectives: Array[Dictionary] = []
+
+# T9: Deduplicação de Toasts
+const TOAST_DEDUPE_WINDOW_MS: int = 1500
+var _seen_toast_event_ids: Dictionary[int, int] = {}
+var _recent_toast_keys: Dictionary[String, int] = {}
+var _accepted_toast_count: int = 0
+
 # Modo Espectador + Oráculo do Pampa
 var _spectator_banner: PanelContainer = null
 var _spectator_badge_label: Label = null
@@ -711,6 +752,41 @@ func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
 		_cached_puzzle = {}
 	_refresh_puzzle_hud()
 
+	_cached_houses_left = int(snapshot.get("bank_houses_left", _cached_houses_left))
+	_cached_hotels_left = int(snapshot.get("bank_hotels_left", _cached_hotels_left))
+	_cached_max_houses_bank = maxi(1, int(snapshot.get("max_houses_bank", _cached_max_houses_bank)))
+	_cached_max_hotels_bank = maxi(1, int(snapshot.get("max_hotels_bank", _cached_max_hotels_bank)))
+	_cached_unmortgage_rate = float(snapshot.get("unmortgage_interest_rate", _cached_unmortgage_rate))
+	_cached_free_lots = maxi(0, int(snapshot.get("free_lots", _cached_free_lots)))
+	_cached_mortgaged_total = maxi(0, int(snapshot.get("total_mortgaged_lots", 0)))
+	_cached_next_auction_round = maxi(0, int(snapshot.get("next_auction_round", 0)))
+	_cached_auction_interval = maxi(0, int(snapshot.get("auction_interval_rounds", 0)))
+	_cached_round_limit = maxi(0, int(snapshot.get("round_limit", 0)))
+	_cached_net_worth_goal = maxi(0, int(snapshot.get("net_worth_goal", 0)))
+	_cached_monopoly_goal = maxi(0, int(snapshot.get("monopoly_goal", 0)))
+	_cached_is_market_push = bool(snapshot.get("is_market_push", _cached_is_market_push))
+	var raw_sinfo: Variant = snapshot.get("season_info", {})
+	if raw_sinfo is Dictionary and not (raw_sinfo as Dictionary).is_empty():
+		_cached_season_info = (raw_sinfo as Dictionary).duplicate(true)
+	var raw_tnw: Variant = snapshot.get("team_net_worth", {})
+	if raw_tnw is Dictionary:
+		_cached_team_net_worths = (raw_tnw as Dictionary).duplicate(true)
+	else:
+		_cached_team_net_worths = {}
+	var raw_pnw: Variant = snapshot.get("player_net_worths", {})
+	if raw_pnw is Dictionary:
+		_cached_player_net_worths = (raw_pnw as Dictionary).duplicate(true)
+	else:
+		_cached_player_net_worths = {}
+	_cached_active_objectives.clear()
+	var raw_objs: Variant = snapshot.get("active_objectives", [])
+	if raw_objs is Array:
+		for o_v: Variant in (raw_objs as Array):
+			if o_v is Dictionary:
+				_cached_active_objectives.append((o_v as Dictionary).duplicate(true))
+	_refresh_table_status_strip()
+	_refresh_strategic_panel()
+
 func _get_player_passes_count(player_id: int) -> int:
 	if player_id < 0:
 		return 0
@@ -822,8 +898,9 @@ func _on_core_auction_state_synced(auction_data: Dictionary) -> void:
 	refresh_auction_modal(auction_data, viewer_pid, use_online)
 
 func _on_base_core_turn_state_changed(_state: int, _player_id: int, round_number: int) -> void:
-	if _round_label != null and round_number >= 1:
-		_round_label.text = "Rodada %d" % round_number
+	if round_number >= 1:
+		_cached_turn_round = round_number
+		_refresh_table_status_strip()
 
 func _ready() -> void:
 	layer = 2
@@ -1312,6 +1389,8 @@ func _update_responsive_layout() -> void:
 	_layout_passe_porteira_prompt()
 	_layout_spectator_hud()
 	_layout_puzzle_hud()
+	if _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("set_fallback_rect", _last_board_rect)
 
 	board_layout_updated.emit(_last_board_rect)
 
@@ -2502,9 +2581,301 @@ func _build_ui() -> void:
 	root_vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(root_vbox)
 
+	_build_table_status_strip(root_vbox)
 	_build_hero_zone(root_vbox)
+	_build_strategic_info_panel(root_vbox)
 	_build_tabs_zone(root_vbox)
 	_build_action_dock_zone(root_vbox)
+
+func _build_table_status_strip(parent: VBoxContainer) -> void:
+	_status_strip_panel = PanelContainer.new()
+	var sb: StyleBoxFlat = _make_panel_style("#102018", "#D4AF37", 11, 1)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 8.0
+	_status_strip_panel.add_theme_stylebox_override("panel", sb)
+	parent.add_child(_status_strip_panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	_status_strip_panel.add_child(vb)
+
+	var top_hb: HBoxContainer = HBoxContainer.new()
+	top_hb.add_theme_constant_override("separation", 8)
+	vb.add_child(top_hb)
+
+	_status_round_label = Label.new()
+	_status_round_label.text = "Rodada 1"
+	if _bold_font != null:
+		_status_round_label.add_theme_font_override("font", _bold_font)
+	_status_round_label.add_theme_font_size_override("font_size", _fs(16.5))
+	_status_round_label.add_theme_color_override("font_color", Color("#FFF3C4"))
+	top_hb.add_child(_status_round_label)
+
+	_status_season_label = Label.new()
+	_status_season_label.text = "Clássico"
+	_status_season_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_status_season_label.clip_text = true
+	if _bold_font != null:
+		_status_season_label.add_theme_font_override("font", _bold_font)
+	_status_season_label.add_theme_font_size_override("font_size", _fs(15.5))
+	_status_season_label.add_theme_color_override("font_color", Color("#A7E8BD"))
+	top_hb.add_child(_status_season_label)
+
+	var bot_hb: HBoxContainer = HBoxContainer.new()
+	bot_hb.add_theme_constant_override("separation", 10)
+	vb.add_child(bot_hb)
+
+	_status_houses_label = Label.new()
+	_status_houses_label.text = "🏠 32/32"
+	if _bold_font != null:
+		_status_houses_label.add_theme_font_override("font", _bold_font)
+	_status_houses_label.add_theme_font_size_override("font_size", _fs(16.0))
+	_status_houses_label.add_theme_color_override("font_color", Color("#95D5B2"))
+	bot_hb.add_child(_status_houses_label)
+
+	_status_hotels_label = Label.new()
+	_status_hotels_label.text = "🏨 12/12"
+	if _bold_font != null:
+		_status_hotels_label.add_theme_font_override("font", _bold_font)
+	_status_hotels_label.add_theme_font_size_override("font_size", _fs(16.0))
+	_status_hotels_label.add_theme_color_override("font_color", Color("#95D5B2"))
+	bot_hb.add_child(_status_hotels_label)
+
+	_status_next_event_label = Label.new()
+	_status_next_event_label.text = ""
+	_status_next_event_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_next_event_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_status_next_event_label.clip_text = true
+	_status_next_event_label.add_theme_font_size_override("font_size", _fs(14.5))
+	_status_next_event_label.add_theme_color_override("font_color", Color("#F5CA5C"))
+	bot_hb.add_child(_status_next_event_label)
+
+func _build_strategic_info_panel(parent: VBoxContainer) -> void:
+	_strategic_panel = PanelContainer.new()
+	var sb: StyleBoxFlat = _make_panel_style("#0F1A14", "#355444", 10, 1)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	_strategic_panel.add_theme_stylebox_override("panel", sb)
+	parent.add_child(_strategic_panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	_strategic_panel.add_child(vb)
+
+	_strategic_toggle_btn = Button.new()
+	_strategic_toggle_btn.text = "📊 Painel Estratégico  ▼"
+	_strategic_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_strategic_toggle_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_button_theme(_strategic_toggle_btn, "#15261D", "#1E3629", "#0E1A13", "#3E6350", Color("#E4F2EA"), false, 36.0, _fs(13.0), 8.0, true)
+	_strategic_toggle_btn.pressed.connect(_toggle_strategic_panel)
+	vb.add_child(_strategic_toggle_btn)
+
+	_strategic_body = VBoxContainer.new()
+	_strategic_body.visible = _strategic_expanded
+	_strategic_body.add_theme_constant_override("separation", 6)
+	vb.add_child(_strategic_body)
+
+	_strategic_table_label = Label.new()
+	_strategic_table_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_strategic_table_label.add_theme_font_size_override("font_size", _fs(12.5))
+	_strategic_table_label.add_theme_color_override("font_color", Color("#A7E8BD"))
+	_strategic_body.add_child(_strategic_table_label)
+
+	var nw_hdr: Label = Label.new()
+	nw_hdr.text = "PATRIMÔNIO TOTAL"
+	if _bold_font != null:
+		nw_hdr.add_theme_font_override("font", _bold_font)
+	nw_hdr.add_theme_font_size_override("font_size", _fs(11.0))
+	nw_hdr.add_theme_color_override("font_color", Color("#F5CA5C"))
+	_strategic_body.add_child(nw_hdr)
+
+	_strategic_networth_box = VBoxContainer.new()
+	_strategic_networth_box.add_theme_constant_override("separation", 3)
+	_strategic_body.add_child(_strategic_networth_box)
+
+	var obj_hdr: Label = Label.new()
+	obj_hdr.text = "OBJETIVOS ATIVOS"
+	if _bold_font != null:
+		obj_hdr.add_theme_font_override("font", _bold_font)
+	obj_hdr.add_theme_font_size_override("font_size", _fs(11.0))
+	obj_hdr.add_theme_color_override("font_color", Color("#F5CA5C"))
+	_strategic_body.add_child(obj_hdr)
+
+	_strategic_objectives_box = VBoxContainer.new()
+	_strategic_objectives_box.add_theme_constant_override("separation", 3)
+	_strategic_body.add_child(_strategic_objectives_box)
+
+func _toggle_strategic_panel() -> void:
+	_strategic_expanded = not _strategic_expanded
+	if _strategic_body != null:
+		_strategic_body.visible = _strategic_expanded
+	_refresh_strategic_panel()
+	if _mission_bar != null:
+		var has_m: bool = _mission_label != null and _mission_label.text.strip_edges() != ""
+		_mission_bar.visible = has_m and not _strategic_expanded
+
+func _dict_lookup_int(d: Dictionary, key_int: int, fallback: int = 0) -> int:
+	if d.has(key_int):
+		return int(d[key_int])
+	var key_str: String = str(key_int)
+	if d.has(key_str):
+		return int(d[key_str])
+	return fallback
+
+func _refresh_table_status_strip() -> void:
+	if _status_round_label == null:
+		return
+	var safe_round: int = maxi(1, _cached_turn_round)
+	var round_txt: String = "Rod. %d/%d" % [safe_round, _cached_round_limit] if _cached_round_limit > 0 else "Rodada %d" % safe_round
+	if _cached_is_market_push:
+		round_txt += " ★"
+	_status_round_label.text = round_txt
+	_status_round_label.add_theme_color_override("font_color", Color("#FFE082") if _cached_is_market_push else Color("#FFFDF5"))
+
+	if _status_season_label != null:
+		var s_label: String = str(_cached_season_info.get("label", "")).strip_edges()
+		var s_short: String = str(_cached_season_info.get("short_label", "")).strip_edges()
+		var s_effect: String = str(_cached_season_info.get("effect_desc", "")).strip_edges()
+		var s_id: String = str(_cached_season_info.get("id", ""))
+		var s_icon: String = "☀" if s_id == "VERAO" else ("🍂" if s_id == "OUTONO" else ("❄" if s_id == "INVERNO" else ("🌱" if s_id == "PRIMAVERA" else "⚖")))
+		if s_label != "":
+			_status_season_label.text = "%s %s" % [s_icon, s_label if _status_strip_panel != null and not _is_touch_mode else (s_short if s_short != "" else s_label)]
+			var s_hex: String = str(_cached_season_info.get("color_hex", "#A7E8BD"))
+			_status_season_label.add_theme_color_override("font_color", Color(s_hex) if s_hex != "" else Color("#A7E8BD"))
+			if _status_strip_panel != null and s_effect != "":
+				_status_strip_panel.tooltip_text = "%s: %s" % [s_label, s_effect]
+		else:
+			_status_season_label.text = "Clássico"
+			_status_season_label.add_theme_color_override("font_color", Color("#B7C9BF"))
+
+	if _status_houses_label != null:
+		_status_houses_label.text = "🏠 %d/%d" % [_cached_houses_left, _cached_max_houses_bank]
+		var h_col: Color = Color("#FF6B6B") if _cached_houses_left <= 0 else (Color("#F5CA5C") if _cached_houses_left <= 5 else Color("#95D5B2"))
+		_status_houses_label.add_theme_color_override("font_color", h_col)
+
+	if _status_hotels_label != null:
+		_status_hotels_label.text = "🏨 %d/%d" % [_cached_hotels_left, _cached_max_hotels_bank]
+		var ht_col: Color = Color("#FF6B6B") if _cached_hotels_left <= 0 else (Color("#F5CA5C") if _cached_hotels_left <= 2 else Color("#95D5B2"))
+		_status_hotels_label.add_theme_color_override("font_color", ht_col)
+
+	if _status_next_event_label != null:
+		if _cached_next_auction_round > 0:
+			var diff_r: int = maxi(0, _cached_next_auction_round - safe_round)
+			if diff_r == 0:
+				_status_next_event_label.text = "⚖ Leilão: esta rodada"
+			elif diff_r == 1:
+				_status_next_event_label.text = "⚖ Leilão: próx. rodada"
+			else:
+				_status_next_event_label.text = "⚖ Leilão: Rod. %d" % _cached_next_auction_round
+			_status_next_event_label.add_theme_color_override("font_color", Color("#F5CA5C"))
+		else:
+			_status_next_event_label.text = "⚖ Leilão: Off"
+			_status_next_event_label.add_theme_color_override("font_color", Color("#7F998A"))
+
+func _refresh_strategic_panel() -> void:
+	if _strategic_panel == null or _strategic_toggle_btn == null:
+		return
+	var active_nw: int = 0
+	var active_nw_label: String = "P$ 0"
+	if _cached_is_team_mode:
+		var act_p: Dictionary = _find_cached_player_by_id(_cached_active_pid)
+		var act_tid: int = int(act_p.get("team_id", -1))
+		if act_tid >= 0:
+			active_nw = _dict_lookup_int(_cached_team_net_worths, act_tid, 0)
+			active_nw_label = "%s (Equipe)" % UIStyleTokens.format_pila(active_nw)
+		else:
+			active_nw = _dict_lookup_int(_cached_player_net_worths, _cached_active_pid, 0)
+			active_nw_label = UIStyleTokens.format_pila(active_nw)
+	else:
+		active_nw = _dict_lookup_int(_cached_player_net_worths, _cached_active_pid, 0)
+		active_nw_label = UIStyleTokens.format_pila(active_nw)
+
+	var arrow: String = "▲" if _strategic_expanded else "▼"
+	_strategic_toggle_btn.text = "📊 Patrimônio: %s • Livres: %d  %s" % [active_nw_label, _cached_free_lots, arrow]
+
+	if not _strategic_expanded:
+		return
+
+	if _strategic_table_label != null:
+		var auc_hint: String = (" • Próx. leilão: Rod. %d" % _cached_next_auction_round) if _cached_next_auction_round > 0 else ""
+		_strategic_table_label.text = "Terrenos livres: %d • Hipotecados: %d%s" % [_cached_free_lots, _cached_mortgaged_total, auc_hint]
+
+	if _strategic_networth_box != null:
+		for ch: Node in _strategic_networth_box.get_children():
+			ch.queue_free()
+		if _cached_is_team_mode:
+			var team_buckets: Dictionary[int, Array] = {}
+			var team_order: Array[int] = []
+			for p: Dictionary in _cached_players:
+				var tid: int = int(p.get("team_id", -1))
+				if tid < 0:
+					continue
+				if not team_buckets.has(tid):
+					team_buckets[tid] = []
+					team_order.append(tid)
+				(team_buckets[tid] as Array).append(p)
+			team_order.sort_custom(func(a: int, b: int) -> bool:
+				return _dict_lookup_int(_cached_team_net_worths, a, 0) > _dict_lookup_int(_cached_team_net_worths, b, 0)
+			)
+			for tid: int in team_order:
+				var members: Array = team_buckets[tid]
+				if members.is_empty():
+					continue
+				var t_name: String = str((members[0] as Dictionary).get("team_name", "Equipe %d" % (tid + 1)))
+				var t_nw: int = _dict_lookup_int(_cached_team_net_worths, tid, 0)
+				var mem_parts: Array[String] = []
+				for mv: Variant in members:
+					var mp: Dictionary = mv as Dictionary
+					var mpid: int = int(mp.get("id", -1))
+					var mnw: int = _dict_lookup_int(_cached_player_net_worths, mpid, 0)
+					var mname: String = "%s [BOT]" % str(mp.get("name", "")) if bool(mp.get("is_bot", false)) else str(mp.get("name", ""))
+					mem_parts.append("%s: %s" % [mname, UIStyleTokens.format_pila(mnw)])
+				var lbl: Label = Label.new()
+				lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				lbl.text = "• %s: %s (%s)" % [t_name, UIStyleTokens.format_pila(t_nw), " | ".join(mem_parts)]
+				lbl.add_theme_font_size_override("font_size", _fs(12.0))
+				lbl.add_theme_color_override("font_color", Color("#E4F2EA"))
+				_strategic_networth_box.add_child(lbl)
+		else:
+			var rank_rows: Array[Dictionary] = []
+			for p: Dictionary in _cached_players:
+				var p_id: int = int(p.get("id", -1))
+				if p_id < 0:
+					continue
+				rank_rows.append({
+					"name": "%s [BOT]" % str(p.get("name", "")) if bool(p.get("is_bot", false)) else str(p.get("name", "")),
+					"nw": _dict_lookup_int(_cached_player_net_worths, p_id, 0),
+					"bankrupt": bool(p.get("bankrupt", false))
+				})
+			rank_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return int(a["nw"]) > int(b["nw"])
+			)
+			for idx: int in range(rank_rows.size()):
+				var rr: Dictionary = rank_rows[idx]
+				var lbl: Label = Label.new()
+				lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				var suffix: String = " (FALIDO)" if bool(rr["bankrupt"]) else ""
+				lbl.text = "%dº %s — %s%s" % [idx + 1, str(rr["name"]), UIStyleTokens.format_pila(int(rr["nw"])), suffix]
+				lbl.add_theme_font_size_override("font_size", _fs(12.0))
+				lbl.add_theme_color_override("font_color", Color("#8FA398") if bool(rr["bankrupt"]) else Color("#E4F2EA"))
+				_strategic_networth_box.add_child(lbl)
+
+	if _strategic_objectives_box != null:
+		for ch: Node in _strategic_objectives_box.get_children():
+			ch.queue_free()
+		for obj: Dictionary in _cached_active_objectives:
+			var lbl: Label = Label.new()
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			var mark: String = "✓ " if bool(obj.get("completed", false)) else "• "
+			lbl.text = "%s%s: %s" % [mark, str(obj.get("label", "")), str(obj.get("detail", ""))]
+			lbl.add_theme_font_size_override("font_size", _fs(12.0))
+			lbl.add_theme_color_override("font_color", Color("#B7FFD6") if bool(obj.get("completed", false)) else Color("#D8ECE0"))
+			_strategic_objectives_box.add_child(lbl)
 
 func _build_hero_zone(parent: VBoxContainer) -> void:
 	_status_card = PanelContainer.new()
@@ -2621,33 +2992,9 @@ func _build_hero_zone(parent: VBoxContainer) -> void:
 	_hero_pawn_name_label.add_theme_font_size_override("font_size", _fs(11.0))
 	_hero_pawn_name_label.add_theme_color_override("font_color", Color("#BDD3C6"))
 	meta_row.add_child(_hero_pawn_name_label)
-
-	_round_badge = PanelContainer.new()
-	_round_badge.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_round_badge.tooltip_text = "Rodada atual da partida (avança quando todos os ativos completam sua vez)"
-	_round_badge_style = _make_panel_style("#182820", "#3B5949", 6, 1)
-	_round_badge_style.content_margin_left = 7.0
-	_round_badge_style.content_margin_right = 7.0
-	_round_badge_style.content_margin_top = 2.0
-	_round_badge_style.content_margin_bottom = 2.0
-	_round_badge.add_theme_stylebox_override("panel", _round_badge_style)
-	meta_row.add_child(_round_badge)
-
-	_round_label = Label.new()
-	_round_label.text = "ROD. 1"
-	if _bold_font != null:
-		_round_label.add_theme_font_override("font", _bold_font)
-	_round_label.add_theme_font_size_override("font_size", _fs(10.0))
-	_round_label.add_theme_color_override("font_color", Color("#D8ECE0"))
-	_round_badge.add_child(_round_label)
-
-	_bank_label = Label.new()
-	_bank_label.text = "32C • 12H"
-	_bank_label.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_bank_label.tooltip_text = "Estoque do Banco: Casas e Hotéis disponíveis"
-	_bank_label.add_theme_font_size_override("font_size", _fs(11.0))
-	_bank_label.add_theme_color_override("font_color", Color("#95D5B2"))
-	meta_row.add_child(_bank_label)
+	_round_badge = null
+	_round_label = null
+	_bank_label = null
 
 	# Faixa rebaixada do resumo da casa atual
 	var tile_box: PanelContainer = PanelContainer.new()
@@ -3346,7 +3693,7 @@ func _build_deed_modal() -> void:
 	b_left_vbox.add_child(_deed_banner_title_label)
 
 	_deed_close_top_btn = Button.new()
-	_deed_close_top_btn.text = "[ESC]"
+	_deed_close_top_btn.text = "Voltar" if _is_touch_mode else "[ESC]"
 	_deed_close_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_deed_close_top_btn.pressed.connect(hide_deed_modal)
 	b_hbox.add_child(_deed_close_top_btn)
@@ -3627,8 +3974,14 @@ func _build_deed_modal() -> void:
 	_deed_sell_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_button_theme(_deed_sell_btn, "#3D2724", "#553631", "#2B1B19", "#C46E5F", Color.WHITE, false, sec_act_h, sec_act_fs, 8.0, true)
 	_deed_sell_btn.pressed.connect(func() -> void:
-		if _deed_open_tile_idx >= 0:
-			sell_building_pressed.emit(_deed_open_tile_idx)
+		if _deed_open_tile_idx < 0:
+			return
+		var orig_lbl: String = _deed_sell_btn.text
+		if orig_lbl != "Confirmar demolição?":
+			_request_deed_confirm_action("sell", _deed_sell_btn, "Confirmar demolição?")
+			return
+		_deed_pending_confirm_action = ""
+		sell_building_pressed.emit(_deed_open_tile_idx)
 	)
 	_deed_secondary_actions_grid.add_child(_deed_sell_btn)
 
@@ -3651,8 +4004,13 @@ func _build_deed_modal() -> void:
 	_apply_button_theme(_deed_auction_btn, "#3C2D16", "#543F1F", "#2B2010", "#F5CA5C", Color("#FFF3C4"), false, sec_act_h, sec_act_fs, 8.0, true)
 	_deed_auction_btn.pressed.connect(func() -> void:
 		var auc_idx: int = _deed_open_tile_idx
-		if auc_idx >= 0:
-			auction_owned_requested.emit(auc_idx)
+		if auc_idx < 0:
+			return
+		if _deed_auction_btn.text != "Confirmar leilão?":
+			_request_deed_confirm_action("auction", _deed_auction_btn, "Confirmar leilão?")
+			return
+		_deed_pending_confirm_action = ""
+		auction_owned_requested.emit(auc_idx)
 	)
 	_deed_secondary_actions_grid.add_child(_deed_auction_btn)
 
@@ -3743,8 +4101,13 @@ func _build_deed_modal() -> void:
 	_deed_mortgage_btn.text = "Hipotecar"
 	_deed_mortgage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deed_mortgage_btn.pressed.connect(func() -> void:
-		if _deed_open_tile_idx >= 0:
-			mortgage_pressed.emit(_deed_open_tile_idx)
+		if _deed_open_tile_idx < 0:
+			return
+		if not _deed_sim_is_mortgaged and _deed_mortgage_btn.text != "Confirmar hipoteca?":
+			_request_deed_confirm_action("mortgage", _deed_mortgage_btn, "Confirmar hipoteca?")
+			return
+		_deed_pending_confirm_action = ""
+		mortgage_pressed.emit(_deed_open_tile_idx)
 	)
 	_deed_footer_sub_row.add_child(_deed_mortgage_btn)
 
@@ -4038,10 +4401,19 @@ func _emit_tactical_ping(ping_type: String) -> void:
 func _deeds_spacing_init(vb: VBoxContainer, sep: int) -> void:
 	vb.add_theme_constant_override("separation", sep)
 
+func _request_deed_confirm_action(action_key: String, btn: Button, confirm_label: String) -> void:
+	_deed_pending_confirm_action = action_key
+	_deed_confirm_deadline_ms = Time.get_ticks_msec() + 4000
+	if btn != null:
+		btn.text = confirm_label
+		btn.add_theme_color_override("font_color", Color("#FFE5E5"))
+
 func hide_deed_modal() -> void:
 	_deed_open_tile_idx = -1
 	_deed_primary_mode = ""
 	_deed_trade_action_mode = ""
+	_deed_pending_confirm_action = ""
+	_deed_confirm_deadline_ms = 0
 	_deed_is_read_only_spectator = false
 	_deed_can_spectator_ping = false
 	_deed_sim_levels.clear()
@@ -4063,8 +4435,10 @@ func _add_deed_kv_row(label_text: String, value_text: String, highlight: bool = 
 		return
 	var row: HBoxContainer = HBoxContainer.new()
 	var k_lbl: Label = Label.new()
-	k_lbl.text = label_text
+	k_lbl.text = ("▶ %s" % label_text) if highlight else label_text
 	k_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if highlight and _bold_font != null:
+		k_lbl.add_theme_font_override("font", _bold_font)
 	k_lbl.add_theme_font_size_override("font_size", _fs(13.5))
 	k_lbl.add_theme_color_override("font_color", Color("#F3C969") if highlight else Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 	row.add_child(k_lbl)
@@ -4077,7 +4451,18 @@ func _add_deed_kv_row(label_text: String, value_text: String, highlight: bool = 
 	v_lbl.add_theme_font_size_override("font_size", _fs(13.5))
 	v_lbl.add_theme_color_override("font_color", Color("#A8FF78") if highlight else value_color)
 	row.add_child(v_lbl)
-	target_box.add_child(row)
+	if highlight:
+		var pill_wrap: PanelContainer = PanelContainer.new()
+		var hl_sb: StyleBoxFlat = _make_panel_style("#182E22", "#52B788", 7, 1)
+		hl_sb.content_margin_left = 8.0
+		hl_sb.content_margin_right = 8.0
+		hl_sb.content_margin_top = 3.0
+		hl_sb.content_margin_bottom = 3.0
+		pill_wrap.add_theme_stylebox_override("panel", hl_sb)
+		pill_wrap.add_child(row)
+		target_box.add_child(pill_wrap)
+	else:
+		target_box.add_child(row)
 
 func show_deed_modal(info: Dictionary) -> void:
 	if _deed_overlay == null:
@@ -4088,8 +4473,12 @@ func show_deed_modal(info: Dictionary) -> void:
 		for child: Node in target_box.get_children():
 			child.queue_free()
 	_deed_body_art = null
+	_deed_pending_confirm_action = ""
+	_deed_confirm_deadline_ms = 0
 
 	var is_mobile: bool = _is_mobile_deed_ui()
+	if _deed_close_top_btn != null:
+		_deed_close_top_btn.text = "Voltar" if (is_mobile or _is_touch_mode) else "[ESC]"
 	var tile: Dictionary = info.get("tile", {})
 	var tile_type: String = str(tile.get("type", ""))
 	var tile_name: String = str(tile.get("name", "Casa"))
@@ -4130,12 +4519,33 @@ func show_deed_modal(info: Dictionary) -> void:
 		if is_owned:
 			var hdr_owner_name: String = str(info.get("owner_name", "-"))
 			var hdr_owner_pawn: String = str(info.get("owner_pawn", ""))
+			var hdr_owner_team: String = str(info.get("owner_team_name", ""))
 			var hdr_owner_str: String = "%s (%s)" % [hdr_owner_name, hdr_owner_pawn] if hdr_owner_pawn != "" else hdr_owner_name
+			if hdr_owner_team != "":
+				hdr_owner_str += " • %s" % hdr_owner_team
 			_deed_owner_header_label.text = "Proprietário: %s" % hdr_owner_str
 		elif tile_type == "PROPERTY" or tile_type == "COMPANY":
 			_deed_owner_header_label.text = "Disponível no Banco"
 		else:
 			_deed_owner_header_label.text = "Casa Especial do Tabuleiro"
+
+	if target_box != null and (tile_type == "PROPERTY" or tile_type == "COMPANY"):
+		var pills_flow: HFlowContainer = HFlowContainer.new()
+		pills_flow.add_theme_constant_override("h_separation", 6)
+		pills_flow.add_theme_constant_override("v_separation", 6)
+		target_box.add_child(pills_flow)
+		var g_ow: int = int(info.get("group_owned_count", 0))
+		var g_tot: int = int(info.get("group_total_count", 0))
+		if is_mortgaged:
+			pills_flow.add_child(_make_status_pill("HIPOTECADA", "#4A1E22", "#FF6B6B", Color("#FFD0D0")))
+		if has_monopoly:
+			pills_flow.add_child(_make_status_pill("★ MONOPÓLIO (%d/%d)" % [g_ow, maxi(1, g_tot)], "#3A2F12", "#F5CA5C", Color("#FFF3C4")))
+		elif tile_type == "PROPERTY" and g_tot > 0:
+			pills_flow.add_child(_make_status_pill("GRUPO %d/%d" % [g_ow, g_tot], "#16261E", "#3D5C4B", Color("#C9DFD2")))
+		if building_lvl >= 5:
+			pills_flow.add_child(_make_status_pill("🏨 ESTÂNCIA", "#52161E", "#F5CA5C", Color("#FFE89E")))
+		elif building_lvl > 0:
+			pills_flow.add_child(_make_status_pill("🏠 %d CASA(S)" % building_lvl, "#163D2C", "#52B788", Color("#B7FFD6")))
 
 	var art_tex: Texture2D = _try_load_deed_art(str(tile.get("art_id", "")))
 	var art_modulate: Color = Color(0.70, 0.70, 0.70, 0.45) if is_mortgaged else Color.WHITE
@@ -4234,8 +4644,9 @@ func show_deed_modal(info: Dictionary) -> void:
 		var cost_lbl_text: String = UIStyleTokens.format_pila(eff_house_cost)
 		if eff_house_cost < house_cost:
 			cost_lbl_text = "%s (Outono -20%%; base %s)" % [UIStyleTokens.format_pila(eff_house_cost), UIStyleTokens.format_pila(house_cost)]
+		var unmort_pct: int = roundi(float(info.get("unmortgage_interest_rate", _cached_unmortgage_rate)) * 100.0)
 		_add_deed_kv_row("Custo de Construção (Casa/Estância)", cost_lbl_text)
-		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [UIStyleTokens.format_pila(mortgage_val), UIStyleTokens.format_pila(redeem_cost)])
+		_add_deed_kv_row("Hipoteca / Desipoteca (+%d%%)" % unmort_pct, "%s  /  %s" % [UIStyleTokens.format_pila(mortgage_val), UIStyleTokens.format_pila(redeem_cost)])
 		if target_box != null:
 			target_box.add_child(HSeparator.new())
 		_add_deed_ownership_rows(info)
@@ -4301,9 +4712,10 @@ func show_deed_modal(info: Dictionary) -> void:
 		if _deed_kpi_group_val != null:
 			_deed_kpi_group_val.text = "Cia"
 
+		var unmort_pct_c: int = roundi(float(info.get("unmortgage_interest_rate", _cached_unmortgage_rate)) * 100.0)
 		_add_deed_kv_row("Preço de Compra", UIStyleTokens.format_pila(price))
-		_add_deed_kv_row("Regra de Aluguel", "%dx soma dos dados" % mult)
-		_add_deed_kv_row("Hipoteca / Desipoteca (+10%)", "%s  /  %s" % [UIStyleTokens.format_pila(mortgage_val), UIStyleTokens.format_pila(redeem_cost)])
+		_add_deed_kv_row("Regra de Aluguel", "%dx soma dos dados" % mult, is_owned and not is_mortgaged)
+		_add_deed_kv_row("Hipoteca / Desipoteca (+%d%%)" % unmort_pct_c, "%s  /  %s" % [UIStyleTokens.format_pila(mortgage_val), UIStyleTokens.format_pila(redeem_cost)])
 		if target_box != null:
 			target_box.add_child(HSeparator.new())
 		_add_deed_ownership_rows(info)
@@ -9810,20 +10222,25 @@ func _build_portfolio_modal() -> void:
 	_portfolio_debt_label.add_theme_color_override("font_color", Color("#FFD6DD"))
 	_portfolio_debt_banner.add_child(_portfolio_debt_label)
 
-	var filter_row: HBoxContainer = HBoxContainer.new()
-	filter_row.add_theme_constant_override("separation", 6)
+	var filter_row: HFlowContainer = HFlowContainer.new()
+	filter_row.add_theme_constant_override("h_separation", 6)
+	filter_row.add_theme_constant_override("v_separation", 6)
 	body_vb.add_child(filter_row)
 	_portfolio_filter_btns.clear()
 	var filter_specs: Array[Array] = [
 		["all", "Todas"],
-		["mortgageable", "Hipotecáveis"],
-		["mortgaged", "Hipotecadas"]
+		["mine", "Minhas"],
+		["team", "Equipe"],
+		["mortgaged", "Hipotecadas"],
+		["free", "Livres"]
 	]
 	for spec: Array in filter_specs:
 		var f_key: String = str(spec[0])
 		var f_btn: Button = Button.new()
 		f_btn.text = str(spec[1])
 		f_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if _is_touch_mode:
+			f_btn.custom_minimum_size = Vector2(0.0, UIStyleTokens.TOUCH_MIN_HEIGHT)
 		f_btn.pressed.connect(func() -> void: _set_portfolio_filter(f_key))
 		filter_row.add_child(f_btn)
 		_portfolio_filter_btns[f_key] = f_btn
@@ -9958,23 +10375,58 @@ func _render_portfolio_modal_contents() -> void:
 		if show_debt:
 			_portfolio_debt_label.text = "DÍVIDA: -%s • Máximo liquidável em bens: %s (use os botões abaixo)" % [_format_brl(absi(money)), _format_brl(max_liq)]
 
+	var free_entries: Array[Dictionary] = []
+	for t_idx: int in range(_cached_tiles.size()):
+		var t_def: Dictionary = _cached_tiles[t_idx]
+		var t_type: String = str(t_def.get("type", ""))
+		if (t_type == "PROPERTY" or t_type == "COMPANY") and not _cached_owners_map.has(t_idx):
+			var g_lbl: String = str(t_def.get("group", ""))
+			if g_lbl == "":
+				g_lbl = "Companhia" if t_type == "COMPANY" else "Outros"
+			var col_hex: String = str(t_def.get("color", ""))
+			if col_hex == "":
+				col_hex = "#4EA8DE" if t_type == "COMPANY" else "#365C4E"
+			var price_v: int = int(t_def.get("price", 0))
+			free_entries.append({
+				"tile_index": t_idx,
+				"name": str(t_def.get("name", "Lote %d" % t_idx)),
+				"group": g_lbl,
+				"color_hex": col_hex,
+				"price": price_v,
+				"mortgage_value": int(t_def.get("mortgage", floori(float(price_v) * 0.5))),
+				"tile_type": t_type
+			})
+
 	var count_all: int = deeds.size()
+	var count_mine: int = 0
+	var count_team: int = deeds.size()
 	var count_mortgaged: int = 0
-	var count_mortgageable: int = 0
+	var count_free: int = free_entries.size()
 	for d_item: Variant in deeds:
 		if d_item is Dictionary:
 			var dd: Dictionary = d_item
+			if int(dd.get("owner_id", info_pid)) == info_pid:
+				count_mine += 1
 			if bool(dd.get("is_mortgaged", false)):
 				count_mortgaged += 1
-			else:
-				count_mortgageable += 1
+
+	if _portfolio_filter == "team" and not _cached_is_team_mode:
+		_portfolio_filter = "all"
+	if _portfolio_filter == "mortgageable":
+		_portfolio_filter = "all"
 
 	if _portfolio_filter_btns.has("all"):
 		_portfolio_filter_btns["all"].text = "Todas (%d)" % count_all
-	if _portfolio_filter_btns.has("mortgageable"):
-		_portfolio_filter_btns["mortgageable"].text = "Hipotecáveis (%d)" % count_mortgageable
+	if _portfolio_filter_btns.has("mine"):
+		_portfolio_filter_btns["mine"].visible = _cached_is_team_mode
+		_portfolio_filter_btns["mine"].text = "Minhas (%d)" % count_mine
+	if _portfolio_filter_btns.has("team"):
+		_portfolio_filter_btns["team"].visible = _cached_is_team_mode
+		_portfolio_filter_btns["team"].text = "Equipe (%d)" % count_team
 	if _portfolio_filter_btns.has("mortgaged"):
 		_portfolio_filter_btns["mortgaged"].text = "Hipotecadas (%d)" % count_mortgaged
+	if _portfolio_filter_btns.has("free"):
+		_portfolio_filter_btns["free"].text = "Livres (%d)" % count_free
 	for f_key: String in _portfolio_filter_btns.keys():
 		_style_seg_btn(_portfolio_filter_btns[f_key], f_key == _portfolio_filter)
 
@@ -10003,134 +10455,247 @@ func _render_portfolio_modal_contents() -> void:
 		badge.add_child(b_lbl)
 		_portfolio_monopoly_box.add_child(badge)
 
+	var group_total_counts: Dictionary[String, int] = {}
+	for t_def2: Dictionary in _cached_tiles:
+		var g2: String = str(t_def2.get("group", ""))
+		if g2 != "":
+			group_total_counts[g2] = int(group_total_counts.get(g2, 0)) + 1
+
 	var shown_count: int = 0
-	for d_entry: Variant in deeds:
-		if not (d_entry is Dictionary):
-			continue
-		var d: Dictionary = d_entry
-		var tid: int = int(d.get("tile_index", -1))
-		var d_name: String = str(d.get("name", "Propriedade"))
-		var d_hex: String = str(d.get("color_hex", "#4EA8DE"))
-		var d_group: String = str(d.get("group", ""))
-		var b_lvl: int = int(d.get("building_level", 0))
-		var is_mort: bool = bool(d.get("is_mortgaged", false))
-		var has_mono: bool = bool(d.get("has_monopoly", false))
-		var rent_txt: String = str(d.get("rent_text", ""))
+	if _portfolio_filter == "free":
+		var free_groups_order: Array[String] = []
+		var free_buckets: Dictionary[String, Array] = {}
+		for fe: Dictionary in free_entries:
+			var fg: String = str(fe.get("group", "Outros"))
+			if not free_buckets.has(fg):
+				free_buckets[fg] = []
+				free_groups_order.append(fg)
+			(free_buckets[fg] as Array).append(fe)
 
-		if _portfolio_filter == "mortgaged" and not is_mort:
-			continue
-		if _portfolio_filter == "mortgageable" and is_mort:
-			continue
-		shown_count += 1
+		for fg: String in free_groups_order:
+			var bucket: Array = free_buckets[fg]
+			if bucket.is_empty():
+				continue
+			var g_hex: String = str((bucket[0] as Dictionary).get("color_hex", "#4EA8DE"))
+			var g_hdr_lbl: Label = Label.new()
+			g_hdr_lbl.text = "%s • %d livre(s)" % [fg.replace("_", " "), bucket.size()]
+			if _bold_font != null:
+				g_hdr_lbl.add_theme_font_override("font", _bold_font)
+			g_hdr_lbl.add_theme_font_size_override("font_size", _fs(11.5))
+			g_hdr_lbl.add_theme_color_override("font_color", Color(g_hex).lightened(0.25))
+			_portfolio_list_box.add_child(g_hdr_lbl)
 
-		var row_card: PanelContainer = PanelContainer.new()
-		var rc_sb: StyleBoxFlat = _make_panel_style("#16231C" if not is_mort else "#23191B", "#F5CA5C" if has_mono else "#283D32", 10, 2 if has_mono else 1)
-		rc_sb.border_width_left = 9
-		rc_sb.border_color = Color(d_hex)
-		rc_sb.content_margin_left = 12.0
-		rc_sb.content_margin_right = 12.0
-		rc_sb.content_margin_top = 8.0
-		rc_sb.content_margin_bottom = 8.0
-		row_card.add_theme_stylebox_override("panel", rc_sb)
-		row_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		var tile_ref: int = tid
-		UIStyleTokens.bind_tap_callback(row_card, func() -> void:
-			if tile_ref >= 0:
-				hide_player_portfolio_modal()
-				inspect_tile_requested.emit(tile_ref)
-		)
-		_portfolio_list_box.add_child(row_card)
+			for fe_v: Variant in bucket:
+				var fe: Dictionary = fe_v as Dictionary
+				shown_count += 1
+				var f_tid: int = int(fe.get("tile_index", -1))
+				var free_card: PanelContainer = PanelContainer.new()
+				var fc_sb: StyleBoxFlat = _make_panel_style("#12201A", "#2D473A", 10, 1)
+				fc_sb.border_width_left = 9
+				fc_sb.border_color = Color(g_hex)
+				fc_sb.content_margin_left = 12.0
+				fc_sb.content_margin_right = 12.0
+				fc_sb.content_margin_top = 8.0
+				fc_sb.content_margin_bottom = 8.0
+				free_card.add_theme_stylebox_override("panel", fc_sb)
+				if _is_touch_mode:
+					free_card.custom_minimum_size = Vector2(0.0, UIStyleTokens.TOUCH_MIN_HEIGHT)
+				free_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				var free_ref: int = f_tid
+				UIStyleTokens.bind_tap_callback(free_card, func() -> void:
+					if free_ref >= 0:
+						hide_player_portfolio_modal()
+						inspect_tile_requested.emit(free_ref)
+				)
+				_portfolio_list_box.add_child(free_card)
 
-		var row_vb: VBoxContainer = VBoxContainer.new()
-		row_vb.add_theme_constant_override("separation", 6)
-		row_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row_card.add_child(row_vb)
+				var f_hb: HBoxContainer = HBoxContainer.new()
+				f_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				f_hb.add_theme_constant_override("separation", 10)
+				free_card.add_child(f_hb)
 
-		var r_hb: HBoxContainer = HBoxContainer.new()
-		r_hb.add_theme_constant_override("separation", 10)
-		r_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		r_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row_vb.add_child(r_hb)
+				var f_name: Label = Label.new()
+				f_name.text = str(fe.get("name", "Lote"))
+				f_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				f_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				if _bold_font != null:
+					f_name.add_theme_font_override("font", _bold_font)
+				f_name.add_theme_font_size_override("font_size", _fs(13.5))
+				f_name.add_theme_color_override("font_color", Color("#FFFDF5"))
+				f_hb.add_child(f_name)
 
-		var left_vb: VBoxContainer = VBoxContainer.new()
-		left_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		left_vb.add_theme_constant_override("separation", 2)
-		left_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		r_hb.add_child(left_vb)
+				var f_price: Label = Label.new()
+				f_price.text = "%s • Hip. %s" % [UIStyleTokens.format_pila(int(fe.get("price", 0))), UIStyleTokens.format_pila(int(fe.get("mortgage_value", 0)))]
+				f_price.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				f_price.add_theme_font_size_override("font_size", _fs(12.0))
+				f_price.add_theme_color_override("font_color", Color("#7BF1A8"))
+				f_hb.add_child(f_price)
+	else:
+		var grouped_order: Array[String] = []
+		var grouped_deeds: Dictionary[String, Array] = {}
+		var group_owned_cnt: Dictionary[String, int] = {}
+		for d_entry: Variant in deeds:
+			if not (d_entry is Dictionary):
+				continue
+			var d: Dictionary = d_entry
+			var d_group_key: String = str(d.get("group", "Outros"))
+			if d_group_key == "":
+				d_group_key = "Outros"
+			group_owned_cnt[d_group_key] = int(group_owned_cnt.get(d_group_key, 0)) + 1
+			var is_mort: bool = bool(d.get("is_mortgaged", false))
+			var d_owner_id: int = int(d.get("owner_id", info_pid))
+			if _portfolio_filter == "mortgaged" and not is_mort:
+				continue
+			if _portfolio_filter == "mine" and d_owner_id != info_pid:
+				continue
+			if not grouped_deeds.has(d_group_key):
+				grouped_deeds[d_group_key] = []
+				grouped_order.append(d_group_key)
+			(grouped_deeds[d_group_key] as Array).append(d)
 
-		var title_lbl: Label = Label.new()
-		title_lbl.text = d_name
-		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if _bold_font != null:
-			title_lbl.add_theme_font_override("font", _bold_font)
-		title_lbl.add_theme_font_size_override("font_size", _fs(13.5))
-		title_lbl.add_theme_color_override("font_color", Color("#C9A5A8") if is_mort else Color("#FFFDF5"))
-		left_vb.add_child(title_lbl)
+		for g_key: String in grouped_order:
+			var g_list: Array = grouped_deeds[g_key]
+			if g_list.is_empty():
+				continue
+			g_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return int(a.get("tile_index", 0)) < int(b.get("tile_index", 0))
+			)
+			var g_col_hex: String = str((g_list[0] as Dictionary).get("color_hex", "#4EA8DE"))
+			var g_tot: int = int(group_total_counts.get(g_key, g_list.size()))
+			var g_ow: int = int(group_owned_cnt.get(g_key, g_list.size()))
+			var g_hdr: Label = Label.new()
+			var mono_mark: String = " ★ MONOPÓLIO" if bool((g_list[0] as Dictionary).get("has_monopoly", false)) else ""
+			g_hdr.text = "%s (%d/%d)%s" % [g_key.replace("_", " "), g_ow, maxi(1, g_tot), mono_mark]
+			if _bold_font != null:
+				g_hdr.add_theme_font_override("font", _bold_font)
+			g_hdr.add_theme_font_size_override("font_size", _fs(11.5))
+			g_hdr.add_theme_color_override("font_color", Color("#F5CA5C") if mono_mark != "" else Color(g_col_hex).lightened(0.25))
+			_portfolio_list_box.add_child(g_hdr)
 
-		var sub_parts: Array[String] = []
-		if d_group != "":
-			sub_parts.append(d_group)
-		if rent_txt != "":
-			sub_parts.append(rent_txt)
-		var sub_lbl: Label = Label.new()
-		sub_lbl.text = " • ".join(sub_parts)
-		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sub_lbl.add_theme_font_size_override("font_size", _fs(11.5))
-		sub_lbl.add_theme_color_override("font_color", Color("#9CB6A7"))
-		left_vb.add_child(sub_lbl)
+			for d_item_v: Variant in g_list:
+				var d: Dictionary = d_item_v as Dictionary
+				var tid: int = int(d.get("tile_index", -1))
+				var d_name: String = str(d.get("name", "Propriedade"))
+				var d_hex: String = str(d.get("color_hex", "#4EA8DE"))
+				var d_group: String = str(d.get("group", ""))
+				var b_lvl: int = int(d.get("building_level", 0))
+				var is_mort: bool = bool(d.get("is_mortgaged", false))
+				var has_mono: bool = bool(d.get("has_monopoly", false))
+				var rent_txt: String = str(d.get("rent_text", ""))
+				shown_count += 1
 
-		var status_hb: HBoxContainer = HBoxContainer.new()
-		status_hb.add_theme_constant_override("separation", 6)
-		status_hb.alignment = BoxContainer.ALIGNMENT_END
-		status_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		r_hb.add_child(status_hb)
+				var row_card: PanelContainer = PanelContainer.new()
+				var rc_sb: StyleBoxFlat = _make_panel_style("#16231C" if not is_mort else "#23191B", "#F5CA5C" if has_mono else "#283D32", 10, 2 if has_mono else 1)
+				rc_sb.border_width_left = 9
+				rc_sb.border_color = Color(d_hex)
+				rc_sb.content_margin_left = 12.0
+				rc_sb.content_margin_right = 12.0
+				rc_sb.content_margin_top = 8.0
+				rc_sb.content_margin_bottom = 8.0
+				row_card.add_theme_stylebox_override("panel", rc_sb)
+				if _is_touch_mode:
+					row_card.custom_minimum_size = Vector2(0.0, UIStyleTokens.TOUCH_MIN_HEIGHT)
+				row_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				var tile_ref: int = tid
+				UIStyleTokens.bind_tap_callback(row_card, func() -> void:
+					if tile_ref >= 0:
+						hide_player_portfolio_modal()
+						inspect_tile_requested.emit(tile_ref)
+				)
+				_portfolio_list_box.add_child(row_card)
 
-		if is_mort:
-			status_hb.add_child(_make_status_pill("HIPOTECADA", "#4A1E22", "#FF6B6B", Color("#FFD0D0")))
-		elif b_lvl >= 5:
-			status_hb.add_child(_make_status_pill("HOTEL", "#52161E", "#F5CA5C", Color("#FFE89E")))
-		elif b_lvl > 0:
-			var c_txt: String = "1 CASA" if b_lvl == 1 else "%d CASAS" % b_lvl
-			status_hb.add_child(_make_status_pill(c_txt, "#163D2C", "#52B788", Color("#B7FFD6")))
-		elif has_mono:
-			status_hb.add_child(_make_status_pill("★ 2×", "#3A2F12", "#F5CA5C", Color("#FFF3C4")))
-		else:
-			status_hb.add_child(_make_status_pill("TERRENO" if str(d.get("tile_type", "")) == "PROPERTY" else "CIA", "#192620", "#355043", Color("#B5C9BD")))
+				var row_vb: VBoxContainer = VBoxContainer.new()
+				row_vb.add_theme_constant_override("separation", 6)
+				row_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				row_card.add_child(row_vb)
 
-		if is_mort:
-			var port_cd: int = _get_fim_de_safra_countdown(tid)
-			if port_cd >= 0:
-				row_vb.add_child(_make_fim_de_safra_warning(port_cd))
+				var r_hb: HBoxContainer = HBoxContainer.new()
+				r_hb.add_theme_constant_override("separation", 10)
+				r_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+				r_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				row_vb.add_child(r_hb)
 
-		if can_manage_owner:
-			var can_sell: bool = bool(d.get("can_sell_building", false))
-			var can_mort: bool = bool(d.get("can_mortgage", false))
-			if can_sell or can_mort:
-				var q_row: HBoxContainer = HBoxContainer.new()
-				q_row.add_theme_constant_override("separation", 6)
-				row_vb.add_child(q_row)
-				var q_h: float = _bh(30.0)
-				var q_fs: int = _fs(11.5)
-				if can_sell:
-					var q_sell: Button = Button.new()
-					q_sell.text = str(d.get("sell_building_label", "-Casa"))
-					q_sell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					_apply_button_theme(q_sell, "#3D2724", "#553631", "#2B1B19", "#C46E5F", Color.WHITE, false, q_h, q_fs, 8.0, true)
-					q_sell.pressed.connect(func() -> void: sell_building_pressed.emit(tile_ref))
-					q_row.add_child(q_sell)
-				if can_mort:
-					var q_mort: Button = Button.new()
-					q_mort.text = str(d.get("mortgage_label", "Hipotecar"))
-					q_mort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					if is_mort:
-						_apply_button_theme(q_mort, "#1B4236", "#255949", "#132E26", "#52B788", Color("#E8FFF2"), false, q_h, q_fs, 8.0, true)
-					else:
-						_apply_button_theme(q_mort, "#2B323C", "#3B4553", "#1F242B", "#8FA3B8", Color.WHITE, false, q_h, q_fs, 8.0, true)
-					q_mort.pressed.connect(func() -> void: mortgage_pressed.emit(tile_ref))
-					q_row.add_child(q_mort)
+				var left_vb: VBoxContainer = VBoxContainer.new()
+				left_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				left_vb.add_theme_constant_override("separation", 2)
+				left_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				r_hb.add_child(left_vb)
+
+				var title_lbl: Label = Label.new()
+				title_lbl.text = d_name
+				title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				if _bold_font != null:
+					title_lbl.add_theme_font_override("font", _bold_font)
+				title_lbl.add_theme_font_size_override("font_size", _fs(13.5))
+				title_lbl.add_theme_color_override("font_color", Color("#C9A5A8") if is_mort else Color("#FFFDF5"))
+				left_vb.add_child(title_lbl)
+
+				var sub_parts: Array[String] = []
+				if d_group != "":
+					sub_parts.append(d_group)
+				if rent_txt != "":
+					sub_parts.append(rent_txt)
+				var sub_lbl: Label = Label.new()
+				sub_lbl.text = " • ".join(sub_parts)
+				sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				sub_lbl.add_theme_font_size_override("font_size", _fs(11.5))
+				sub_lbl.add_theme_color_override("font_color", Color("#9CB6A7"))
+				left_vb.add_child(sub_lbl)
+
+				var status_hb: HBoxContainer = HBoxContainer.new()
+				status_hb.add_theme_constant_override("separation", 6)
+				status_hb.alignment = BoxContainer.ALIGNMENT_END
+				status_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				r_hb.add_child(status_hb)
+
+				if is_mort:
+					status_hb.add_child(_make_status_pill("HIPOTECADA", "#4A1E22", "#FF6B6B", Color("#FFD0D0")))
+				elif b_lvl >= 5:
+					status_hb.add_child(_make_status_pill("ESTÂNCIA", "#52161E", "#F5CA5C", Color("#FFE89E")))
+				elif b_lvl > 0:
+					var c_txt: String = "1 CASA" if b_lvl == 1 else "%d CASAS" % b_lvl
+					status_hb.add_child(_make_status_pill(c_txt, "#163D2C", "#52B788", Color("#B7FFD6")))
+				elif has_mono:
+					status_hb.add_child(_make_status_pill("★ 2×", "#3A2F12", "#F5CA5C", Color("#FFF3C4")))
+				else:
+					status_hb.add_child(_make_status_pill("TERRENO" if str(d.get("tile_type", "")) == "PROPERTY" else "CIA", "#192620", "#355043", Color("#B5C9BD")))
+
+				if is_mort:
+					var port_cd: int = _get_fim_de_safra_countdown(tid)
+					if port_cd >= 0:
+						row_vb.add_child(_make_fim_de_safra_warning(port_cd))
+
+				if can_manage_owner:
+					var can_sell: bool = bool(d.get("can_sell_building", false))
+					var can_mort: bool = bool(d.get("can_mortgage", false))
+					if can_sell or can_mort:
+						var q_row: HBoxContainer = HBoxContainer.new()
+						q_row.add_theme_constant_override("separation", 6)
+						row_vb.add_child(q_row)
+						var q_h: float = maxf(UIStyleTokens.TOUCH_MIN_HEIGHT, _bh(34.0)) if _is_touch_mode else _bh(32.0)
+						var q_fs: int = _fs(11.5)
+						if can_sell:
+							var q_sell: Button = Button.new()
+							q_sell.text = str(d.get("sell_building_label", "-Casa"))
+							q_sell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+							_apply_button_theme(q_sell, "#3D2724", "#553631", "#2B1B19", "#C46E5F", Color.WHITE, false, q_h, q_fs, 8.0, true)
+							q_sell.pressed.connect(func() -> void: sell_building_pressed.emit(tile_ref))
+							q_row.add_child(q_sell)
+						if can_mort:
+							var q_mort: Button = Button.new()
+							q_mort.text = str(d.get("mortgage_label", "Hipotecar"))
+							q_mort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+							if is_mort:
+								_apply_button_theme(q_mort, "#1B4236", "#255949", "#132E26", "#52B788", Color("#E8FFF2"), false, q_h, q_fs, 8.0, true)
+							else:
+								_apply_button_theme(q_mort, "#2B323C", "#3B4553", "#1F242B", "#8FA3B8", Color.WHITE, false, q_h, q_fs, 8.0, true)
+							q_mort.pressed.connect(func() -> void: mortgage_pressed.emit(tile_ref))
+							q_row.add_child(q_mort)
 
 	_portfolio_empty_label.visible = (shown_count == 0)
-	if deeds.is_empty():
+	if _portfolio_filter == "free" and shown_count == 0:
+		_portfolio_empty_label.text = "Não há terrenos ou companhias livres no momento."
+	elif deeds.is_empty():
 		_portfolio_empty_label.text = "Este estanceiro ainda não possui escrituras."
 	elif shown_count == 0:
 		_portfolio_empty_label.text = "Nenhuma escritura corresponde ao filtro selecionado."
@@ -10603,19 +11168,62 @@ func hide_event_toast() -> void:
 	if _toast_panel != null:
 		_toast_panel.visible = false
 
-func show_event_toast(title: String, detail: String, tone: String = "positive") -> void:
+func should_accept_toast(title: String, detail: String, tone: String = "positive", event_id: int = -1, now_ms: int = -1) -> bool:
+	var t_now: int = now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	var pruned_ids: Array[int] = []
+	for eid: int in _seen_toast_event_ids.keys():
+		if t_now - int(_seen_toast_event_ids[eid]) > 30000:
+			pruned_ids.append(eid)
+	for eid: int in pruned_ids:
+		_seen_toast_event_ids.erase(eid)
+
+	var pruned_keys: Array[String] = []
+	for k: String in _recent_toast_keys.keys():
+		if t_now - int(_recent_toast_keys[k]) > TOAST_DEDUPE_WINDOW_MS:
+			pruned_keys.append(k)
+	for k: String in pruned_keys:
+		_recent_toast_keys.erase(k)
+
+	if event_id >= 0:
+		if _seen_toast_event_ids.has(event_id):
+			return false
+		_seen_toast_event_ids[event_id] = t_now
+
+	var dedupe_key: String = "%s|%s|%s" % [
+		title.strip_edges().to_lower(),
+		detail.strip_edges().to_lower(),
+		tone.strip_edges().to_lower()
+	]
+	if _recent_toast_keys.has(dedupe_key):
+		return false
+	_recent_toast_keys[dedupe_key] = t_now
+	return true
+
+func get_accepted_toast_count() -> int:
+	return _accepted_toast_count
+
+func reset_toast_dedupe_state() -> void:
+	_seen_toast_event_ids.clear()
+	_recent_toast_keys.clear()
+	_accepted_toast_count = 0
+
+func show_event_toast(title: String, detail: String, tone: String = "positive", event_id: int = -1, is_hero: bool = false) -> void:
 	if _toast_tween != null and _toast_tween.is_valid():
 		_toast_tween.kill()
 		_toast_tween = null
 	if _toast_panel != null:
 		_toast_panel.visible = false
-	if not _show_event_toasts or not is_inside_tree():
+	if not _show_event_toasts:
+		return
+	if not should_accept_toast(title, detail, tone, event_id):
+		return
+	_accepted_toast_count += 1
+	if not is_inside_tree():
 		return
 	if _hud_root != null and not _hud_root.visible:
 		return
-	var msg: String = ("%s — %s" % [title, detail]) if (title != "" and detail != "") else (title if title != "" else detail)
-	if msg != "" and _floating_spawner != null and is_instance_valid(_floating_spawner):
-		_floating_spawner.call("spawn_toast", msg, tone)
+	if _floating_spawner != null and is_instance_valid(_floating_spawner):
+		_floating_spawner.call("spawn_rich_toast", title, detail, tone, is_hero)
 
 func _get_house_cost_multiplier() -> float:
 	if str(_cached_season_info.get("id", "")) == "OUTONO":
@@ -10623,43 +11231,23 @@ func _get_house_cost_multiplier() -> float:
 	return 1.0
 
 func set_round_info(round_num: int, is_market_cycle: bool, season_info: Dictionary = {}) -> void:
+	_cached_turn_round = maxi(1, round_num)
+	_cached_is_market_push = is_market_cycle
 	_cached_season_info = season_info.duplicate(true)
-	if _round_label == null or _round_badge_style == null:
-		return
-	var safe_round: int = maxi(1, round_num)
-	var season_short: String = str(season_info.get("short_label", "")).strip_edges()
-	var season_label: String = str(season_info.get("label", "")).strip_edges()
-	var season_effect: String = str(season_info.get("effect_desc", "")).strip_edges()
-	var season_col: String = str(season_info.get("color_hex", "#3B5949"))
-	var suffix: String = " • %s" % season_short if season_short != "" else ""
-	if is_market_cycle:
-		_round_label.text = "ROD. %d%s ★" % [safe_round, suffix]
-		_round_badge_style.bg_color = Color("#342A12")
-		_round_badge_style.border_color = Color("#F5CA5C")
-		_round_label.add_theme_color_override("font_color", Color("#FFF3C4"))
-		if _round_badge != null:
-			var s_tip: String = "\nEstação (%s): %s" % [season_label, season_effect] if season_label != "" else ""
-			_round_badge.tooltip_text = ("Rodada %d • Feira de Negócios: maior estímulo a trocas e obras." % safe_round) + s_tip
-	else:
-		_round_label.text = "ROD. %d%s" % [safe_round, suffix]
-		_round_badge_style.bg_color = Color("#182820")
-		_round_badge_style.border_color = Color(season_col if season_col != "" else "#3B5949")
-		_round_label.add_theme_color_override("font_color", Color("#D8ECE0"))
-		if _round_badge != null:
-			var s_tip2: String = "\nEstação (%s): %s" % [season_label, season_effect] if season_label != "" else ""
-			_round_badge.tooltip_text = ("Rodada %d (avança quando todos os jogadores ativos completam sua vez)" % safe_round) + s_tip2
+	_refresh_table_status_strip()
 
 func set_secret_mission(mission: Dictionary) -> void:
 	if _mission_bar == null or _mission_label == null:
 		return
 	if mission.is_empty():
+		_mission_label.text = ""
 		_mission_bar.visible = false
 		return
 	var title: String = str(mission.get("title", "Missão"))
 	var desc: String = str(mission.get("desc", ""))
 	var reward: int = int(mission.get("reward", 600))
 	var completed: bool = bool(mission.get("completed", false))
-	_mission_bar.visible = true
+	_mission_bar.visible = not _strategic_expanded
 	if completed:
 		_mission_label.text = "★ Missão Cumprida (%s): +P$ %d creditados!" % [title, reward]
 		_mission_bar_style.bg_color = Color("#163826")
@@ -10924,7 +11512,8 @@ func refresh_hud(
 
 	_refresh_net_identity_banner(players, active_pid)
 
-	_bank_label.text = "%dC • %dH" % [houses_left, hotels_left]
+	_refresh_table_status_strip()
+	_refresh_strategic_panel()
 	_tile_info_label.text = tile_info
 
 	# Atualizar badges das abas (Estanceiros | Diário)

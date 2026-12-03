@@ -909,6 +909,7 @@ func _reset_match_state() -> void:
 	_auction_round_flag = -1
 	_last_periodic_auction_tile = -1
 	_last_20_setembro_turn_key = -1
+	_toast_event_seq = 0
 	_player_auctioned_this_turn = false
 	_last_victory_info.clear()
 	_match_stats.clear()
@@ -1614,6 +1615,7 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 	_auction_round_flag = -1
 	_last_periodic_auction_tile = -1
 	_last_20_setembro_turn_key = -1
+	_toast_event_seq = 0
 	_player_auctioned_this_turn = false
 	_auction_bot_token += 1
 	_last_victory_info.clear()
@@ -2225,6 +2227,9 @@ func _evaluate_secret_missions() -> void:
 			var actor_lbl: String = ("Equipe %s" % str(p.get("team_name", ""))) if is_team_mode() else str(p.get("name", "Estanceiro"))
 			_log_both("Missão Secreta cumprida! %s concluiu '%s' e recebeu +%d Pilas!" % [actor_lbl, m_title, reward])
 			_play_sfx("mission_done")
+			_toast_event_seq += 1
+			var mission_toast_id: int = _toast_event_seq
+			var local_mission_toast_sent: bool = false
 			for target_p: Dictionary in players:
 				var tp_id: int = int(target_p.get("id", -1))
 				if tp_id != pid and not (is_team_mode() and are_allied_players(tp_id, pid)):
@@ -2237,10 +2242,13 @@ func _evaluate_secret_missions() -> void:
 					network.send_match_event_to_peer(p_peer, _active_net_session_id, "TOAST", {
 						"title": "Missão Cumprida!",
 						"detail": "%s: +%d Pilas creditados." % [m_title, reward],
-						"tone": "positive"
+						"tone": "positive",
+						"event_id": mission_toast_id,
+						"is_hero": true
 					})
-				elif hud != null:
-					hud.show_event_toast("Missão Cumprida!", "%s: +%d Pilas creditados." % [m_title, reward], "positive")
+				elif hud != null and not local_mission_toast_sent:
+					local_mission_toast_sent = true
+					hud.show_event_toast("Missão Cumprida!", "%s: +%d Pilas creditados." % [m_title, reward], "positive", mission_toast_id, true)
 
 func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 	var tile: Dictionary = tiles[tile_idx]
@@ -2362,9 +2370,11 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 		"effective_house_cost": _get_effective_house_cost(tile),
 		"mortgage_value": _get_mortgage_value(tile),
 		"redeem_cost": _get_redeem_cost(tile),
+		"unmortgage_interest_rate": float(board_config.get("unmortgage_interest_rate", 0.1)),
 		"is_owned": is_owned,
 		"owner_id": owner_id,
 		"owner_name": owner_name,
+		"owner_team_name": str(owner.get("team_name", "")) if (is_owned and is_team_mode() and not owner.is_empty()) else "",
 		"owner_pawn": owner_pawn,
 		"owner_color": owner_color,
 		"is_mortgaged": mortgaged_tiles.get(tile_idx, false),
@@ -2470,6 +2480,7 @@ func _build_portfolio_inspection_info(player_id: int) -> Dictionary:
 
 		deeds_list.append({
 			"tile_index": tid,
+			"owner_id": int(property_owners.get(tid, -1)),
 			"name": str(tile.get("name", "Casa %d" % tid)),
 			"group": group_name if group_name != "" else ("Companhia" if tile_type == "COMPANY" else ""),
 			"color_hex": color_hex,
@@ -2911,14 +2922,31 @@ func _log_both(msg: String) -> void:
 	if _is_network_host() and _match_active and not _applying_remote_state and not _collecting_initial_logs:
 		network.broadcast_match_event(_active_net_session_id, "LOG", { "msg": msg })
 
-func _broadcast_toast_event(title: String, detail: String, tone: String) -> void:
+func _is_hero_toast_title(title: String) -> bool:
+	var low: String = title.strip_edges().to_lower()
+	return (
+		low.contains("leilão")
+		or low.contains("20 de setembro")
+		or low.contains("falência")
+		or low.contains("estação:")
+		or low.contains("missão")
+		or low.contains("fim de safra")
+		or low.contains("feira de negócios")
+	)
+
+func _broadcast_toast_event(title: String, detail: String, tone: String, is_hero: bool = false) -> void:
+	_toast_event_seq += 1
+	var evt_id: int = _toast_event_seq
+	var hero_flag: bool = is_hero or _is_hero_toast_title(title)
 	if hud != null:
-		hud.show_event_toast(title, detail, tone)
+		hud.show_event_toast(title, detail, tone, evt_id, hero_flag)
 	if _is_network_host() and _match_active and not _applying_remote_state:
 		network.broadcast_match_event(_active_net_session_id, "TOAST", {
 			"title": title,
 			"detail": detail,
-			"tone": tone
+			"tone": tone,
+			"event_id": evt_id,
+			"is_hero": hero_flag
 		})
 
 func _broadcast_tile_pulse(tile_idx: int, col: Color, text: String) -> void:
@@ -3544,6 +3572,108 @@ func _build_spectator_hud_extras() -> Dictionary:
 		"current_tile_name": cur_tile_name
 	}
 
+func get_hud_strategic_extras() -> Dictionary:
+	return _build_hud_strategic_extras()
+
+func _build_hud_strategic_extras() -> Dictionary:
+	var free_lots: int = _count_unowned_buyables()
+	var max_houses: int = int(board_config.get("max_houses_bank", 32))
+	var max_hotels: int = int(board_config.get("max_hotels_bank", 12))
+	var redeem_rate: float = float(board_config.get("unmortgage_interest_rate", 0.1))
+	var auc_interval: int = int(_house_rules.get("auction_interval_rounds", get_default_auction_interval_for_mode(_game_rules_mode)))
+	var next_auc_round: int = get_next_periodic_auction_round()
+
+	var player_nw: Dictionary = {}
+	var team_nw: Dictionary = {}
+	var team_seen: Dictionary[int, bool] = {}
+	var mort_by_pid: Dictionary = {}
+	for p: Dictionary in players:
+		var p_id: int = int(p.get("id", -1))
+		if p_id < 0:
+			continue
+		player_nw[p_id] = _compute_individual_net_worth(p)
+		var m_cnt: int = 0
+		var raw_props: Variant = p.get("properties", [])
+		if raw_props is Array:
+			for tid_v: Variant in (raw_props as Array):
+				if mortgaged_tiles.get(int(tid_v), false):
+					m_cnt += 1
+		mort_by_pid[p_id] = m_cnt
+		if is_team_mode():
+			var tid: int = int(p.get("team_id", -1))
+			if tid >= 0 and not team_seen.has(tid):
+				team_seen[tid] = true
+				team_nw[tid] = _compute_team_net_worth(tid)
+
+	var objectives: Array[Dictionary] = []
+	objectives.append({
+		"id": "bankruptcy",
+		"label": "Falência dos rivais",
+		"detail": "Vence a última equipe solvente." if is_team_mode() else "Vence o último estanceiro solvente.",
+		"completed": false
+	})
+	if _round_limit > 0:
+		objectives.append({
+			"id": "round_limit",
+			"label": "Limite de Rodadas",
+			"detail": "Rodada %d de %d (maior patrimônio vence)." % [maxi(1, current_round), _round_limit],
+			"completed": false
+		})
+	if _net_worth_goal > 0:
+		objectives.append({
+			"id": "net_worth_goal",
+			"label": "Meta de Patrimônio",
+			"detail": "Atingir P$ %d." % _net_worth_goal,
+			"completed": false
+		})
+	if _monopoly_goal > 0:
+		objectives.append({
+			"id": "monopoly_goal",
+			"label": "Meta de Monopólios",
+			"detail": "Completar %d monopólio(s)." % _monopoly_goal,
+			"completed": false
+		})
+	if _is_puzzle_mode:
+		var puz_snap: Dictionary = get_puzzle_snapshot()
+		var puz_title: String = str(puz_snap.get("title", "Desafio do Tropeiro"))
+		var puz_turns: int = int(puz_snap.get("turns_remaining", 0))
+		objectives.append({
+			"id": "puzzle",
+			"label": puz_title,
+			"detail": "%d turno(s) restante(s) para cumprir as metas." % puz_turns,
+			"completed": bool(puz_snap.get("all_objectives_met", false))
+		})
+	var local_mission: Dictionary = get_local_secret_mission()
+	if not local_mission.is_empty():
+		var m_reward: int = int(local_mission.get("reward", SECRET_MISSION_REWARD))
+		var m_title: String = str(local_mission.get("title", "Missão"))
+		var m_desc: String = str(local_mission.get("desc", ""))
+		objectives.append({
+			"id": "secret_mission",
+			"label": "Missão Secreta (+P$ %d)" % m_reward,
+			"detail": "%s — %s" % [m_title, m_desc],
+			"completed": bool(local_mission.get("completed", false))
+		})
+
+	return {
+		"free_lots": free_lots,
+		"max_houses_bank": max_houses,
+		"max_hotels_bank": max_hotels,
+		"unmortgage_interest_rate": redeem_rate,
+		"auction_interval_rounds": auc_interval,
+		"next_auction_round": next_auc_round,
+		"round_limit": _round_limit,
+		"net_worth_goal": _net_worth_goal,
+		"monopoly_goal": _monopoly_goal,
+		"is_market_push": is_market_push_round(),
+		"season_info": get_current_season_info(),
+		"team_net_worth": team_nw,
+		"player_net_worths": player_nw,
+		"mortgaged_count_by_player": mort_by_pid,
+		"total_mortgaged_lots": mortgaged_tiles.size(),
+		"active_objectives": objectives
+	}
+
 func _sync_hud(broadcast_net: bool = true) -> void:
 	if hud == null:
 		var headless_pid: int = -1
@@ -3569,6 +3699,7 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 			"puzzle": get_puzzle_snapshot()
 		}
 		headless_payload.merge(_build_spectator_hud_extras(), true)
+		headless_payload.merge(_build_hud_strategic_extras(), true)
 		hud_state_synced.emit(headless_payload)
 		return
 	hud.set_round_info(current_round, is_market_push_round(), get_current_season_info())
@@ -3749,6 +3880,7 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 		"puzzle": get_puzzle_snapshot()
 	}
 	hud_payload.merge(_build_spectator_hud_extras(), true)
+	hud_payload.merge(_build_hud_strategic_extras(), true)
 	hud_state_synced.emit(hud_payload)
 	if _match_active and not players.is_empty():
 		if hud.has_method("get_open_deed_tile_index"):
@@ -5034,6 +5166,7 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 		if current_state != TurnState.GAME_OVER:
 			current_state = TurnState.MANAGEMENT
 	_log_both("Quebrou a banca! %s faliu e saiu da rodada." % str(player["name"]))
+	_broadcast_toast_event("Falência!", "%s quebrou a banca e saiu da rodada." % str(player["name"]), "negative", true)
 
 	var effective_creditor_id: int = creditor_override
 	if effective_creditor_id == -2:
@@ -6545,8 +6678,14 @@ func _on_lobby_config_changed() -> void:
 		if setup_screen != null and network != null:
 			var snap: Dictionary = setup_screen.get_lobby_snapshot_for_network()
 			var raw_slots: Variant = snap.get("slots", [])
-			if raw_slots is Array and not (raw_slots as Array).is_empty() and (raw_slots as Array)[0] is Dictionary:
-				var host_name: String = str(((raw_slots as Array)[0] as Dictionary).get("name", "")).strip_edges()
+			if raw_slots is Array and not (raw_slots as Array).is_empty():
+				var host_name: String = ""
+				for sl_v: Variant in (raw_slots as Array):
+					if sl_v is Dictionary and int((sl_v as Dictionary).get("peer_id", 0)) == 1:
+						host_name = str((sl_v as Dictionary).get("name", "")).strip_edges()
+						break
+				if host_name == "" and (raw_slots as Array)[0] is Dictionary:
+					host_name = str(((raw_slots as Array)[0] as Dictionary).get("name", "")).strip_edges()
 				if host_name != "":
 					network.update_peer_display_name(1, host_name)
 		_broadcast_current_lobby()
@@ -6774,6 +6913,8 @@ func _build_network_snapshot() -> Dictionary:
 		"last_tile_summary": _last_tile_summary,
 		"is_animating": _is_animating,
 		"is_market_push": is_market_push_round(),
+		"free_lots": _count_unowned_buyables(),
+		"next_auction_round": get_next_periodic_auction_round(),
 		"pending_rent_charge": _pending_rent_charge.duplicate(true),
 		"auction_state": _auction_state.duplicate(true),
 		"victory_info": victory_out,
@@ -6971,7 +7112,13 @@ func _on_network_remote_event_received(session_id: int, event_type: String, payl
 				hud.push_log(str(payload.get("msg", "")))
 		"TOAST":
 			if hud != null:
-				hud.show_event_toast(str(payload.get("title", "")), str(payload.get("detail", "")), str(payload.get("tone", "positive")))
+				hud.show_event_toast(
+					str(payload.get("title", "")),
+					str(payload.get("detail", "")),
+					str(payload.get("tone", "positive")),
+					int(payload.get("event_id", -1)),
+					bool(payload.get("is_hero", false))
+				)
 		"SFX":
 			var sfx_evt: String = str(payload.get("event", ""))
 			if sfx_evt != "" and sound_manager != null:
