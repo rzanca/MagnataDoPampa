@@ -1,0 +1,216 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pings Táticos — Android</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- CABEÇALHO COMPACTO MODO EQUIPE -->
+    <header class="min-h-16 w-full bg-surface-dim border-b border-outline px-4 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDlhRVsUVopp0Zwtj7hcvg3yaYa6-di5ODpLSEa51TmHtaZ5SU4MzWcLrVYuRWMUmYmgSfPwD7MudOI8cspy-tJ6iKME_lZL2dpi0SApjRzqEEuvKmBzqjDDf39XrwGSLOOiZr5Vq5f03u-PVOtkiiuTy99yUGS1rY8GoLcjMgwtNKs7hyXVDMCrMOhtzZgh1wJwjdF8u-EopLZ9fNN8pbiw5luVEKhcVdS9Ipdiota2s94tRvlyg" alt="Brasão" class="w-9 h-9 rounded-sm border border-primary object-cover">
+        <div class="flex flex-col">
+          <span class="font-headline text-title-md text-on-surface leading-none">MAGNATA DO PAMPA</span>
+          <span class="font-mono text-label-sm text-primary">Equipe 2x2 · Farrapos</span>
+        </div>
+      </div>
+      <span class="px-2.5 py-1 rounded-sm bg-surface-container-low border border-outline font-mono text-mono-sm text-on-surface tabular-nums">P$ 4.820</span>
+    </header>
+
+    <!-- TABULEIRO MÓVEL COM PÍLULA DE DESTAQUE (28px, BORDA 2px DOURADA) -->
+    <main class="flex-1 px-4 py-4 flex flex-col justify-between gap-4">
+
+      <!-- Toast compacto de equipe -->
+      <article class="p-3 rounded-md bg-surface-container border-2 border-ping-focus flex items-center gap-2.5">
+        <span class="material-symbols-outlined text-ping-focus text-[20px]">my_location</span>
+        <span id="mob-ping-toast" class="font-body text-body-md text-on-surface">[Aliado]: Foco em Passo Fundo!</span>
+      </article>
+
+      <!-- Grade de Lotes com Casa Inspecionada -->
+      <section class="grid grid-cols-2 gap-3 my-auto">
+        <div class="p-4 rounded bg-surface-container-low border border-outline flex flex-col gap-2">
+          <div class="w-full h-2 rounded-sm bg-primary"></div>
+          <span class="font-headline text-title-lg text-on-surface">Santa Maria</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 280</span>
+        </div>
+
+        <!-- Casa Inspecionada com Pílula 28px (h-7) Borda 2px Dourada -->
+        <div class="relative p-4 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-2">
+          <div id="mob-ping-pill" class="h-7 px-2.5 rounded-full bg-ping-focus border-2 border-primary inline-flex items-center justify-center gap-1 self-start -mt-7">
+            <span id="mob-ping-pill-icon" class="material-symbols-outlined text-on-primary text-[14px]">my_location</span>
+            <span id="mob-ping-pill-text" class="font-body text-label-sm text-on-primary whitespace-nowrap">Foco · 4s</span>
+          </div>
+          <div class="w-full h-2 rounded-sm bg-primary"></div>
+          <span class="font-headline text-title-lg text-on-surface">Passo Fundo</span>
+          <span class="font-mono text-mono-sm text-primary tabular-nums">P$ 300</span>
+        </div>
+
+        <div class="p-4 rounded bg-surface-container-low border border-outline flex flex-col gap-2">
+          <div class="w-full h-2 rounded-sm bg-faction-maragatos"></div>
+          <span class="font-headline text-title-lg text-on-surface">Caxias do Sul</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 340</span>
+        </div>
+
+        <div class="p-4 rounded bg-surface-container-low border border-outline flex flex-col gap-2">
+          <div class="w-full h-2 rounded-sm bg-faction-maragatos"></div>
+          <span class="font-headline text-title-lg text-on-surface">Bento</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 360</span>
+        </div>
+      </section>
+
+      <!-- Botões de Ação Rápida acima da Gaveta Tática -->
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" class="min-h-12 px-3 py-2 rounded bg-surface-container-low border border-outline text-on-surface font-body text-label-md flex items-center justify-center gap-2 cursor-pointer">
+          <span class="material-symbols-outlined text-[18px] text-primary">visibility</span>
+          <span>Espiar Tabuleiro</span>
+        </button>
+        <button type="button" onclick="toggleMobDock()" class="min-h-12 px-3 py-2 rounded bg-primary text-on-primary font-body text-label-md flex items-center justify-center gap-2 cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]">campaign</span>
+          <span>Ping de Equipe</span>
+        </button>
+      </div>
+
+    </main>
+
+    <!-- DOCK INFERIOR FLUTUANTE DE 4 BOTÕES (52px altura, ZERO ATALHOS DE TECLADO) -->
+    <footer id="mob-tactical-dock" class="w-full bg-surface-dim border-t-2 border-primary px-3 py-3 grid grid-cols-4 gap-2">
+      <button type="button" onclick="sendMobPing(&#39;Bloquear&#39;, &#39;shield&#39;, &#39;bg-secondary&#39;)" class="min-h-[52px] px-1.5 py-1.5 rounded bg-secondary text-on-secondary flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">shield</span>
+        <span class="font-body text-label-sm">Bloquear</span>
+      </button>
+
+      <button type="button" onclick="sendMobPing(&#39;Comprar&#39;, &#39;paid&#39;, &#39;bg-primary&#39;)" class="min-h-[52px] px-1.5 py-1.5 rounded bg-primary text-on-primary flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">paid</span>
+        <span class="font-body text-label-sm">Comprar</span>
+      </button>
+
+      <button type="button" onclick="sendMobPing(&#39;Guardar&#39;, &#39;savings&#39;, &#39;bg-balance-fair&#39;)" class="min-h-[52px] px-1.5 py-1.5 rounded bg-balance-fair text-on-error flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">savings</span>
+        <span class="font-body text-label-sm">Guardar</span>
+      </button>
+
+      <button type="button" onclick="sendMobPing(&#39;Foco&#39;, &#39;my_location&#39;, &#39;bg-ping-focus&#39;)" class="min-h-[52px] px-1.5 py-1.5 rounded bg-ping-focus text-on-primary border-2 border-primary flex flex-col items-center justify-center gap-0.5 cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">my_location</span>
+        <span class="font-body text-label-sm">Foco</span>
+      </button>
+    </footer>
+
+  </div>
+
+  <script>
+    function toggleMobDock() {
+      document.getElementById('mob-tactical-dock').classList.toggle('hidden');
+    }
+    function sendMobPing(label, icon, bgClass) {
+      const textColor = (bgClass === 'bg-primary' || bgClass === 'bg-ping-focus') ? 'text-on-primary' : 'text-on-error';
+      document.getElementById('mob-ping-pill').className = `h-7 px-2.5 rounded-full ${bgClass} border-2 border-primary inline-flex items-center justify-center gap-1 self-start -mt-7`;
+      document.getElementById('mob-ping-pill-icon').className = `material-symbols-outlined ${textColor} text-[14px]`;
+      document.getElementById('mob-ping-pill-icon').textContent = icon;
+      document.getElementById('mob-ping-pill-text').className = `font-body text-label-sm ${textColor} whitespace-nowrap`;
+      document.getElementById('mob-ping-pill-text').textContent = label + ' · 4s';
+      document.getElementById('mob-ping-toast').textContent = `[Você]: ${label} em Passo Fundo!`;
+    }
+  </script>
+
+
+</body></html>

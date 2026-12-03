@@ -6,7 +6,7 @@
 
 **Jogo de tabuleiro estratégico digital com temática regional gaúcha, economia inspirada no Modo Clássico, tabuleiro 3D isométrico com câmera 2D tática de conferência e suporte híbrido para Windows Desktop e Android.**
 
-[![Versão Atual](https://img.shields.io/badge/versão-v1.0.0%20(build%2021)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
+[![Versão Atual](https://img.shields.io/badge/versão-v1.2.0%20(build%2024)-2d6a4f?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases/latest)
 [![Godot Engine](https://img.shields.io/badge/Godot-4.7.x%20GDScript-478cbf?style=for-the-badge&logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20Desktop%20%2B%20Android-c9a227?style=for-the-badge)](https://github.com/rzanca/MagnataDoPampa/releases)
 
@@ -69,10 +69,10 @@ Ao configurar uma partida no Lobby (wizard em 3 etapas: **1. Modo** → **2. Con
 ### Conjuntos de Regras & Regras da Casa
 | Modo | Características |
 |---|---|
-| **Estância Dinâmica** *(padrão ágil)* | Modo personalizável pelo Host: escolha livremente **Draft inicial** (2 escrituras até `P$ 200`), **Estações do Pampa**, **Missões Secretas** (`+600 Pilas`) e **condições de vitória opcionais** (Limite de Rodadas `20/30/40/Off`, Meta de Monopólios `2/3/4/Off` e Patrimônio `P$ 8k/12k/15k/Off`), mantendo a vitória por falência sempre ativa. |
+| **Estância Dinâmica** *(padrão ágil)* | Modo personalizável pelo Host: escolha livremente **Draft inicial** (2 escrituras até `P$ 200`), **Estações do Pampa**, **Missões Secretas** (`+600 Pilas`), **Passes de Porteira** (via Parceria Campeira) e **condições de vitória opcionais** (Limite de Rodadas `20/30/40/Off`, Meta de Monopólios `2/3/4/Off` e Patrimônio `P$ 8k/12k/15k/Off`), mantendo a vitória por falência sempre ativa. |
 | **Tropeiro Express** *(turbo)* | Partida enxuta pensada para sessões rápidas: limite de **`18` rodadas**, Draft inicial com **3 escrituras** até `P$ 200`, Estações e Missões ativas, além de **Leilão ao Recusar** habilitado por padrão. |
 | **Clássico Tradicional** | Mantém a experiência tradicional pura: zero escrituras iniciais, sem estações sazonais e sem limite de rodadas — vence quem quebrar todos os adversários. |
-| **Regras da Casa & Auto-Save** | Customize **Saldo Inicial** (`P$ 1.800` / `2.558` / `3.500`), **Leilão ao Recusar** e **Aluguel de dono preso no Xadrez**; partidas offline salvam automaticamente em `user://autosave_match.json` para retomada imediata no Lobby. |
+| **Regras da Casa & Auto-Save** | Customize **Saldo Inicial** (`P$ 1.800` / `2.558` / `3.500`), **Leilão ao Recusar** e **Aluguel de dono preso no Xadrez** e **Fim de Safra** (rodada 25+, indisponível no Clássico); partidas offline salvam automaticamente em `user://autosave_match.json` para retomada imediata no Lobby. |
 
 ### Formatos de Equipe (`FFA`, `2x2`, `3x3` e `2x2x2`)
 - **Livre (FFA):** de `2` a `6` jogadores, cada um por si.
@@ -81,6 +81,7 @@ Ao configurar uma partida no Lobby (wizard em 3 etapas: **1. Modo** → **2. Con
   - Cair em propriedade de um aliado garante **estadia gratuita** (sem aluguel).
   - Monopólios divididos entre membros da mesma equipe permitem construir juntos pelo **Carrinho de Obras** e são destacados em dourado no tabuleiro 3D.
   - Cartas de **manutenção de construções** consideram as edificações do grupo da equipe, e em **leilões** aliados não disputam contra o lance já liderado pelo próprio time.
+  - **Pings Táticos de Galpão:** exclusivos dos modos de equipe (`2x2`, `3x3` e `2x2x2`), permitem sinalizar qualquer propriedade pela **Carta do Lote** com 4 comandos (`Bloqueie aqui!`, `Compre!`, `Economize!` e `Foco aqui!`). Exibem marcador pulsante no tabuleiro (`4.0s` na vista 3D/2D) e toast rápido de `3.0s` para o time, com **sigilo tático autoritativo** (somente aliados da equipe recebem em rede; adversários nunca veem) e **reação de `[BOT]`s aliados** nos 2 turnos seguintes.
 
 ---
 
@@ -99,6 +100,17 @@ Ao configurar uma partida no Lobby (wizard em 3 etapas: **1. Modo** → **2. Con
 | **Hipoteca e Desipoteca** | Hipotecar exige lote sem construções; desipotecar custa **`valor hipotecado + 10%`** |
 | **Xadrez (Prisão)** | Sai pagando fiança de `P$ 50`, usando carta *Sair Livre do Xadrez* ou tirando dados iguais (até 3 tentativas). `3` duplas consecutivas enviam ao Xadrez |
 | **Falência** | Antes de quebrar, a **Carteira / Quitar Dívida** permite liquidar construções e hipotecar lotes. Se `saldo + liquidação máxima < 0`, a falência ocorre automaticamente: contra jogador credor, construções voltam ao banco e escrituras (preservando hipotecas) passam ao credor; em dívida pública, retornam livres ao banco |
+
+### 🍂 Fim de Safra *(Regra da Casa opcional — Estância Dinâmica e Tropeiro Express)*
+Mecânica anti-arrasto ligada em **Regras da Casa** (desligada por padrão e **bloqueada no Clássico Tradicional**). A partir da **rodada 25**:
+
+| Efeito | Comportamento |
+|---|---|
+| **Galpão Central (Casa 0)** | O bônus de passagem/movimento é **suspenso** (`P$ 0`). |
+| **Imposto progressivo sobre aluguel** | O inquilino paga o aluguel integral; o proprietário recebe só o líquido e o Banco retém o imposto: `10%` (rodadas 25–27), `20%` (28–30), `30%` (31–33), `40%` (34–36) e `50%` (37+). |
+| **Hipotecas com prazo** | Lotes hipotecados têm **5 rodadas** (contadas a partir da rodada 25) para serem quitados; vencido o prazo, o lote é desapropriado e vai a **Leilão Bancário** compulsório. |
+| **Sinalização na HUD** | Banner `🍂 FIM DE SAFRA` no tabuleiro (pílula compacta no Android) com a taxa atual; Carta do Lote e Carteira mostram `⚠ Leilão bancário em N rodada(s)` nas escrituras hipotecadas. |
+
 
 ### Estações do Pampa *(Estância Dinâmica)*
 As estações alternam automaticamente a cada **3 rodadas**, ajustando economia, trilha ambiente e iluminação 3D do tabuleiro:
@@ -151,7 +163,8 @@ Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + me
 - **Carta do Lote Unificada:** clique/toque em qualquer casa do tabuleiro 3D/2D (ou navegue entre lotes irmãos do mesmo grupo de cor) para ver aluguéis detalhados, construir/vender, hipotecar/desipotecar `+10%`, ofertar em troca ou iniciar um **Leilão de Escritura Própria** (sem construções e sem hipoteca, 1 por turno).
 - **Carrinho de Obras:** planeje construções em lote para todos os seus monopólios (e da equipe) simulando o custo em Pilas e o consumo do estoque do banco antes de confirmar tudo de uma só vez.
 - **Leilão Dinâmico (5s Anti-Snipe):** acionado ao recusar compra (quando ativo), nos leilões periódicos, ao ofertar escritura própria livre ou no **Feriadão de 20 de Setembro** (Casa `20` — caso haja lote livre e quórum, senão acontece o *Rateio de Chimarrão* de `P$ 20` sem inflacionar o caixa). Todo remate abre com **lance inicial de `50%`** do valor de tabela, **relógio regressivo de `5.0s`** reiniciado a cada lance válido (destaque visual nos últimos `2.0s`), **4 ações diretas** (`+P$ 20`, `+P$ 50`, `+P$ 100` e `Pular`) e **proteção de equipe** (desabilita lances e `Pular` quando você ou seu aliado já lidera o lote).
-- **Feira de Negócios com Balança Campeira, Múltiplos Lotes & Parcerias:** selecione **um ou vários lotes** em **"Seu Oferecimento"** e **"Sua Solicitação"**, digite o valor em Pilas diretamente no campo numérico ou ajuste com `-50`, `+50`, `+100`, `+250`, `×` e o botão **`⚖ Equilibrar`** (respeitando o caixa disponível do pagador, com lados de dinheiro mutuamente exclusivos). O motor autoritativo de paridade (`TradeAndAuctionHelper` + `GameManager`) avalia a soma das escrituras (lotes hipotecados a `50%`) + Pilas em tempo real na **Balança Campeira**: **Acordo Justo** (`≤ 20%`, verde), **Proposta Desigual** (`20.1%–50%`, amarelo) e **Proposta Inaceitável** (`> 50%`, vermelho — bloqueando propostas abusivas entre rivais na UI, no `GameManager` e no `BotAI`). Entre rivais, inclui o toggle opcional de **Parceria Campeira** (`3` rodadas sem aluguel mútuo); entre colegas de equipe (`[ALIADO • EQUIPE]`), ativa-se a **Parceria de Galpão**, exibindo selo dourado com caixa compartilhado e liberando repasses unilaterais ou trocas assimétricas de múltiplos lotes diretos. O destinatário também visualiza o selo da Balança Campeira no modal de confirmação.
+- **Feira de Negócios com Balança Campeira, Múltiplos Lotes & Parcerias:** selecione **um ou vários lotes** em **"Seu Oferecimento"** e **"Sua Solicitação"**, digite o valor em Pilas diretamente no campo numérico ou ajuste com `-50`, `+50`, `+100`, `+250`, `×` e o botão **`⚖ Equilibrar`** (respeitando o caixa disponível do pagador, com lados de dinheiro mutuamente exclusivos). O motor autoritativo de paridade (`TradeAndAuctionHelper` + `GameManager`) avalia a soma das escrituras (lotes hipotecados a `50%`) + **Passes de Porteira** (`P$ 150` cada) + Pilas em tempo real na **Balança Campeira**: **Acordo Justo** (`≤ 20%`, verde), **Proposta Desigual** (`20.1%–50%`, amarelo) e **Proposta Inaceitável** (`> 50%`, vermelho — bloqueando propostas abusivas entre rivais na UI, no `GameManager` e no `BotAI`). Entre rivais, inclui o toggle opcional de **Parceria Campeira** (`3` rodadas sem aluguel mútuo); entre colegas de equipe (`[ALIADO • EQUIPE]`), ativa-se a **Parceria de Galpão**, exibindo selo dourado com caixa compartilhado e liberando repasses unilaterais ou trocas assimétricas de múltiplos lotes diretos. O destinatário também visualiza o selo da Balança Campeira no modal de confirmação.
+- **Passes de Porteira *(exclusivo Estância Dinâmica e Tropeiro Express)*:** ao firmar uma **Parceria Campeira**, ambos os estanceiros ganham **+2 fichas de Passe de Porteira** (exibidas na Carteira e indisponíveis no Clássico Tradicional). Ao cair em propriedade rival, um prompt contextual permite gastar **1 Passe de Porteira** para anular integralmente a cobrança do aluguel (ou optar por pagar em Pilas); as fichas também podem ser negociadas na Feira de Negócios (`P$ 150` na Balança Campeira).
 - **Bots com Sigilo (`[BOT]`):** 5 arquétipos táticos ocultos em `core/BotAI.gd` (`AGRESSIVO`, `CONSERVADOR`, `MONOPOLISTA`, `IMOBILIARIO`, `ESPECULADOR`), jamais revelados no HUD, logs ou rede — exibidos apenas como `[BOT]`.
 - **Missões Secretas, Troféus & Destaques do Galpão:** objetivos individuais secretos (`+600 Pilas` na *Estância Dinâmica* / *Tropeiro Express*), **6 Troféus persistentes** em `user://achievements.cfg` (*Primeiro Galpão*, *Martelo de Ouro*, *Pacto de Galpão*, *Rei da Safra*, *Esquadrão Campeiro* e *Soberano das Estações*) e **Destaques do Galpão** com estatísticas da partida no pódio final.
 - **Passar Vaga para `[BOT]`:** em partidas locais ou online, é possível passar sua vaga para `[BOT]` pelo menu de pausa sem encerrar a mesa dos demais.
@@ -164,6 +177,7 @@ Cada jogador escolhe um peão exclusivo (modelos `.glb` em `assets/models/` + me
 2. **P2P LAN (ENet Desktop):** conexão direta por IP e porta padrão `7777` (Host autoritativo `peer_id = 1` + até `5` clientes).
 3. **Multiplayer Web (WSS Relay / WebRTC):** salas com código de 6 caracteres via servidor de sinalização em `wss://magnata-do-pampa-signaling.onrender.com` (com *pre-warm* automático contra *cold start*, servidores STUN Google/Cloudflare e suporte opcional a TURN para contornar CGNAT).
 - **Reações Gaúchas em Tempo Real:** envie expressões rápidas (`Bah!`, `Tchê!`, `Barbaridade!`, `Capaz!`, `Baita negócio!`) exibidas para toda a mesa durante a partida.
+- **Pings Táticos de Equipe com Sigilo Autoritativo:** nos modos `2x2`, `3x3` e `2x2x2`, o Host (`GameManager` + `NetworkManager`) filtra e entrega `TACTICAL_PING` exclusivamente aos `peer_id`s aliados da mesma equipe, mantendo sigilo contra adversários e acionando marcadores 3D/2D (`4.0s`), toast da equipe (`3.0s`) e prioridades táticas em `[BOT]`s aliados.
 - **Isolamento Host vs Convidado:** apenas o Host configura regras, número de jogadores e formato de equipes; convidados visualizam a mesa sincronizada enquanto escolhem nome, peão e cor exclusivos.
 - **Desconexão resiliente e reconexão:** se um cliente cai durante a partida, o Host assume automaticamente o jogador como `[BOT]` para a mesa não parar e permite que o jogador reassuma a vaga ao reconectar.
 
@@ -218,6 +232,7 @@ python .\tools\audio\generate_gemini_audio.py
 | `F` / `L` | Pagar Fiança (`P$ 50`) ou usar carta *Sair Livre do Xadrez* |
 | `N` | Abrir Feira de Negócios (`Espaço` confirma oferta válida, `Esc` cancela) |
 | `1` / `2` / `3` e `P` *(Leilão)* | Lances rápidos (`+P$ 20`, `+P$ 50`, `+P$ 100`) ou `Pular` no Leilão Dinâmico |
+| `1` / `2` / `3` / `4` *(Carta do Lote em Equipe)* | Pings Táticos da Equipe: `[1] Bloqueie aqui!`, `[2] Compre!`, `[3] Economize!`, `[4] Foco aqui!` |
 | `Tab` | Alternar câmera **3D Isométrica ↔ 2D de Conferência** |
 | `Q` / `←` e `W` / `→` | Girar câmera 3D do tabuleiro em passos |
 | `X` / `Home` | Centralizar / Resetar foco da câmera |
@@ -227,7 +242,7 @@ python .\tools\audio\generate_gemini_audio.py
 ### Gestos Táteis (Android)
 - **Arrastar com 1 dedo:** navegar pelo tabuleiro 3D/2D (livre durante o movimento do peão) e rolar qualquer lista ou menu sem acionar botões acidentalmente.
 - **Pinça (2 dedos):** zoom suave no tabuleiro (inclusive durante o movimento do peão).
-- **Toque curto:** selecionar qualquer casa (Carta do Lote), tocar nos dados 3D / botão `Rolar` ou acionar os 4 botões rápidos (`>= 48px`) na zona inferior durante o **Leilão Dinâmico**.
+- **Toque curto:** selecionar qualquer casa (Carta do Lote — com dock inferior tátil `>= 48px` de **Pings Táticos da Equipe** em modos `2x2`/`3x3`/`2x2x2`, sem rótulos de teclado), tocar nos dados 3D / botão `Rolar` ou acionar os 4 botões rápidos (`>= 48px`) na zona inferior durante o **Leilão Dinâmico**.
 
 ---
 

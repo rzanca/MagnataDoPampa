@@ -374,6 +374,12 @@ func _build_preset_wav(event_name: String) -> AudioStreamWAV:
 				{"f0": 260.0, "f1": 340.0, "dur": 0.115, "wave": "wind", "amp": 0.28, "cutoff": 0.26},
 				{"f0": 440.0, "f1": 440.0, "dur": 0.205, "wave": "accordion", "chord": [1.0, 1.5], "amp": 0.38}
 			])
+		"gate_open":
+			return _concat_tones([
+				{"f0": 175.0, "f1": 110.0, "dur": 0.042, "wave": "gavel", "amp": 0.42, "cutoff": 0.36},
+				{"f0": 293.66, "f1": 329.63, "dur": 0.068, "wave": "guitar", "amp": 0.36, "cutoff": 0.52},
+				{"f0": 440.00, "f1": 440.00, "dur": 0.125, "wave": "bell", "chord": [1.0, 1.5], "amp": 0.34, "cutoff": 0.60}
+			])
 		"bankrupt":
 			return _concat_tones([
 				{"f0": 293.66, "f1": 261.63, "dur": 0.145, "wave": "accordion", "chord": [1.0, 1.1892], "amp": 0.34},

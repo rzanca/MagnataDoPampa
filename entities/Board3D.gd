@@ -879,6 +879,14 @@ func toggle_camera_view() -> bool:
 	set_camera_2d_mode(not _is_2d_view, true)
 	return _is_2d_view
 
+func _clear_tactical_ping_fx() -> void:
+	if _fx_root == null or not is_instance_valid(_fx_root):
+		return
+	for fx_child: Node in _fx_root.get_children():
+		if fx_child != null and is_instance_valid(fx_child) and fx_child.is_in_group("tactical_ping_fx"):
+			if not fx_child.is_queued_for_deletion():
+				fx_child.queue_free()
+
 func cancel_animations() -> void:
 	_anim_token += 1
 	_moving_player_id = -1
@@ -891,15 +899,18 @@ func cancel_animations() -> void:
 	if _halo_tween != null and _halo_tween.is_valid():
 		_halo_tween.kill()
 	_halo_tween = null
+	_clear_tactical_ping_fx()
 	if _fx_root != null:
 		for fx_child: Node in _fx_root.get_children():
-			fx_child.queue_free()
+			if fx_child != null and is_instance_valid(fx_child) and not fx_child.is_queued_for_deletion():
+				fx_child.queue_free()
 	_apply_camera_pose_immediate(_is_2d_view)
 	if _anim_card_node != null:
 		_anim_card_node.visible = false
 
 func reset_board_state() -> void:
 	cancel_animations()
+	_clear_tactical_ping_fx()
 	set_active_player(-1)
 	for token: Node3D in _token_nodes.values():
 		if token != null and is_instance_valid(token):
@@ -2519,6 +2530,120 @@ func play_tile_pulse(tile_idx: int, pulse_color: Color, floating_text: String = 
 			if is_instance_valid(pop_lbl):
 				pop_lbl.queue_free()
 		)
+
+func _create_ping_ring(inner_r: float, outer_r: float, ring_color: Color, y_offset: float) -> MeshInstance3D:
+	var ring_inst: MeshInstance3D = MeshInstance3D.new()
+	var torus: TorusMesh = TorusMesh.new()
+	torus.inner_radius = inner_r
+	torus.outer_radius = outer_r
+	ring_inst.mesh = torus
+	ring_inst.position = Vector3(0.0, y_offset, 0.0)
+	ring_inst.scale = Vector3(1.0, 0.25, 1.0)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color(ring_color.r, ring_color.g, ring_color.b, 1.0)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = Color(ring_color.r, ring_color.g, ring_color.b, 1.0)
+	mat.emission_energy_multiplier = 1.15
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_inst.material_override = mat
+	return ring_inst
+
+func spawn_tactical_ping(tile_idx: int, ping_type: String, player_color: Color, duration_sec: float = 4.0) -> void:
+	if _fx_root == null or not is_inside_tree():
+		return
+	if tile_idx < 0 or tile_idx >= _tile_centers_3d.size() or tile_idx >= _tile_bounds_xz.size():
+		return
+
+	var center: Vector3 = _tile_centers_3d[tile_idx]
+	var rect_xz: Rect2 = _tile_bounds_xz[tile_idx]
+
+	var ping_root: Node3D = Node3D.new()
+	ping_root.name = "TacticalPingFX_%d" % tile_idx
+	ping_root.add_to_group("tactical_ping_fx")
+	ping_root.position = Vector3(center.x, TILE_TOP_Y + 0.045, center.z)
+	_fx_root.add_child(ping_root)
+
+	var label_text: String = "◎ ALVO"
+	var accent_color: Color = Color("#D4A017")
+	match ping_type.strip_edges().to_lower():
+		"block":
+			label_text = "⛔ BLOQUEAR"
+			accent_color = Color("#D6453A")
+		"buy":
+			label_text = "★ COMPRAR"
+			accent_color = Color("#E9C46A")
+		"save":
+			label_text = "◆ ECONOMIZAR"
+			accent_color = Color("#52B788")
+		"focus":
+			label_text = "◎ FOCO"
+			accent_color = Color("#F5CA5C")
+		_:
+			label_text = "◎ ALVO"
+			accent_color = Color("#D4A017")
+
+	var outer_radius: float = minf(rect_xz.size.x, rect_xz.size.y) * 0.42
+	var inner_radius: float = outer_radius * 0.72
+	var wave_color: Color = player_color.lerp(accent_color, 0.5)
+
+	var ring_inst: MeshInstance3D = _create_ping_ring(inner_radius, outer_radius, player_color, 0.0)
+	var ring_mat: StandardMaterial3D = ring_inst.material_override as StandardMaterial3D
+	ping_root.add_child(ring_inst)
+
+	var wave_inst: MeshInstance3D = _create_ping_ring(outer_radius * 0.88, outer_radius * 1.08, wave_color, 0.004)
+	var wave_mat: StandardMaterial3D = wave_inst.material_override as StandardMaterial3D
+	ping_root.add_child(wave_inst)
+
+	var lbl: Label3D = Label3D.new()
+	lbl.text = label_text
+	if _bold_font != null:
+		lbl.font = _bold_font
+	lbl.font_size = 40
+	lbl.pixel_size = 0.0085
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.outline_size = 10
+	lbl.outline_modulate = Color(0.03, 0.05, 0.04, 1.0)
+	lbl.modulate = Color(accent_color.r, accent_color.g, accent_color.b, 1.0)
+	lbl.position = Vector3(0.0, 0.80, 0.0)
+	ping_root.add_child(lbl)
+
+	var safe_dur: float = maxf(0.2, duration_sec)
+	var fade_dur: float = minf(0.8, safe_dur * 0.35)
+	var fade_delay: float = maxf(0.0, safe_dur - fade_dur)
+
+	var tw: Tween = create_tween()
+	_register_tween(tw)
+	tw.set_parallel(true)
+
+	ping_root.scale = Vector3(0.65, 0.65, 0.65)
+	tw.tween_property(ping_root, "scale", Vector3.ONE, minf(0.24, safe_dur * 0.25)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	var base_lbl_y: float = 0.80
+	var pulse_cycles: float = maxf(1.0, roundf(safe_dur))
+	tw.tween_method(func(progress: float) -> void:
+		var phase: float = progress * TAU * pulse_cycles
+		var wave_factor: float = 0.5 - 0.5 * cos(phase)
+		if is_instance_valid(wave_inst):
+			var wave_xz: float = lerpf(1.0, 1.38, wave_factor)
+			wave_inst.scale = Vector3(wave_xz, 0.25, wave_xz)
+		if is_instance_valid(ring_inst):
+			var ring_xz: float = lerpf(0.96, 1.05, 0.5 + 0.5 * sin(phase))
+			ring_inst.scale = Vector3(ring_xz, 0.25, ring_xz)
+		if is_instance_valid(lbl):
+			lbl.position.y = base_lbl_y + 0.14 * (0.5 - 0.5 * cos(phase * 0.5))
+	, 0.0, 1.0, safe_dur)
+
+	tw.tween_property(ring_mat, "albedo_color:a", 0.0, fade_dur).set_delay(fade_delay).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(wave_mat, "albedo_color:a", 0.0, fade_dur).set_delay(fade_delay).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(lbl, "modulate:a", 0.0, fade_dur).set_delay(fade_delay).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(lbl, "outline_modulate:a", 0.0, fade_dur).set_delay(fade_delay).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+	tw.chain().tween_callback(func() -> void:
+		if is_instance_valid(ping_root):
+			ping_root.queue_free()
+	)
 
 # --- Peões 3D: Medalhões / Totens Temáticos Gaúchos Ilustrados ---
 

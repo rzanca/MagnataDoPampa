@@ -12,7 +12,7 @@ signal mortgage_pressed(tile_index: int)
 signal build_cart_applied(target_levels: Dictionary)
 signal end_turn_pressed
 signal trade_executed(target_id: int, offer_tile: int, request_tile: int, cash_delta: int, rent_waiver_rounds: int)
-signal trade_multi_executed(target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, rent_waiver_rounds: int)
+signal trade_multi_executed(target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, rent_waiver_rounds: int, offer_passes: int, request_passes: int)
 signal trade_offer_responded(offer_id: int, accepted: bool)
 signal auction_bid_submitted(bid_amount: int)
 signal auction_pass_submitted
@@ -36,6 +36,9 @@ signal board_layout_updated(board_rect: Rect2)
 signal settings_updated(settings_data: Dictionary)
 signal chance_card_dismissed
 signal reaction_selected(reaction_id: String)
+signal tactical_ping_requested(tile_idx: int, ping_type: String)
+signal use_passe_porteira_pressed
+signal pay_pending_rent_pressed
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.gd")
@@ -118,6 +121,9 @@ var _log_filter: String = "all"
 var _log_filter_btns: Dictionary[String, Button] = {}
 var _cached_active_pid: int = -1
 var _cached_season_info: Dictionary = {}
+var _cached_fim_de_safra: Dictionary = {}
+var _fds_banner: PanelContainer = null
+var _fds_label: Label = null
 
 # Dock Contextual Inferior
 var _dock_card: PanelContainer
@@ -157,6 +163,12 @@ var _deed_open_tile_idx: int = -1
 var _deed_trade_target_id: int = -1
 var _deed_trade_tile_idx: int = -1
 var _deed_cart_group: String = ""
+var _tactical_ping_panel: PanelContainer = null
+var _tactical_ping_title_label: Label = null
+var _tactical_ping_buttons: Dictionary[String, Button] = {}
+var _tactical_ping_toast_panel: PanelContainer = null
+var _tactical_ping_toast_label: Label = null
+var _tactical_ping_toast_tween: Tween = null
 
 var _cart_overlay: Control
 var _cart_card: PanelContainer
@@ -211,6 +223,16 @@ var _trade_selected_request_tiles: Array[int] = []
 var _trade_offer_cash: int = 0
 var _trade_request_cash: int = 0
 var _trade_cash_value: int = 0
+var _trade_offer_passes: int = 0
+var _trade_request_passes: int = 0
+var _trade_offer_passes_box: VBoxContainer = null
+var _trade_request_passes_box: VBoxContainer = null
+var _trade_offer_passes_label: Label = null
+var _trade_request_passes_label: Label = null
+var _trade_offer_passes_minus_btn: Button = null
+var _trade_offer_passes_plus_btn: Button = null
+var _trade_request_passes_minus_btn: Button = null
+var _trade_request_passes_plus_btn: Button = null
 var _trade_waiver_enabled: bool = false
 var _updating_trade_cash_inputs: bool = false
 
@@ -336,10 +358,18 @@ var _portfolio_empty_label: Label
 var _portfolio_cart_btn: Button
 var _portfolio_debt_banner: PanelContainer
 var _portfolio_debt_label: Label
+var _portfolio_passes_badge: PanelContainer = null
+var _portfolio_passes_label: Label = null
 var _portfolio_filter_btns: Dictionary[String, Button] = {}
 var _portfolio_filter: String = "all"
 var _portfolio_open_pid: int = -1
 var _portfolio_last_info: Dictionary = {}
+
+var _passe_prompt_panel: PanelContainer = null
+var _passe_prompt_summary_label: Label = null
+var _passe_prompt_use_btn: Button = null
+var _passe_prompt_pay_btn: Button = null
+var _passe_prompt_layout_bound: bool = false
 
 var _settings_overlay: Control
 var _settings_target_row: HBoxContainer
@@ -402,8 +432,16 @@ var _cached_houses_left: int = 32
 var _cached_hotels_left: int = 12
 var _cached_is_bot_turn: bool = false
 var _cached_is_2d_cam: bool = false
+var _cached_is_team_mode: bool = false
+var _cached_is_dynamic_mode: bool = false
+var _cached_can_use_passe_porteira: bool = false
+var _cached_pending_rent: Dictionary = {}
+var _cached_passes_by_pid: Dictionary[int, int] = {}
 var _last_board_rect: Rect2 = Rect2(18.0, 18.0, 1418.0, 1044.0)
 var _last_layout_vp_size: Vector2 = Vector2.ZERO
+
+func _is_mobile_ping_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _resolve_platform_profile() -> RefCounted:
 	return PlatformProfileAdapter.create_for_mobile_flag(PlatformProfileAdapter.resolve_is_mobile(get_tree()))
@@ -421,6 +459,143 @@ func bind_core_signals(core_manager: Node) -> void:
 		if not core_manager.is_connected("turn_state_changed", cb):
 			core_manager.connect("turn_state_changed", cb)
 	_connect_core_auction_signal(core_manager)
+	_connect_core_hud_state_signal(core_manager)
+
+func bind_network_signals(net_manager: Node) -> void:
+	if net_manager == null:
+		return
+	if net_manager.has_signal("tactical_ping_received"):
+		var ping_cb: Callable = Callable(self, "_on_network_tactical_ping_received")
+		if not net_manager.is_connected("tactical_ping_received", ping_cb):
+			net_manager.connect("tactical_ping_received", ping_cb)
+
+func _connect_core_hud_state_signal(core_manager: Node) -> void:
+	if core_manager == null or not core_manager.has_signal("hud_state_synced"):
+		return
+	var hs_cb: Callable = Callable(self, "_on_core_hud_state_synced")
+	if not core_manager.is_connected("hud_state_synced", hs_cb):
+		core_manager.connect("hud_state_synced", hs_cb)
+
+func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
+	_cached_is_team_mode = bool(snapshot.get("is_team_mode", false))
+	_cached_is_dynamic_mode = bool(snapshot.get("is_dynamic_mode", false))
+	_cached_can_use_passe_porteira = bool(snapshot.get("can_use_passe_porteira", false))
+	var raw_pr: Variant = snapshot.get("pending_rent", {})
+	if raw_pr is Dictionary:
+		_cached_pending_rent = (raw_pr as Dictionary).duplicate(true)
+	else:
+		_cached_pending_rent.clear()
+	_cached_passes_by_pid.clear()
+	var raw_players: Variant = snapshot.get("players", [])
+	if raw_players is Array:
+		for p_var: Variant in (raw_players as Array):
+			if p_var is Dictionary:
+				var p_dict: Dictionary = p_var as Dictionary
+				var p_id: int = int(p_dict.get("id", -1))
+				if p_id >= 0:
+					_cached_passes_by_pid[p_id] = maxi(0, int(p_dict.get("passes_porteira", 0)))
+	var raw_fds: Variant = snapshot.get("fim_de_safra", {})
+	if raw_fds is Dictionary:
+		_cached_fim_de_safra = (raw_fds as Dictionary).duplicate(true)
+	else:
+		_cached_fim_de_safra = {}
+	_refresh_fim_de_safra_banner()
+	if _tactical_ping_panel != null:
+		_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
+	_refresh_passe_porteira_prompt()
+
+func _get_player_passes_count(player_id: int) -> int:
+	if player_id < 0:
+		return 0
+	if _cached_passes_by_pid.has(player_id):
+		return maxi(0, int(_cached_passes_by_pid[player_id]))
+	var p: Dictionary = _find_cached_player_by_id(player_id)
+	if not p.is_empty():
+		return maxi(0, int(p.get("passes_porteira", 0)))
+	return 0
+
+func _is_fim_de_safra_active_ui() -> bool:
+	return bool(_cached_fim_de_safra.get("is_active", false))
+
+# Retorna rodadas restantes (0..5) para a hipoteca do lote, ou -1 se não houver contagem ativa.
+func _get_fim_de_safra_countdown(tile_idx: int) -> int:
+	if tile_idx < 0 or not _is_fim_de_safra_active_ui():
+		return -1
+	var cds: Variant = _cached_fim_de_safra.get("mortgage_countdowns", {})
+	if not (cds is Dictionary):
+		return -1
+	var cd_dict: Dictionary = cds
+	if cd_dict.has(tile_idx):
+		return int(cd_dict[tile_idx])
+	if cd_dict.has(str(tile_idx)):
+		return int(cd_dict[str(tile_idx)])
+	return -1
+
+func _make_fim_de_safra_warning(rounds_left: int) -> Label:
+	var warn: Label = Label.new()
+	warn.text = "⚠ Leilão bancário em %d rodada(s) se não quitar a hipoteca!" % rounds_left
+	warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	warn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _bold_font != null:
+		warn.add_theme_font_override("font", _bold_font)
+	warn.add_theme_font_size_override("font_size", _fs(12.0))
+	warn.add_theme_color_override("font_color", Color("#FF8A7A") if rounds_left <= 2 else Color("#F5CA5C"))
+	return warn
+
+func _build_fim_de_safra_banner() -> void:
+	if _hud_root == null or _fds_banner != null:
+		return
+	_fds_banner = PanelContainer.new()
+	_fds_banner.visible = false
+	_fds_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mobile_ui: bool = _is_mobile_auction_ui()
+	var fds_style: StyleBoxFlat = _make_panel_style("#1A1412", "#D4A017", 6 if mobile_ui else 8, 1 if mobile_ui else 2)
+	fds_style.bg_color = Color("#8A1C14") if not mobile_ui else Color("#2A1612")
+	fds_style.content_margin_left = 10.0
+	fds_style.content_margin_right = 10.0
+	fds_style.content_margin_top = 2.0 if mobile_ui else 6.0
+	fds_style.content_margin_bottom = 2.0 if mobile_ui else 6.0
+	_fds_banner.add_theme_stylebox_override("panel", fds_style)
+	_hud_root.add_child(_fds_banner)
+	_fds_label = Label.new()
+	_fds_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fds_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fds_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fds_label.clip_text = mobile_ui
+	if _bold_font != null:
+		_fds_label.add_theme_font_override("font", _bold_font)
+	_fds_label.add_theme_font_size_override("font_size", 11 if mobile_ui else 14)
+	_fds_label.add_theme_color_override("font_color", Color("#FFE8A3"))
+	_fds_banner.add_child(_fds_label)
+
+func _refresh_fim_de_safra_banner() -> void:
+	if _fds_banner == null or _fds_label == null:
+		return
+	var active: bool = _is_fim_de_safra_active_ui()
+	_fds_banner.visible = active
+	if not active:
+		return
+	var tax_pct: int = int(_cached_fim_de_safra.get("tax_percent", 0))
+	if _is_mobile_auction_ui():
+		_fds_label.text = "🍂 FIM DE SAFRA • Casa 0 Off • Taxa %d%%" % tax_pct
+	else:
+		_fds_label.text = "🍂 FIM DE SAFRA • Bônus Casa 0 Suspenso • Imposto Aluguel: %d%%" % tax_pct
+	_layout_fim_de_safra_banner()
+
+func _layout_fim_de_safra_banner() -> void:
+	if _fds_banner == null or not _fds_banner.visible:
+		return
+	var rect: Rect2 = _last_board_rect
+	if _is_mobile_auction_ui():
+		var pill_w: float = minf(maxf(220.0, rect.size.x - 16.0), 320.0)
+		_fds_banner.custom_minimum_size = Vector2(pill_w, 28.0)
+		_fds_banner.size = Vector2(pill_w, 28.0)
+		_fds_banner.position = Vector2(rect.position.x + (rect.size.x - pill_w) * 0.5, rect.end.y - 28.0 - 8.0)
+	else:
+		_fds_banner.custom_minimum_size = Vector2.ZERO
+		_fds_banner.reset_size()
+		var banner_w: float = _fds_banner.size.x
+		_fds_banner.position = Vector2(rect.position.x + (rect.size.x - banner_w) * 0.5, 14.0)
 
 func _connect_core_auction_signal(core_manager: Node) -> void:
 	if core_manager == null or not core_manager.has_signal("auction_state_synced"):
@@ -456,6 +631,8 @@ func _ready() -> void:
 	_switch_tab(TAB_PLAYERS)
 	if get_parent() != null:
 		_connect_core_auction_signal(get_parent())
+		_connect_core_hud_state_signal(get_parent())
+		_connect_core_hud_state_signal(get_parent())
 	var vp: Viewport = get_viewport()
 	if vp != null:
 		vp.size_changed.connect(_update_responsive_layout)
@@ -476,6 +653,7 @@ func _bind_floating_spawner() -> void:
 	var core_mgr: Node = get_parent()
 	if core_mgr != null:
 		_connect_core_auction_signal(core_mgr)
+		_connect_core_hud_state_signal(core_mgr)
 	if _floating_spawner == null or not is_instance_valid(_floating_spawner):
 		return
 	if core_mgr == null:
@@ -646,6 +824,24 @@ func _input(event: InputEvent) -> void:
 					_emit_trade()
 				get_viewport().set_input_as_handled()
 				return
+		if _deed_overlay != null and _deed_overlay.visible and _cached_is_team_mode and not _is_mobile_ping_ui():
+			var deed_vp_focus: Viewport = get_viewport()
+			var deed_focus_ctrl: Control = deed_vp_focus.gui_get_focus_owner() if deed_vp_focus != null else null
+			if deed_focus_ctrl == null or not deed_focus_ctrl.is_visible_in_tree() or (not (deed_focus_ctrl is LineEdit) and not (deed_focus_ctrl is TextEdit)):
+				var ping_key_type: String = ""
+				if key_event.keycode == KEY_1 or key_event.keycode == KEY_KP_1:
+					ping_key_type = "block"
+				elif key_event.keycode == KEY_2 or key_event.keycode == KEY_KP_2:
+					ping_key_type = "buy"
+				elif key_event.keycode == KEY_3 or key_event.keycode == KEY_KP_3:
+					ping_key_type = "save"
+				elif key_event.keycode == KEY_4 or key_event.keycode == KEY_KP_4:
+					ping_key_type = "focus"
+				if ping_key_type != "":
+					_emit_tactical_ping(ping_key_type)
+					if deed_vp_focus != null:
+						deed_vp_focus.set_input_as_handled()
+					return
 		if key_event.keycode == KEY_ESCAPE:
 			if try_close_top_modal():
 				get_viewport().set_input_as_handled()
@@ -811,6 +1007,8 @@ func _update_responsive_layout() -> void:
 		_trophies_scroll.custom_minimum_size = Vector2(0.0, clampf(vp_size.y * (0.52 if is_portrait else 0.50), 220.0, 520.0))
 
 	_layout_event_toast()
+	_layout_fim_de_safra_banner()
+	_layout_passe_porteira_prompt()
 
 	board_layout_updated.emit(_last_board_rect)
 
@@ -831,6 +1029,237 @@ func _layout_event_toast() -> void:
 	_toast_panel.position = Vector2(
 		_last_board_rect.position.x + (board_w - final_w) * 0.5,
 		_last_board_rect.position.y + 58.0
+	)
+	_layout_tactical_ping_toast()
+	_layout_passe_porteira_prompt()
+
+func _ensure_passe_porteira_prompt() -> void:
+	if _passe_prompt_panel != null or _hud_root == null:
+		return
+	var is_mobile: bool = _is_mobile_ping_ui()
+	_passe_prompt_panel = PanelContainer.new()
+	_passe_prompt_panel.visible = false
+	_passe_prompt_panel.z_index = 55
+	var prompt_style: StyleBoxFlat = _make_panel_style("#132519", "#D4A017", 12, 2)
+	var bg_col: Color = Color("#132519")
+	bg_col.a = 0.96
+	prompt_style.bg_color = bg_col
+	prompt_style.content_margin_left = 14.0
+	prompt_style.content_margin_right = 14.0
+	prompt_style.content_margin_top = 10.0
+	prompt_style.content_margin_bottom = 10.0
+	prompt_style.shadow_size = 14
+	prompt_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	_passe_prompt_panel.add_theme_stylebox_override("panel", prompt_style)
+	_hud_root.add_child(_passe_prompt_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
+	_passe_prompt_panel.add_child(vbox)
+
+	_passe_prompt_summary_label = Label.new()
+	_passe_prompt_summary_label.text = "Aluguel: P$ 0"
+	_passe_prompt_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_passe_prompt_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_passe_prompt_summary_label.add_theme_font_override("font", _bold_font)
+	_passe_prompt_summary_label.add_theme_font_size_override("font_size", _fs(13.5 if is_mobile else 14.0))
+	_passe_prompt_summary_label.add_theme_color_override("font_color", Color("#FFF3C4"))
+	vbox.add_child(_passe_prompt_summary_label)
+
+	var btn_row: BoxContainer = VBoxContainer.new() if is_mobile else HBoxContainer.new()
+	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(btn_row)
+
+	var btn_h: float = 50.0 if is_mobile else 42.0
+	var btn_fs: int = _fs(13.0 if is_mobile else 13.0)
+
+	_passe_prompt_use_btn = Button.new()
+	_passe_prompt_use_btn.text = "Usar Passe de Porteira (0 restantes)"
+	_passe_prompt_use_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not is_mobile:
+		_passe_prompt_use_btn.tooltip_text = "Anula esta cobrança de aluguel consumindo 1 Passe de Porteira"
+	_apply_button_theme(_passe_prompt_use_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#101713"), true, btn_h, btn_fs, 12.0, true)
+	_passe_prompt_use_btn.custom_minimum_size = Vector2(0.0, btn_h)
+	_passe_prompt_use_btn.pressed.connect(func() -> void: use_passe_porteira_pressed.emit())
+	btn_row.add_child(_passe_prompt_use_btn)
+
+	_passe_prompt_pay_btn = Button.new()
+	_passe_prompt_pay_btn.text = "Pagar P$ 0"
+	_passe_prompt_pay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_passe_prompt_pay_btn, "#24201E", "#362F2C", "#1A1412", "#D4A017", Color("#FFFDF5"), false, btn_h, btn_fs, 12.0, true)
+	_passe_prompt_pay_btn.custom_minimum_size = Vector2(0.0, btn_h)
+	_passe_prompt_pay_btn.pressed.connect(func() -> void: pay_pending_rent_pressed.emit())
+	btn_row.add_child(_passe_prompt_pay_btn)
+
+	if not _passe_prompt_layout_bound:
+		_passe_prompt_layout_bound = true
+		board_layout_updated.connect(func(_rect: Rect2) -> void: _layout_passe_porteira_prompt())
+
+func _layout_passe_porteira_prompt() -> void:
+	if _passe_prompt_panel == null or not _passe_prompt_panel.visible:
+		return
+	var is_mobile: bool = _is_mobile_ping_ui()
+	var board_w: float = maxf(280.0, _last_board_rect.size.x)
+	var prompt_w: float = clampf(board_w * (0.94 if is_mobile else 0.54), 270.0 if is_mobile else 420.0, 500.0 if is_mobile else 600.0)
+	var inner_w: float = maxf(220.0, prompt_w - 28.0)
+	if _passe_prompt_summary_label != null:
+		_passe_prompt_summary_label.custom_minimum_size = Vector2(inner_w, 0.0)
+	_passe_prompt_panel.custom_minimum_size = Vector2(prompt_w, 0.0)
+	_passe_prompt_panel.size = Vector2(prompt_w, 0.0)
+	_passe_prompt_panel.reset_size()
+	var final_w: float = maxf(prompt_w, _passe_prompt_panel.size.x)
+	var final_h: float = _passe_prompt_panel.size.y
+	var bottom_margin: float = 42.0 if (is_mobile and _is_fim_de_safra_active_ui()) else 12.0
+	_passe_prompt_panel.position = Vector2(
+		_last_board_rect.position.x + (board_w - final_w) * 0.5,
+		maxf(_last_board_rect.position.y + 8.0, _last_board_rect.end.y - final_h - bottom_margin)
+	)
+
+func _refresh_passe_porteira_prompt() -> void:
+	var pending_pid: int = int(_cached_pending_rent.get("player_id", -1))
+	var is_local_owner: bool = (not _net_is_online) or (pending_pid >= 0 and pending_pid == _net_local_player_id)
+	var show_prompt: bool = _cached_is_dynamic_mode and _cached_can_use_passe_porteira and (not _cached_pending_rent.is_empty()) and (not _cached_is_bot_turn) and is_local_owner
+	if not show_prompt:
+		if _passe_prompt_panel != null:
+			_passe_prompt_panel.visible = false
+		return
+	_ensure_passe_porteira_prompt()
+	if _passe_prompt_panel == null:
+		return
+	var is_mobile: bool = _is_mobile_ping_ui()
+	var tile_name: String = str(_cached_pending_rent.get("tile_name", "Propriedade"))
+	var rent_amt: int = int(_cached_pending_rent.get("rent_amount", 0))
+	var rem_passes: int = _get_player_passes_count(pending_pid)
+	if _passe_prompt_summary_label != null:
+		_passe_prompt_summary_label.text = "Aluguel em %s: %s" % [tile_name, _format_brl(rent_amt)]
+	var btn_h: float = 50.0 if is_mobile else 42.0
+	if _passe_prompt_use_btn != null:
+		_passe_prompt_use_btn.text = "Usar Passe de Porteira (%d restantes)" % rem_passes
+		_passe_prompt_use_btn.disabled = rem_passes <= 0
+		_passe_prompt_use_btn.custom_minimum_size = Vector2(0.0, btn_h)
+		_passe_prompt_use_btn.tooltip_text = "" if is_mobile else "Anula esta cobrança de aluguel consumindo 1 Passe de Porteira"
+	if _passe_prompt_pay_btn != null:
+		_passe_prompt_pay_btn.text = "Pagar %s" % _format_brl(rent_amt)
+		_passe_prompt_pay_btn.custom_minimum_size = Vector2(0.0, btn_h)
+	_passe_prompt_panel.visible = true
+	_passe_prompt_panel.move_to_front()
+	_layout_passe_porteira_prompt()
+
+func _ensure_tactical_ping_toast() -> void:
+	if _tactical_ping_toast_panel != null or _hud_root == null:
+		return
+	_tactical_ping_toast_panel = PanelContainer.new()
+	_tactical_ping_toast_panel.visible = false
+	_tactical_ping_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tactical_ping_toast_panel.z_index = 60
+	var toast_style: StyleBoxFlat = _make_panel_style("#132519", "#D4A017", 10, 2)
+	var bg_col: Color = Color("#132519")
+	bg_col.a = 0.95
+	toast_style.bg_color = bg_col
+	toast_style.content_margin_left = 14.0
+	toast_style.content_margin_right = 14.0
+	toast_style.content_margin_top = 8.0
+	toast_style.content_margin_bottom = 8.0
+	toast_style.shadow_size = 10
+	toast_style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	_tactical_ping_toast_panel.add_theme_stylebox_override("panel", toast_style)
+	_hud_root.add_child(_tactical_ping_toast_panel)
+
+	_tactical_ping_toast_label = Label.new()
+	_tactical_ping_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tactical_ping_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tactical_ping_toast_label.max_lines_visible = 2
+	_tactical_ping_toast_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tactical_ping_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _bold_font != null:
+		_tactical_ping_toast_label.add_theme_font_override("font", _bold_font)
+	_tactical_ping_toast_label.add_theme_font_size_override("font_size", _fs(13.0))
+	_tactical_ping_toast_label.add_theme_color_override("font_color", Color("#FFF3C4"))
+	_tactical_ping_toast_panel.add_child(_tactical_ping_toast_label)
+
+func _layout_tactical_ping_toast() -> void:
+	if _tactical_ping_toast_panel == null:
+		return
+	var is_mobile: bool = _is_mobile_ping_ui()
+	var board_w: float = maxf(280.0, _last_board_rect.size.x)
+	var toast_w: float = clampf(board_w * 0.88, 250.0, 480.0) if is_mobile else clampf(board_w * 0.42, 300.0, 460.0)
+	var inner_w: float = maxf(210.0, toast_w - 28.0)
+	if _tactical_ping_toast_label != null:
+		_tactical_ping_toast_label.custom_minimum_size = Vector2(inner_w, 0.0)
+	_tactical_ping_toast_panel.custom_minimum_size = Vector2(toast_w, 0.0)
+	_tactical_ping_toast_panel.size = Vector2(toast_w, 0.0)
+	_tactical_ping_toast_panel.reset_size()
+	var final_w: float = maxf(toast_w, _tactical_ping_toast_panel.size.x)
+	var top_y: float = _last_board_rect.position.y + (10.0 if is_mobile else 58.0)
+	_tactical_ping_toast_panel.position = Vector2(
+		_last_board_rect.position.x + (board_w - final_w) * 0.5,
+		top_y
+	)
+
+func hide_tactical_ping_toast() -> void:
+	if _tactical_ping_toast_tween != null and _tactical_ping_toast_tween.is_valid():
+		_tactical_ping_toast_tween.kill()
+	_tactical_ping_toast_tween = null
+	if _tactical_ping_toast_panel != null:
+		_tactical_ping_toast_panel.visible = false
+
+func _on_network_tactical_ping_received(sender_player_id: int, tile_idx: int, ping_type: String) -> void:
+	_ensure_tactical_ping_toast()
+	if _tactical_ping_toast_panel == null or _tactical_ping_toast_label == null:
+		return
+
+	var ally_name: String = "Aliado"
+	for p: Dictionary in _cached_players:
+		if int(p.get("id", -1)) == sender_player_id:
+			var raw_name: String = str(p.get("name", "Aliado")).strip_edges()
+			if raw_name == "":
+				raw_name = "Aliado"
+			if bool(p.get("is_bot", false)) and not raw_name.contains("[BOT]"):
+				ally_name = "%s [BOT]" % raw_name
+			else:
+				ally_name = raw_name
+			break
+
+	var tile_name: String = "Casa #%d" % tile_idx
+	if tile_idx >= 0 and tile_idx < _cached_tiles.size():
+		tile_name = str(_cached_tiles[tile_idx].get("name", tile_name))
+
+	var ping_label: String = "Foco aqui!"
+	match ping_type.strip_edges().to_lower():
+		"block":
+			ping_label = "Bloqueie aqui!"
+		"buy":
+			ping_label = "Compre!"
+		"save":
+			ping_label = "Economize!"
+		"focus":
+			ping_label = "Foco aqui!"
+		_:
+			ping_label = "Foco aqui!"
+
+	if _tactical_ping_toast_tween != null and _tactical_ping_toast_tween.is_valid():
+		_tactical_ping_toast_tween.kill()
+	_tactical_ping_toast_tween = null
+
+	_tactical_ping_toast_label.text = "%s: 🎯 %s em %s" % [ally_name, ping_label, tile_name]
+	_tactical_ping_toast_panel.visible = true
+	_layout_tactical_ping_toast()
+
+	if not is_inside_tree():
+		_tactical_ping_toast_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+		return
+
+	_tactical_ping_toast_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	_tactical_ping_toast_tween = create_tween()
+	_tactical_ping_toast_tween.tween_property(_tactical_ping_toast_panel, "modulate:a", 1.0, 0.2)
+	_tactical_ping_toast_tween.tween_interval(2.2)
+	_tactical_ping_toast_tween.tween_property(_tactical_ping_toast_panel, "modulate:a", 0.0, 0.6)
+	_tactical_ping_toast_tween.tween_callback(func() -> void:
+		if _tactical_ping_toast_panel != null:
+			_tactical_ping_toast_panel.visible = false
 	)
 
 # --- Estilos Modernos ---
@@ -921,6 +1350,7 @@ func _build_ui() -> void:
 	qb_style.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
 	_board_quick_bar.add_theme_stylebox_override("panel", qb_style)
 	_hud_root.add_child(_board_quick_bar)
+	_build_fim_de_safra_banner()
 
 	var qb_row: Container = HFlowContainer.new() if _is_touch_mode else HBoxContainer.new()
 	if _is_touch_mode:
@@ -1076,6 +1506,8 @@ func _build_ui() -> void:
 	_toast_detail_label.add_theme_font_size_override("font_size", _fs(11.5))
 	_toast_detail_label.add_theme_color_override("font_color", Color("#E8F2EC"))
 	toast_vb.add_child(_toast_detail_label)
+
+	_ensure_tactical_ping_toast()
 
 	# 2. Painel Lateral Direito Executivo (3 Zonas: Hero -> Abas -> Dock Contextual)
 	_side_panel = PanelContainer.new()
@@ -1585,6 +2017,7 @@ func _switch_tab(tab_idx: int) -> void:
 # --- Camada de Modais Dedicados (Layer 20) ---
 
 func _build_modals() -> void:
+	_ensure_tactical_ping_toast()
 	_modal_layer = CanvasLayer.new()
 	_modal_layer.layer = 20
 	add_child(_modal_layer)
@@ -1904,6 +2337,7 @@ func _build_deed_modal() -> void:
 	_deed_scroll.custom_minimum_size = Vector2(0.0, 310.0)
 	_deed_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_deed_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	UIStyleTokens.configure_touch_scroll(_deed_scroll)
 	body_outer.add_child(_deed_scroll)
 
 	_deed_body_box = VBoxContainer.new()
@@ -2005,18 +2439,119 @@ func _build_deed_modal() -> void:
 	)
 	body_outer.add_child(_deed_trade_btn)
 
+	_tactical_ping_panel = PanelContainer.new()
+	_tactical_ping_panel.visible = false
+	_tactical_ping_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ping_panel_style: StyleBoxFlat = _make_panel_style("#132519", "#D4A017", 12, 2)
+	ping_panel_style.content_margin_left = 10.0
+	ping_panel_style.content_margin_right = 10.0
+	ping_panel_style.content_margin_top = 8.0
+	ping_panel_style.content_margin_bottom = 8.0
+	_tactical_ping_panel.add_theme_stylebox_override("panel", ping_panel_style)
+	body_outer.add_child(_tactical_ping_panel)
+
+	var ping_vbox: VBoxContainer = VBoxContainer.new()
+	ping_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ping_vbox.add_theme_constant_override("separation", 6)
+	_tactical_ping_panel.add_child(ping_vbox)
+
+	_tactical_ping_title_label = Label.new()
+	_tactical_ping_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tactical_ping_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_tactical_ping_title_label.add_theme_font_override("font", _bold_font)
+	_tactical_ping_title_label.add_theme_font_size_override("font_size", _fs(11.5))
+	_tactical_ping_title_label.add_theme_color_override("font_color", Color("#F3C969"))
+	ping_vbox.add_child(_tactical_ping_title_label)
+
+	var ping_grid: GridContainer = GridContainer.new()
+	ping_grid.columns = 2
+	ping_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ping_grid.add_theme_constant_override("h_separation", 8)
+	ping_grid.add_theme_constant_override("v_separation", 8)
+	ping_vbox.add_child(ping_grid)
+
+	_tactical_ping_buttons.clear()
+	var ping_specs: Array[Dictionary] = [
+		{"id": "block", "bg": "#8A1C14", "hover": "#A6261C", "pressed": "#6E150F", "border": "#D4A017", "fg": Color("#FFF5F2"), "primary": true},
+		{"id": "buy", "bg": "#1B3B2A", "hover": "#255039", "pressed": "#142B1F", "border": "#D4A017", "fg": Color("#FFEAA3"), "primary": false},
+		{"id": "save", "bg": "#1A1412", "hover": "#2B211E", "pressed": "#120E0D", "border": "#52B788", "fg": Color("#D8FFE8"), "primary": false},
+		{"id": "focus", "bg": "#241E14", "hover": "#362D1E", "pressed": "#1A160F", "border": "#D4A017", "fg": Color("#FFF3C4"), "primary": false}
+	]
+	for spec: Dictionary in ping_specs:
+		var p_id: String = str(spec["id"])
+		var p_btn: Button = Button.new()
+		p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		p_btn.set_meta("ping_spec", spec)
+		p_btn.pressed.connect(func() -> void: _emit_tactical_ping(p_id))
+		ping_grid.add_child(p_btn)
+		_tactical_ping_buttons[p_id] = p_btn
+
+	var is_mobile_deed: bool = _is_mobile_ping_ui()
 	var btn_close: Button = Button.new()
-	btn_close.text = "Fechar" if _is_touch_mode else "Fechar [ESC]"
+	btn_close.text = "Fechar" if is_mobile_deed else "Fechar [ESC]"
 	btn_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(btn_close, "#213329", "#2E473A", "#17241D", "#D4AF37", Color.WHITE, false, _bh(42.0), _fs(14.0), 12.0, true)
+	var close_h: float = maxf(_bh(42.0), 48.0) if is_mobile_deed else _bh(42.0)
+	_apply_button_theme(btn_close, "#213329", "#2E473A", "#17241D", "#D4AF37", Color.WHITE, false, close_h, _fs(14.0), 12.0, true)
 	btn_close.pressed.connect(hide_deed_modal)
 	body_outer.add_child(btn_close)
+	_tactical_ping_panel.set_meta("deed_close_btn", btn_close)
+	_refresh_tactical_ping_panel_ui()
+
+func _refresh_tactical_ping_panel_ui() -> void:
+	var is_mobile: bool = _is_mobile_ping_ui()
+	var btn_h: float = 50.0 if is_mobile else 40.0
+	var btn_fs: int = _fs(13.0 if is_mobile else 12.0)
+	if _tactical_ping_title_label != null:
+		_tactical_ping_title_label.text = "Pings Táticos da Equipe" if is_mobile else "Pings Táticos da Equipe • Teclas [1]-[4]"
+
+	var close_btn_var: Variant = _tactical_ping_panel.get_meta("deed_close_btn", null) if _tactical_ping_panel != null else null
+	if close_btn_var is Button:
+		var close_btn: Button = close_btn_var as Button
+		close_btn.text = "Fechar" if is_mobile else "Fechar [ESC]"
+		close_btn.custom_minimum_size = Vector2(0.0, maxf(_bh(42.0), 48.0) if is_mobile else _bh(42.0))
+
+	var labels_map: Dictionary[String, String] = {
+		"block": "Bloqueie aqui!" if is_mobile else "[1] Bloqueie aqui!",
+		"buy": "Compre!" if is_mobile else "[2] Compre!",
+		"save": "Economize!" if is_mobile else "[3] Economize!",
+		"focus": "Foco aqui!" if is_mobile else "[4] Foco aqui!"
+	}
+	for p_id: String in _tactical_ping_buttons.keys():
+		var p_btn: Button = _tactical_ping_buttons[p_id]
+		if p_btn == null:
+			continue
+		var spec: Dictionary = p_btn.get_meta("ping_spec", {}) as Dictionary
+		p_btn.text = str(labels_map.get(p_id, p_id))
+		_apply_button_theme(
+			p_btn,
+			str(spec.get("bg", "#132519")),
+			str(spec.get("hover", "#1E3A27")),
+			str(spec.get("pressed", "#0F1D14")),
+			str(spec.get("border", "#D4A017")),
+			spec.get("fg", Color.WHITE) as Color,
+			bool(spec.get("primary", false)),
+			btn_h,
+			btn_fs,
+			8.0,
+			true
+		)
+		p_btn.custom_minimum_size = Vector2(0.0, btn_h)
+
+func _emit_tactical_ping(ping_type: String) -> void:
+	if not _cached_is_team_mode or _deed_open_tile_idx < 0:
+		return
+	var target_tile: int = _deed_open_tile_idx
+	tactical_ping_requested.emit(target_tile, ping_type)
+	hide_deed_modal()
 
 func _deeds_spacing_init(vb: VBoxContainer, sep: int) -> void:
 	vb.add_theme_constant_override("separation", sep)
 
 func hide_deed_modal() -> void:
 	_deed_open_tile_idx = -1
+	if _tactical_ping_panel != null:
+		_tactical_ping_panel.visible = false
 	if _deed_overlay != null:
 		_deed_overlay.visible = false
 
@@ -2225,6 +2760,10 @@ func show_deed_modal(info: Dictionary) -> void:
 	if _deed_trade_btn != null:
 		_deed_trade_btn.visible = bool(info.get("can_propose_trade", false)) and _deed_trade_target_id >= 0 and _deed_trade_tile_idx >= 0
 
+	_refresh_tactical_ping_panel_ui()
+	if _tactical_ping_panel != null:
+		_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
+
 	_deed_overlay.visible = true
 
 func _add_deed_ownership_rows(info: Dictionary) -> void:
@@ -2240,6 +2779,9 @@ func _add_deed_ownership_rows(info: Dictionary) -> void:
 		_add_deed_kv_row("Dono Atual", owner_text, false, owner_color)
 		if is_mortgaged:
 			_add_deed_kv_row("Estado da Escritura", "HIPOTECADA (sem aluguel)", false, Color("#FF758F"))
+			var deed_cd: int = _get_fim_de_safra_countdown(int(info.get("tile_index", -1)))
+			if deed_cd >= 0 and _deed_body_box != null:
+				_deed_body_box.add_child(_make_fim_de_safra_warning(deed_cd))
 		else:
 			var build_str: String = "Ativa • Hotel" if building_lvl >= 5 else ("Ativa • %d casa(s)" % building_lvl if building_lvl > 0 else "Ativa • Sem construções")
 			_add_deed_kv_row("Estado da Escritura", build_str, false, Color("#A8FF78"))
@@ -2463,6 +3005,64 @@ func _build_trade_cash_ladder_box(is_offer_side: bool, is_mobile: bool) -> VBoxC
 
 	return box
 
+func _build_trade_passes_selector_box(is_offer_side: bool, is_mobile: bool) -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.visible = false
+	box.add_theme_constant_override("separation", 4)
+
+	var hdr_lbl: Label = Label.new()
+	hdr_lbl.text = "Passes de Porteira (P$ %d/un)" % TradeAndAuctionHelper.PASSE_PORTEIRA_VALUATION
+	if _bold_font != null:
+		hdr_lbl.add_theme_font_override("font", _bold_font)
+	hdr_lbl.add_theme_font_size_override("font_size", _fs(11.0 if is_mobile else 11.5))
+	hdr_lbl.add_theme_color_override("font_color", Color("#F8D568"))
+	box.add_child(hdr_lbl)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+
+	var btn_sz: Vector2 = Vector2(48.0, 48.0) if is_mobile else Vector2(38.0, 34.0)
+	var btn_h: float = btn_sz.y
+	var btn_fs: int = _fs(14.0 if is_mobile else 13.0)
+	var side_flag: bool = is_offer_side
+
+	var minus_btn: Button = Button.new()
+	minus_btn.text = "-"
+	_apply_button_theme(minus_btn, UIStyleTokens.DS_SURFACE_DIM, "#382422", "#1A1110", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), true, btn_h, btn_fs, 8.0, true)
+	minus_btn.custom_minimum_size = btn_sz
+	minus_btn.pressed.connect(func() -> void: _on_trade_passes_step_pressed(side_flag, -1))
+	row.add_child(minus_btn)
+
+	var count_lbl: Label = Label.new()
+	count_lbl.text = "🎫 0 / máx 0"
+	count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font != null:
+		count_lbl.add_theme_font_override("font", _bold_font)
+	count_lbl.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 12.5))
+	count_lbl.add_theme_color_override("font_color", Color("#FFF3C4"))
+	row.add_child(count_lbl)
+
+	var plus_btn: Button = Button.new()
+	plus_btn.text = "+"
+	_apply_button_theme(plus_btn, UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_SURFACE_HIGH, "#120E0D", UIStyleTokens.DS_PRIMARY, Color(UIStyleTokens.DS_PRIMARY), true, btn_h, btn_fs, 8.0, true)
+	plus_btn.custom_minimum_size = btn_sz
+	plus_btn.pressed.connect(func() -> void: _on_trade_passes_step_pressed(side_flag, 1))
+	row.add_child(plus_btn)
+
+	if is_offer_side:
+		_trade_offer_passes_label = count_lbl
+		_trade_offer_passes_minus_btn = minus_btn
+		_trade_offer_passes_plus_btn = plus_btn
+	else:
+		_trade_request_passes_label = count_lbl
+		_trade_request_passes_minus_btn = minus_btn
+		_trade_request_passes_plus_btn = plus_btn
+
+	return box
+
 func _build_trade_modal() -> void:
 	var is_mobile: bool = _is_mobile_auction_ui()
 	_trade_overlay = _create_modal_backdrop(hide_trade_modal)
@@ -2620,7 +3220,11 @@ func _build_trade_modal() -> void:
 		12.0,
 		true
 	)
-	_trade_target_select.item_selected.connect(func(_i: int) -> void: _refresh_trade_dropdowns())
+	_trade_target_select.item_selected.connect(func(_i: int) -> void:
+		_trade_offer_passes = 0
+		_trade_request_passes = 0
+		_refresh_trade_dropdowns()
+	)
 	target_row.add_child(_trade_target_select)
 
 	# --- CORPO CENTRAL: DUAS COLUNAS + OPÇÕES DE PARCERIA + BALANÇA CAMPEIRA ---
@@ -2691,12 +3295,16 @@ func _build_trade_modal() -> void:
 	offer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	offer_scroll.custom_minimum_size = Vector2(0.0, 96.0 if is_mobile else 132.0)
 	offer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIStyleTokens.configure_touch_scroll(offer_scroll)
 	left_col.add_child(offer_scroll)
 
 	_trade_offer_lots_box = VBoxContainer.new()
 	_trade_offer_lots_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_trade_offer_lots_box.add_theme_constant_override("separation", 6)
 	offer_scroll.add_child(_trade_offer_lots_box)
+
+	_trade_offer_passes_box = _build_trade_passes_selector_box(true, is_mobile)
+	left_col.add_child(_trade_offer_passes_box)
 
 	_trade_offer_cash_box = _build_trade_cash_ladder_box(true, is_mobile)
 	left_col.add_child(_trade_offer_cash_box)
@@ -2747,12 +3355,16 @@ func _build_trade_modal() -> void:
 	req_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	req_scroll.custom_minimum_size = Vector2(0.0, 96.0 if is_mobile else 132.0)
 	req_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIStyleTokens.configure_touch_scroll(req_scroll)
 	right_col.add_child(req_scroll)
 
 	_trade_request_lots_box = VBoxContainer.new()
 	_trade_request_lots_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_trade_request_lots_box.add_theme_constant_override("separation", 6)
 	req_scroll.add_child(_trade_request_lots_box)
+
+	_trade_request_passes_box = _build_trade_passes_selector_box(false, is_mobile)
+	right_col.add_child(_trade_request_passes_box)
 
 	_trade_request_cash_box = _build_trade_cash_ladder_box(false, is_mobile)
 	right_col.add_child(_trade_request_cash_box)
@@ -3046,6 +3658,8 @@ func show_trade_modal(pre_target_id: int = -1, pre_request_tile: int = -1, pre_o
 	_trade_offer_cash = 0
 	_trade_request_cash = 0
 	_trade_cash_value = 0
+	_trade_offer_passes = 0
+	_trade_request_passes = 0
 	_trade_selected_offer_tiles.clear()
 	_trade_selected_request_tiles.clear()
 	_trade_waiver_enabled = false
@@ -3199,15 +3813,33 @@ func _on_trade_cash_step_pressed(is_offer_side: bool, step_val: int) -> void:
 	_sync_trade_cash_inputs(true)
 	_refresh_trade_summary()
 
+func _on_trade_passes_step_pressed(is_offer_side: bool, delta: int) -> void:
+	if not _cached_is_dynamic_mode:
+		_trade_offer_passes = 0
+		_trade_request_passes = 0
+		_refresh_trade_summary()
+		return
+	if is_offer_side:
+		var sender_pid: int = int(_cached_players[_cached_current_idx].get("id", -1)) if (_cached_current_idx >= 0 and _cached_current_idx < _cached_players.size()) else -1
+		var max_off: int = _get_player_passes_count(sender_pid)
+		_trade_offer_passes = clampi(_trade_offer_passes + delta, 0, max_off)
+	else:
+		var target_pid: int = _get_selected_trade_target_id()
+		var max_req: int = _get_player_passes_count(target_pid)
+		_trade_request_passes = clampi(_trade_request_passes + delta, 0, max_req)
+	_refresh_trade_summary()
+
 func _on_trade_equalize_pressed() -> void:
 	if _is_selected_trade_target_allied() or _get_selected_trade_target_id() < 0:
 		return
+	var eff_off_passes: int = _trade_offer_passes if _cached_is_dynamic_mode else 0
+	var eff_req_passes: int = _trade_request_passes if _cached_is_dynamic_mode else 0
 	var offer_deeds_val: int = TradeAndAuctionHelper.calculate_properties_valuation(
 		_trade_selected_offer_tiles, _cached_tiles, _cached_mortgaged_map
-	)
+	) + maxi(0, eff_off_passes) * TradeAndAuctionHelper.PASSE_PORTEIRA_VALUATION
 	var req_deeds_val: int = TradeAndAuctionHelper.calculate_properties_valuation(
 		_trade_selected_request_tiles, _cached_tiles, _cached_mortgaged_map
-	)
+	) + maxi(0, eff_req_passes) * TradeAndAuctionHelper.PASSE_PORTEIRA_VALUATION
 	var diff: int = offer_deeds_val - req_deeds_val
 	if diff > 0:
 		_trade_request_cash = clampi(diff, 0, _get_trade_side_max_cash(false))
@@ -3594,21 +4226,53 @@ func _refresh_trade_summary() -> void:
 		else:
 			b_req.disabled = is_allied or (not has_target) or (_trade_request_cash >= max_req_cash)
 
+	var sender_pid: int = int(_cached_players[_cached_current_idx].get("id", -1)) if (_cached_current_idx >= 0 and _cached_current_idx < _cached_players.size()) else -1
+	var target_pid: int = _get_selected_trade_target_id()
+	var max_offer_passes: int = _get_player_passes_count(sender_pid)
+	var max_req_passes: int = _get_player_passes_count(target_pid)
+	if not _cached_is_dynamic_mode:
+		_trade_offer_passes = 0
+		_trade_request_passes = 0
+	else:
+		_trade_offer_passes = clampi(_trade_offer_passes, 0, max_offer_passes)
+		_trade_request_passes = clampi(_trade_request_passes, 0, max_req_passes)
+
+	if _trade_offer_passes_box != null:
+		_trade_offer_passes_box.visible = _cached_is_dynamic_mode
+	if _trade_request_passes_box != null:
+		_trade_request_passes_box.visible = _cached_is_dynamic_mode
+	if _trade_offer_passes_label != null:
+		_trade_offer_passes_label.text = "🎫 %d / máx %d" % [_trade_offer_passes, max_offer_passes]
+	if _trade_request_passes_label != null:
+		_trade_request_passes_label.text = "🎫 %d / máx %d" % [_trade_request_passes, max_req_passes]
+	if _trade_offer_passes_minus_btn != null:
+		_trade_offer_passes_minus_btn.disabled = (not _cached_is_dynamic_mode) or (not has_target) or (_trade_offer_passes <= 0)
+	if _trade_offer_passes_plus_btn != null:
+		_trade_offer_passes_plus_btn.disabled = (not _cached_is_dynamic_mode) or (not has_target) or (_trade_offer_passes >= max_offer_passes)
+	if _trade_request_passes_minus_btn != null:
+		_trade_request_passes_minus_btn.disabled = (not _cached_is_dynamic_mode) or (not has_target) or (_trade_request_passes <= 0)
+	if _trade_request_passes_plus_btn != null:
+		_trade_request_passes_plus_btn.disabled = (not _cached_is_dynamic_mode) or (not has_target) or (_trade_request_passes >= max_req_passes)
+
 	if _trade_offer_title_label != null:
-		_trade_offer_title_label.text = ("Seu Oferecimento (%d)" % _trade_selected_offer_tiles.size()) if not _trade_selected_offer_tiles.is_empty() else "Seu Oferecimento"
+		var off_items_count: int = _trade_selected_offer_tiles.size() + _trade_offer_passes
+		_trade_offer_title_label.text = ("Seu Oferecimento (%d)" % off_items_count) if off_items_count > 0 else "Seu Oferecimento"
 	if _trade_request_title_label != null:
-		_trade_request_title_label.text = ("Sua Solicitação (%d)" % _trade_selected_request_tiles.size()) if not _trade_selected_request_tiles.is_empty() else "Sua Solicitação"
+		var req_items_count: int = _trade_selected_request_tiles.size() + _trade_request_passes
+		_trade_request_title_label.text = ("Sua Solicitação (%d)" % req_items_count) if req_items_count > 0 else "Sua Solicitação"
 
 	if _trade_balance_equalize_btn != null:
 		_trade_balance_equalize_btn.visible = not is_allied
-		_trade_balance_equalize_btn.disabled = (not has_target) or (_trade_selected_offer_tiles.is_empty() and _trade_selected_request_tiles.is_empty())
+		_trade_balance_equalize_btn.disabled = (not has_target) or (_trade_selected_offer_tiles.is_empty() and _trade_selected_request_tiles.is_empty() and _trade_offer_passes == 0 and _trade_request_passes == 0)
 
 	var valuations: Dictionary = TradeAndAuctionHelper.calculate_multi_trade_side_valuations(
 		_trade_selected_offer_tiles,
 		_trade_selected_request_tiles,
 		_trade_cash_value,
 		_cached_tiles,
-		_cached_mortgaged_map
+		_cached_mortgaged_map,
+		_trade_offer_passes,
+		_trade_request_passes
 	)
 	var val_offer: int = int(valuations.get("val_offer", 0))
 	var val_request: int = int(valuations.get("val_request", 0))
@@ -3626,7 +4290,7 @@ func _refresh_trade_summary() -> void:
 	var badge_label: String = str(parity.get("label", "Proposta Inaceitável"))
 	var diff_pct: int = roundi(float(parity.get("disparity_ratio", 0.0)) * 100.0)
 
-	var nothing_selected: bool = (_trade_selected_offer_tiles.is_empty() and _trade_selected_request_tiles.is_empty() and _trade_cash_value == 0)
+	var nothing_selected: bool = (_trade_selected_offer_tiles.is_empty() and _trade_selected_request_tiles.is_empty() and _trade_cash_value == 0 and _trade_offer_passes == 0 and _trade_request_passes == 0)
 	if nothing_selected and not is_allied:
 		badge_color = Color(UIStyleTokens.DS_OUTLINE_VARIANT)
 		badge_label = "Aguardando Itens"
@@ -3657,7 +4321,9 @@ func _refresh_trade_summary() -> void:
 		_trade_selected_offer_tiles,
 		_trade_selected_request_tiles,
 		_trade_cash_value,
-		is_allied
+		is_allied,
+		_trade_offer_passes,
+		_trade_request_passes
 	)
 	var counterpart_ok: bool = bool(check.get("valid", false))
 	var parity_ok: bool = bool(parity.get("is_acceptable", false))
@@ -3689,11 +4355,15 @@ func _emit_trade() -> void:
 	var effective_cash: int = 0 if is_allied else _trade_cash_value
 	var offer_copy: Array[int] = _trade_selected_offer_tiles.duplicate()
 	var req_copy: Array[int] = _trade_selected_request_tiles.duplicate()
+	var off_passes_copy: int = _trade_offer_passes if _cached_is_dynamic_mode else 0
+	var req_passes_copy: int = _trade_request_passes if _cached_is_dynamic_mode else 0
 	var check: Dictionary = TradeAndAuctionHelper.evaluate_multi_trade_counterpart(
 		offer_copy,
 		req_copy,
 		effective_cash,
-		is_allied
+		is_allied,
+		off_passes_copy,
+		req_passes_copy
 	)
 	if not bool(check.get("valid", false)):
 		return
@@ -3702,7 +4372,9 @@ func _emit_trade() -> void:
 		req_copy,
 		effective_cash,
 		_cached_tiles,
-		_cached_mortgaged_map
+		_cached_mortgaged_map,
+		off_passes_copy,
+		req_passes_copy
 	)
 	var parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity(
 		int(valuations.get("val_offer", 0)),
@@ -3713,7 +4385,7 @@ func _emit_trade() -> void:
 		return
 	var waiver_rounds: int = 0 if is_allied else (3 if _trade_waiver_enabled else 0)
 	hide_trade_modal()
-	trade_multi_executed.emit(target_id, offer_copy, req_copy, effective_cash, waiver_rounds)
+	trade_multi_executed.emit(target_id, offer_copy, req_copy, effective_cash, waiver_rounds, off_passes_copy, req_passes_copy)
 
 # 2B. Modal de Confirmação Obrigatória de Proposta de Troca (Local ou Remoto P2P)
 func _resolve_parity_badge_color(parity_dict: Dictionary) -> Color:
@@ -4552,9 +5224,9 @@ func _build_help_modal() -> void:
 
 	var is_mobile_help: bool = _is_mobile_auction_ui()
 	var controls_text: String = (
-		"Lobby touch-first em 3 etapas com alvos amplos, rolagem por arraste direto e zero rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote, abra a gaveta da Feira de Negócios (múltiplos lotes em cada lado, digitação direta em Pilas, atalhos -50/+50/+100/+250/× e botão Equilibrar na Balança Campeira), use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom (livre inclusive durante o deslocamento do peão) e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
+		"Lobby touch-first em 3 etapas com alvos amplos, rolagem por arraste direto e zero rótulos de teclado. Na partida, toque em qualquer casa para abrir a Carta do Lote (em Times, use o dock tátil de Pings da Equipe para sinalizar Bloqueie aqui!, Compre!, Economize! ou Foco aqui!), abra a gaveta da Feira de Negócios (múltiplos lotes em cada lado, digitação direta em Pilas, atalhos -50/+50/+100/+250/× e botão Equilibrar na Balança Campeira), use os 4 botões táteis inferiores no Leilão Dinâmico (+P$ 20, +P$ 50, +P$ 100 e Pular), arraste com 1 dedo para mover a câmera, faça pinça para zoom (livre inclusive durante o deslocamento do peão) e use os botões superiores (3D/2D, Foco, ⟲/⟳ -45°/+45°, + e -)."
 		if is_mobile_help
-		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa (Carta do Lote) ou nos dados 3D para rolar. Câmera (livre mesmo durante o movimento do peão): arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Feira de Negócios ([Espaço] Confirmar, [ESC] Cancelar) • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
+		else "Lobby em 3 etapas: [Espaço] avança etapa, [Enter] inicia a peleia e [ESC] volta. Na partida: clique em qualquer casa (Carta do Lote; em Times use [1]-[4] para Pings Táticos da Equipe) ou nos dados 3D para rolar. Câmera (livre mesmo durante o movimento do peão): arraste com o mouse, scroll para zoom, [Tab] alterna 3D/2D, [Q/←] e [W/→] giram e [X/Home] centraliza. Turno: [Espaço/Enter] Rolar/Passar • [C] Comprar • [R] Recusar • [E] Encerrar • [N] Feira de Negócios ([Espaço] Confirmar, [ESC] Cancelar) • [F] Fiança • [L] Carta Livre • Leilão: [1]/[2]/[3] (+P$ 20/+P$ 50/+P$ 100) e [P] Pular."
 	)
 
 	var rules_items: Array[Array] = [
@@ -4565,7 +5237,10 @@ func _build_help_modal() -> void:
 		["5. Feira de Negócios, Balança Campeira & Leilão Dinâmico", "Na Feira de Negócios, selecione um ou vários lotes em 'Seu Oferecimento' e 'Sua Solicitação', digite o ajuste em Pilas diretamente ou use -50/+50/+100/+250/× e 'Equilibrar'. O motor da Balança Campeira avalia todos os lotes selecionados (hipotecados a 50%) + Pilas: Acordo Justo (verde, ≤20%), Proposta Desigual (amarelo, 20.1%–50%) e Proposta Inaceitável (vermelho, >50%, bloqueando o envio contra rivais), além da cláusula opcional de Parceria Campeira (3 rodadas sem aluguel). Entre aliados [ALIADO • EQUIPE], ativa-se a Parceria de Galpão (caixa compartilhado e repasse livre de escrituras diretas). Todo Leilão Dinâmico abre em 50% do valor com relógio anti-snipe de 5.0s (+P$ 20, +P$ 50, +P$ 100 e Pular)."],
 		["6. Estações, Missões & Troféus", "Primavera (+25% Galpão e +20% iniciais), Verão (+25% Laranja/Vermelho/Amarelo), Outono (-20% obras) e Inverno (+25% impostos e -10% lotes sem obra). Cumpra sua Missão Secreta para ganhar +P$ 600 e desbloqueie os 6 Troféus de Carreira na Galeria (com Destaques do Galpão ao final da partida)."],
 		["7. Multiplayer & Reações Gaúchas", "Jogue offline contra [BOT]s secretos, via P2P LAN (IP/porta 7777) ou Servidor Web multiplataforma com código de sala e Reações Gaúchas em tempo real ('Bah!', 'Tchê!', 'Barbaridade!', 'Capaz!', 'Baita negócio!'). Apenas o Host configura regras e equipe; se um convidado cair, um [BOT] assume e permite reconexão sem travar a mesa."],
-		["8. Lobby, Controles & Câmera", controls_text]
+		["8. Lobby, Controles & Câmera", controls_text],
+		["9. Fim de Safra (Regra da Casa Opcional)", "Ative em Regras da Casa (Estância Dinâmica e Tropeiro Express; indisponível no Clássico Tradicional). A partir da rodada 25 o bônus do Galpão Central (Casa 0) é suspenso e todo aluguel recebido paga imposto progressivo ao Banco: +10% a cada 3 rodadas, de 10% (rodadas 25–27) até o teto de 50% (rodada 37+). O inquilino paga o valor integral; o dono recebe só o líquido. Hipotecas têm 5 rodadas para serem quitadas: vencido o prazo, o lote é desapropriado e vai a Leilão Bancário. Um banner no tabuleiro mostra a taxa atual, e a Carta do Lote e a Carteira exibem a contagem regressiva das escrituras hipotecadas."],
+		["10. Pings Táticos de Galpão (Times 2x2, 3x3 e 2x2x2)", "Exclusivo dos modos de equipe: abra a Carta do Lote de qualquer propriedade para enviar um dos 4 comandos táticos ao seu time — 'Bloqueie aqui!', 'Compre!', 'Economize!' ou 'Foco aqui!'. Os pings exibem anel pulsante e etiqueta no tabuleiro (4.0s) além de aviso rápido no topo, com sigilo total: em partidas online, apenas aliados da sua equipe recebem o sinal (nunca adversários). Bots aliados ([BOT]) também interpretam os pings recentes da equipe para priorizar compras, poupar caixa ou impedir monopólios rivais."],
+		["11. Passe de Porteira (Exclusivo Estância Dinâmica)", "Ao firmar uma Parceria Campeira (3 rodadas sem aluguel) na Feira de Negócios durante a Estância Dinâmica ou Tropeiro Express, cada participante recebe +2 fichas de Passe de Porteira (indisponível no Clássico Tradicional). Ao cair em propriedade rival, você pode gastar 1 Passe de Porteira para anular integralmente a cobrança do aluguel ou optar por pagar em Pilas. As fichas também podem ser negociadas na Feira de Negócios (avaliadas em P$ 150 cada na Balança Campeira)."]
 	]
 
 	for entry: Array in rules_items:
@@ -6331,6 +7006,25 @@ func _build_portfolio_modal() -> void:
 	_portfolio_meta_label.add_theme_color_override("font_color", Color("#E6F2EC"))
 	hdr_info.add_child(_portfolio_meta_label)
 
+	_portfolio_passes_badge = PanelContainer.new()
+	_portfolio_passes_badge.visible = false
+	_portfolio_passes_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var passes_sb: StyleBoxFlat = _make_panel_style("#132519", "#D4A017", 8, 1)
+	passes_sb.content_margin_left = 8.0
+	passes_sb.content_margin_right = 8.0
+	passes_sb.content_margin_top = 3.0
+	passes_sb.content_margin_bottom = 3.0
+	_portfolio_passes_badge.add_theme_stylebox_override("panel", passes_sb)
+	hdr_info.add_child(_portfolio_passes_badge)
+
+	_portfolio_passes_label = Label.new()
+	_portfolio_passes_label.text = "🎫 0 Passes de Porteira"
+	if _bold_font != null:
+		_portfolio_passes_label.add_theme_font_override("font", _bold_font)
+	_portfolio_passes_label.add_theme_font_size_override("font_size", _fs(11.5))
+	_portfolio_passes_label.add_theme_color_override("font_color", Color("#F8D568"))
+	_portfolio_passes_badge.add_child(_portfolio_passes_label)
+
 	_portfolio_money_label = Label.new()
 	_portfolio_money_label.text = "P$ 0"
 	_portfolio_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -6419,6 +7113,7 @@ func _build_portfolio_modal() -> void:
 	_portfolio_scroll.custom_minimum_size = Vector2(0.0, 340.0)
 	_portfolio_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_portfolio_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	UIStyleTokens.configure_touch_scroll(_portfolio_scroll)
 	body_vb.add_child(_portfolio_scroll)
 
 	var scroll_inner: VBoxContainer = VBoxContainer.new()
@@ -6529,6 +7224,13 @@ func _render_portfolio_modal_contents() -> void:
 		summary_parts.append("Carta Livre x%d" % jail_cards)
 	_portfolio_meta_label.text = " • ".join(summary_parts)
 	_portfolio_meta_label.add_theme_color_override("font_color", sub_col)
+
+	var show_passes: bool = bool(info.get("is_dynamic_mode", _cached_is_dynamic_mode))
+	var passes_count: int = maxi(0, int(info.get("passes_porteira", _get_player_passes_count(info_pid))))
+	if _portfolio_passes_badge != null:
+		_portfolio_passes_badge.visible = show_passes
+	if _portfolio_passes_label != null:
+		_portfolio_passes_label.text = "🎫 %d Passes de Porteira" % passes_count
 
 	if _portfolio_debt_banner != null and _portfolio_debt_label != null:
 		var show_debt: bool = (not is_bankrupt) and (money < 0)
@@ -6674,6 +7376,11 @@ func _render_portfolio_modal_contents() -> void:
 			status_hb.add_child(_make_status_pill("★ 2×", "#3A2F12", "#F5CA5C", Color("#FFF3C4")))
 		else:
 			status_hb.add_child(_make_status_pill("TERRENO" if str(d.get("tile_type", "")) == "PROPERTY" else "CIA", "#192620", "#355043", Color("#B5C9BD")))
+
+		if is_mort:
+			var port_cd: int = _get_fim_de_safra_countdown(tid)
+			if port_cd >= 0:
+				row_vb.add_child(_make_fim_de_safra_warning(port_cd))
 
 		if can_manage_owner:
 			var can_sell: bool = bool(d.get("can_sell_building", false))
@@ -7119,6 +7826,10 @@ func hide_all_modals() -> void:
 	hide_tutorial_modal()
 	hide_victory_modal()
 	hide_event_toast()
+	hide_tactical_ping_toast()
+
+func reset_hud() -> void:
+	reset_hud_state()
 
 func reset_hud_state() -> void:
 	hide_all_modals()
@@ -7145,6 +7856,19 @@ func reset_hud_state() -> void:
 	_cached_houses_left = 32
 	_cached_hotels_left = 12
 	_cached_is_bot_turn = false
+	_cached_is_team_mode = false
+	_cached_is_dynamic_mode = false
+	_cached_can_use_passe_porteira = false
+	_cached_pending_rent.clear()
+	_cached_passes_by_pid.clear()
+	_trade_offer_passes = 0
+	_trade_request_passes = 0
+	_cached_fim_de_safra.clear()
+	if _tactical_ping_panel != null:
+		_tactical_ping_panel.visible = false
+	hide_tactical_ping_toast()
+	_refresh_passe_porteira_prompt()
+	_refresh_fim_de_safra_banner()
 	_switch_tab(TAB_PLAYERS)
 
 func hide_event_toast() -> void:
@@ -7406,6 +8130,7 @@ func refresh_hud(
 	_cached_houses_left = houses_left
 	_cached_hotels_left = hotels_left
 	_cached_is_bot_turn = is_bot_turn
+	_refresh_passe_porteira_prompt()
 
 	var live_vp_size: Vector2 = _get_effective_viewport_size()
 	if live_vp_size.x >= 320.0 and live_vp_size.y >= 240.0 and not live_vp_size.is_equal_approx(_last_layout_vp_size):

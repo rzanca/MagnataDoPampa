@@ -1,0 +1,277 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pings Táticos e Chat Rápido — Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="relative min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- HUD SUPERIOR (MODO EQUIPE 2x2) -->
+    <header class="min-h-16 w-full bg-surface-dim border-b border-outline px-6 py-2.5 flex items-center justify-between gap-4 z-20">
+      <div class="flex items-center gap-3">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDlhRVsUVopp0Zwtj7hcvg3yaYa6-di5ODpLSEa51TmHtaZ5SU4MzWcLrVYuRWMUmYmgSfPwD7MudOI8cspy-tJ6iKME_lZL2dpi0SApjRzqEEuvKmBzqjDDf39XrwGSLOOiZr5Vq5f03u-PVOtkiiuTy99yUGS1rY8GoLcjMgwtNKs7hyXVDMCrMOhtzZgh1wJwjdF8u-EopLZ9fNN8pbiw5luVEKhcVdS9Ipdiota2s94tRvlyg" alt="Brasão Magnata do Pampa" class="w-10 h-10 rounded-sm border border-primary object-cover">
+        <div class="flex flex-col">
+          <div class="flex items-center gap-2">
+            <h1 class="font-headline text-headline-md text-on-surface leading-none">MAGNATA DO PAMPA</h1>
+            <span class="px-2 py-0.5 rounded-sm bg-faction-farrapos text-on-surface font-mono text-label-sm">Equipe 2x2 · Farrapos</span>
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant">Rodada 14 · Clique ou segure botão direito em um lote para pingar</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div class="px-3.5 py-1.5 rounded bg-surface-container-low border border-primary flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-[18px]">group</span>
+          <span class="font-body text-label-md text-on-surface">Aliado: Estanceiro Norte</span>
+          <span class="font-mono text-mono-sm text-primary tabular-nums">P$ 3.410</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ÁREA PRINCIPAL COM TABULEIRO & MENU RADIAL 220px -->
+    <main class="relative flex-1 w-full max-w-[1680px] mx-auto px-8 py-4 grid grid-cols-12 gap-6 items-center">
+
+      <!-- ESQUERDA: DOCK DE EQUIPE & TOAST LATERAL -->
+      <aside class="col-span-3 h-full flex flex-col justify-between py-2">
+        <section class="p-4 rounded-md bg-surface-container-low border border-outline flex flex-col gap-3">
+          <h2 class="font-headline text-title-lg text-on-surface">Pings Táticos de Galpão</h2>
+          <p class="font-body text-body-sm text-on-surface-variant">Visíveis exclusivamente para membros da sua equipe por 4,0 segundos.</p>
+          <div class="flex flex-col gap-2 font-body text-body-sm">
+            <div class="p-2.5 rounded-sm bg-surface-dim border border-outline flex items-center justify-between">
+              <span class="inline-flex items-center gap-2 text-on-surface"><span class="material-symbols-outlined text-secondary text-[18px]">shield</span>Bloqueie aqui!</span>
+              <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-container border border-outline font-mono text-label-sm text-primary">[1]</kbd>
+            </div>
+            <div class="p-2.5 rounded-sm bg-surface-dim border border-outline flex items-center justify-between">
+              <span class="inline-flex items-center gap-2 text-on-surface"><span class="material-symbols-outlined text-primary text-[18px]">paid</span>Compre!</span>
+              <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-container border border-outline font-mono text-label-sm text-primary">[2]</kbd>
+            </div>
+            <div class="p-2.5 rounded-sm bg-surface-dim border border-outline flex items-center justify-between">
+              <span class="inline-flex items-center gap-2 text-on-surface"><span class="material-symbols-outlined text-balance-fair text-[18px]">savings</span>Economize!</span>
+              <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-container border border-outline font-mono text-label-sm text-primary">[3]</kbd>
+            </div>
+            <div class="p-2.5 rounded-sm bg-surface-dim border border-outline flex items-center justify-between">
+              <span class="inline-flex items-center gap-2 text-on-surface"><span class="material-symbols-outlined text-ping-focus text-[18px]">my_location</span>Foco aqui!</span>
+              <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-container border border-outline font-mono text-label-sm text-primary">[4]</kbd>
+            </div>
+          </div>
+        </section>
+
+        <!-- TOAST LATERAL DE EQUIPE (CANTO INFERIOR ESQUERDO) -->
+        <article id="team-toast" class="p-4 rounded-md bg-surface-container border-2 border-ping-focus flex items-center gap-3">
+          <div class="w-10 h-10 rounded-full bg-ping-focus text-on-error flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]">my_location</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span class="font-mono text-label-sm text-primary uppercase">Dock de Equipe · Agora</span>
+            <p id="team-toast-text" class="font-body text-title-md text-on-surface truncate">[Aliado]: Foco em Passo Fundo!</p>
+          </div>
+        </article>
+      </aside>
+
+      <!-- CENTRO/DIREITA (9 cols): TABULEIRO COM MARCADOR LUMINOSO E MENU RADIAL -->
+      <section class="col-span-9 relative h-[760px] rounded-md bg-surface-dim border-2 border-outline p-4 flex items-center justify-center overflow-hidden">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBd9a4sIi9cPtZj9iFpqiKHsnGGpY8Zs8UFvaiQw_Krv2VyLmUJaeb5A4gtIWL6UmyTni03b7TUuc3v55hS72tia3QBVBEJrXkCIkzRMgqZyZZHyKMKPXxp8ooNS1R-st5hnt29fQq3E114ba5vREoYKwfBtzp8HytCpJ35IJ0CFqHXLem9cNYIINunTuYpQdM5VF5kjP4BO3gC1CMAccSAuo9UeM2JQSEs1Y3dDAIaADpo2zcK-ZiVDeX9" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none">
+
+        <!-- Grade de Lotes do Tabuleiro -->
+        <div class="relative z-10 w-full max-w-[920px] grid grid-cols-4 gap-4">
+          <button type="button" onclick="selectLot(&#39;Santa Maria&#39;)" class="p-4 rounded bg-surface-container-low border border-outline hover:border-primary flex flex-col gap-2 text-left cursor-pointer">
+            <div class="w-full h-2 rounded-sm bg-primary"></div>
+            <span class="font-headline text-title-lg text-on-surface">Santa Maria</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 280</span>
+          </button>
+
+          <!-- LOTE AFETADO COM MARCADOR FLUTUANTE + MENU RADIAL -->
+          <div class="relative">
+            <!-- Marcador Luminoso Flutuante (Pulso 4.0s) -->
+            <div id="ping-marker" class="mb-2 px-3 py-1.5 rounded-full bg-ping-focus text-on-primary border-2 border-primary flex items-center justify-center gap-1.5">
+              <span id="ping-marker-icon" class="material-symbols-outlined text-[16px]">my_location</span>
+              <span id="ping-marker-label" class="font-body text-label-md whitespace-nowrap">Foco aqui! · 4.0s</span>
+            </div>
+
+            <button type="button" onclick="selectLot(&#39;Passo Fundo&#39;)" class="w-full p-4 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-2 text-left cursor-pointer">
+              <div class="w-full h-2 rounded-sm bg-primary"></div>
+              <span class="font-headline text-title-lg text-on-surface">Passo Fundo</span>
+              <span class="font-mono text-mono-sm text-primary tabular-nums">P$ 300 · Equipe</span>
+            </button>
+
+            <!-- MENU RADIAL DE SELEÇÃO RÁPIDA (DIÂMETRO 220px) -->
+            <div role="menu" aria-label="Menu Radial de Pings" class="absolute left-1/2 top-[115%] -translate-x-1/2 w-[220px] h-[220px] rounded-full bg-surface-dim border-2 border-primary overflow-hidden grid grid-cols-2 grid-rows-2 z-30">
+              <!-- Fatia 1: Bloqueie aqui! -->
+              <button type="button" onclick="triggerPing(&#39;Bloqueie aqui!&#39;, &#39;shield&#39;, &#39;bg-secondary&#39;, &#39;border-secondary&#39;)" class="p-3 bg-surface-container-low hover:bg-primary hover:text-on-primary border-r border-b border-outline flex flex-col items-center justify-center gap-1 text-on-surface transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[22px] text-secondary">shield</span>
+                <span class="font-body text-[13px] font-bold leading-tight text-center">Bloqueie aqui!</span>
+                <span class="font-mono text-[10px] opacity-80">[1]</span>
+              </button>
+
+              <!-- Fatia 2: Compre! -->
+              <button type="button" onclick="triggerPing(&#39;Compre!&#39;, &#39;paid&#39;, &#39;bg-primary&#39;, &#39;border-primary&#39;)" class="p-3 bg-surface-container-low hover:bg-primary hover:text-on-primary border-b border-outline flex flex-col items-center justify-center gap-1 text-on-surface transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[22px] text-primary">paid</span>
+                <span class="font-body text-[13px] font-bold leading-tight text-center">Compre!</span>
+                <span class="font-mono text-[10px] opacity-80">[2]</span>
+              </button>
+
+              <!-- Fatia 3: Economize! -->
+              <button type="button" onclick="triggerPing(&#39;Economize!&#39;, &#39;savings&#39;, &#39;bg-balance-fair&#39;, &#39;border-balance-fair&#39;)" class="p-3 bg-surface-container-low hover:bg-primary hover:text-on-primary border-r border-outline flex flex-col items-center justify-center gap-1 text-on-surface transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[22px] text-balance-fair">savings</span>
+                <span class="font-body text-[13px] font-bold leading-tight text-center">Economize!</span>
+                <span class="font-mono text-[10px] opacity-80">[3]</span>
+              </button>
+
+              <!-- Fatia 4: Foco aqui! -->
+              <button type="button" onclick="triggerPing(&#39;Foco aqui!&#39;, &#39;my_location&#39;, &#39;bg-ping-focus&#39;, &#39;border-ping-focus&#39;)" class="p-3 bg-surface-container-high hover:bg-primary hover:text-on-primary flex flex-col items-center justify-center gap-1 text-on-surface transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[22px] text-ping-focus">my_location</span>
+                <span class="font-body text-[13px] font-bold leading-tight text-center">Foco aqui!</span>
+                <span class="font-mono text-[10px] opacity-80">[4]</span>
+              </button>
+
+              <!-- Centro do Menu Radial [ESC] -->
+              <div class="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-surface-dim border-2 border-primary flex items-center justify-center">
+                <span class="font-mono text-[11px] font-bold text-primary">[ESC]</span>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" onclick="selectLot(&#39;Caxias do Sul&#39;)" class="p-4 rounded bg-surface-container-low border border-outline hover:border-primary flex flex-col gap-2 text-left cursor-pointer">
+            <div class="w-full h-2 rounded-sm bg-faction-maragatos"></div>
+            <span class="font-headline text-title-lg text-on-surface">Caxias do Sul</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 340</span>
+          </button>
+
+          <button type="button" onclick="selectLot(&#39;Bento Gonçalves&#39;)" class="p-4 rounded bg-surface-container-low border border-outline hover:border-primary flex flex-col gap-2 text-left cursor-pointer">
+            <div class="w-full h-2 rounded-sm bg-faction-maragatos"></div>
+            <span class="font-headline text-title-lg text-on-surface">Bento Gonçalves</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">P$ 360</span>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- RODAPÉ DISCRETO DE ATALHOS -->
+    <footer class="min-h-14 w-full bg-surface-dim border-t border-outline px-6 py-2 flex items-center justify-between text-on-surface-variant font-mono text-mono-sm">
+      <span>[1] Bloqueie · [2] Compre · [3] Economize · [4] Foco · [ESC] Fechar</span>
+      <span class="text-primary">Visível apenas para a equipe Farrapos</span>
+    </footer>
+
+  </div>
+
+  <script>
+    let currentLot = 'Passo Fundo';
+    function selectLot(name) { currentLot = name; }
+    function triggerPing(label, icon, bgClass, borderClass) {
+      const textColor = (bgClass === 'bg-primary' || bgClass === 'bg-ping-focus') ? 'text-on-primary' : 'text-on-error';
+      document.getElementById('ping-marker-icon').textContent = icon;
+      document.getElementById('ping-marker-label').textContent = label + ' · 4.0s';
+      document.getElementById('ping-marker').className = `mb-2 px-3 py-1.5 rounded-full ${bgClass} ${textColor} border-2 border-primary flex items-center justify-center gap-1.5`;
+      document.getElementById('team-toast-text').textContent = `[Você]: ${label} em ${currentLot}`;
+      document.getElementById('team-toast').className = `p-4 rounded-md bg-surface-container border-2 ${borderClass} flex items-center gap-3`;
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '1') triggerPing('Bloqueie aqui!', 'shield', 'bg-secondary', 'border-secondary');
+      if (e.key === '2') triggerPing('Compre!', 'paid', 'bg-primary', 'border-primary');
+      if (e.key === '3') triggerPing('Economize!', 'savings', 'bg-balance-fair', 'border-balance-fair');
+      if (e.key === '4') triggerPing('Foco aqui!', 'my_location', 'bg-ping-focus', 'border-ping-focus');
+    });
+  </script>
+
+
+</body></html>

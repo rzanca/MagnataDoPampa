@@ -207,10 +207,12 @@ var _house_rules_box: PanelContainer = null
 var _hr_btn_auction: Button = null
 var _hr_btn_cash: Button = null
 var _hr_btn_jail_rent: Button = null
+var _hr_btn_fim_de_safra: Button = null
 var _house_rules: Dictionary = {
 	"auction_on_decline": false,
 	"starting_cash": 2558,
-	"rent_in_jail": true
+	"rent_in_jail": true,
+	"fim_de_safra": false
 }
 var _summary_pill_label: Label
 var _quick_buttons: Array[Button] = []
@@ -1730,7 +1732,7 @@ func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) 
 	hr_vb.add_child(hr_hdr)
 
 	var hr_grid: GridContainer = GridContainer.new()
-	hr_grid.columns = 1 if is_mobile_ui else 3
+	hr_grid.columns = 2
 	hr_grid.add_theme_constant_override("h_separation", 6)
 	hr_grid.add_theme_constant_override("v_separation", 6)
 	hr_vb.add_child(hr_grid)
@@ -1760,6 +1762,16 @@ func _build_rules_details_section(parent_vb: VBoxContainer, is_mobile_ui: bool) 
 		_notify_house_rules_changed()
 	)
 	hr_grid.add_child(_hr_btn_jail_rent)
+
+	_hr_btn_fim_de_safra = Button.new()
+	_hr_btn_fim_de_safra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hr_btn_fim_de_safra.pressed.connect(func() -> void:
+		if _rules_mode == "classic":
+			return
+		_house_rules["fim_de_safra"] = not bool(_house_rules.get("fim_de_safra", false))
+		_notify_house_rules_changed()
+	)
+	hr_grid.add_child(_hr_btn_fim_de_safra)
 	_refresh_house_rules_ui()
 
 func _cycle_int_option(current_val: int, choices: Array[int]) -> int:
@@ -1844,7 +1856,8 @@ func set_house_rules(opts: Dictionary, should_emit: bool = false) -> void:
 	_house_rules = {
 		"auction_on_decline": bool(opts.get("auction_on_decline", _house_rules.get("auction_on_decline", false))),
 		"starting_cash": clampi(int(opts.get("starting_cash", _house_rules.get("starting_cash", 2558))), 1000, 10000),
-		"rent_in_jail": bool(opts.get("rent_in_jail", _house_rules.get("rent_in_jail", true)))
+		"rent_in_jail": bool(opts.get("rent_in_jail", _house_rules.get("rent_in_jail", true))),
+		"fim_de_safra": bool(opts.get("fim_de_safra", _house_rules.get("fim_de_safra", false)))
 	}
 	_refresh_house_rules_ui()
 	_refresh_table_summary()
@@ -1852,11 +1865,20 @@ func set_house_rules(opts: Dictionary, should_emit: bool = false) -> void:
 		house_rules_changed.emit(get_house_rules())
 
 func _refresh_house_rules_ui() -> void:
-	var btn_h: float = 40.0 if _is_touch_mode else 32.0
+	var btn_h: float = 44.0 if _is_touch_mode else 36.0
 	var btn_fs: int = 13 if _is_touch_mode else 12
 	var auc_on: bool = (_rules_mode == "express") or bool(_house_rules.get("auction_on_decline", false))
 	var start_cash: int = int(_house_rules.get("starting_cash", 2558))
 	var jail_rent: bool = bool(_house_rules.get("rent_in_jail", true))
+	var fds_classic: bool = (_rules_mode == "classic")
+	var fds_on: bool = bool(_house_rules.get("fim_de_safra", false)) and not fds_classic
+	if _hr_btn_fim_de_safra != null:
+		_hr_btn_fim_de_safra.disabled = fds_classic
+		if fds_classic:
+			_hr_btn_fim_de_safra.text = "✗ Fim de Safra (Indisponível no Clássico)"
+		else:
+			_hr_btn_fim_de_safra.text = "✓ Fim de Safra (Rodada 25+)" if fds_on else "✗ Fim de Safra (Rodada 25+)"
+		_style_button(_hr_btn_fim_de_safra, "#1E4635" if fds_on else "#15211B", "#295C46" if fds_on else "#1E2E26", "#132E22", "#E9C46A" if fds_on else "#33473C", Color("#FFF3D1") if fds_on else Color("#8EA698"), btn_fs, Vector2(0.0, btn_h), 8, 1)
 	if _hr_btn_auction != null:
 		_hr_btn_auction.disabled = (_rules_mode == "express")
 		_hr_btn_auction.text = "Leilão ao Recusar: Sempre" if _rules_mode == "express" else ("✓ Leilão ao Recusar" if auc_on else "✗ Leilão ao Recusar")

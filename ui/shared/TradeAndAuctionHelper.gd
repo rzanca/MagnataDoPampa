@@ -3,6 +3,7 @@ extends RefCounted
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 
 const TRADE_CASH_STEPS: Array[int] = [50, 100, 250]
+const PASSE_PORTEIRA_VALUATION: int = 150
 
 static func apply_cash_step(current_cash: int, step: int, max_limit: int) -> int:
 	if step == 0:
@@ -49,14 +50,42 @@ static func calculate_multi_trade_side_valuations(
 	request_tiles: Array[int],
 	cash_delta: int,
 	tiles_data: Array,
-	mortgaged_map: Dictionary
+	mortgaged_map: Dictionary,
+	offer_passes: int = 0,
+	request_passes: int = 0
 ) -> Dictionary:
-	var val_offer: int = calculate_properties_valuation(offer_tiles, tiles_data, mortgaged_map) + maxi(0, cash_delta)
-	var val_request: int = calculate_properties_valuation(request_tiles, tiles_data, mortgaged_map) + maxi(0, -cash_delta)
+	var val_offer: int = calculate_properties_valuation(offer_tiles, tiles_data, mortgaged_map) + maxi(0, cash_delta) + maxi(0, offer_passes) * PASSE_PORTEIRA_VALUATION
+	var val_request: int = calculate_properties_valuation(request_tiles, tiles_data, mortgaged_map) + maxi(0, -cash_delta) + maxi(0, request_passes) * PASSE_PORTEIRA_VALUATION
 	return {
 		"val_offer": val_offer,
 		"val_request": val_request
 	}
+
+static func evaluate_trade_parity_multi(
+	offer_tiles: Array[int],
+	request_tiles: Array[int],
+	cash_delta: int,
+	tiles_data: Array,
+	mortgaged_map: Dictionary,
+	is_allied: bool = false,
+	offer_passes: int = 0,
+	request_passes: int = 0
+) -> Dictionary:
+	var vals: Dictionary = calculate_multi_trade_side_valuations(
+		offer_tiles,
+		request_tiles,
+		cash_delta,
+		tiles_data,
+		mortgaged_map,
+		offer_passes,
+		request_passes
+	)
+	var val_offer: int = int(vals["val_offer"])
+	var val_request: int = int(vals["val_request"])
+	var parity: Dictionary = evaluate_trade_parity(val_offer, val_request, is_allied)
+	parity["val_offer"] = val_offer
+	parity["val_request"] = val_request
+	return parity
 
 static func calculate_trade_side_valuations(
 	offer_tile: int,
@@ -113,14 +142,18 @@ static func evaluate_multi_trade_counterpart(
 	offer_tiles: Array[int],
 	request_tiles: Array[int],
 	cash_delta: int,
-	is_allied: bool = false
+	is_allied: bool = false,
+	offer_passes: int = 0,
+	request_passes: int = 0
 ) -> Dictionary:
 	var norm_offer: Array[int] = normalize_tile_list(offer_tiles)
 	var norm_request: Array[int] = normalize_tile_list(request_tiles)
-	if norm_offer.is_empty() and norm_request.is_empty():
+	var safe_off_p: int = maxi(0, offer_passes)
+	var safe_req_p: int = maxi(0, request_passes)
+	if norm_offer.is_empty() and norm_request.is_empty() and safe_off_p == 0 and safe_req_p == 0:
 		return {
 			"valid": false,
-			"reason": "Selecione pelo menos uma escritura (transferência só em dinheiro é bloqueada)."
+			"reason": "Selecione pelo menos uma escritura ou Passe de Porteira (transferência só em dinheiro é bloqueada)."
 		}
 	for tid: int in norm_offer:
 		if tid in norm_request:
@@ -133,15 +166,17 @@ static func evaluate_multi_trade_counterpart(
 			"valid": true,
 			"reason": ""
 		}
-	if not norm_request.is_empty() and norm_offer.is_empty() and cash_delta <= 0:
+	var has_offer_side: bool = (not norm_offer.is_empty()) or safe_off_p > 0
+	var has_req_side: bool = (not norm_request.is_empty()) or safe_req_p > 0
+	if has_req_side and not has_offer_side and cash_delta <= 0:
 		return {
 			"valid": false,
-			"reason": "Inclua ao menos uma escritura em troca ou ofereça Pilas pelo(s) lote(s) pedido(s)."
+			"reason": "Inclua escritura/Passe de Porteira em troca ou ofereça Pilas."
 		}
-	if not norm_offer.is_empty() and norm_request.is_empty() and cash_delta >= 0:
+	if has_offer_side and not has_req_side and cash_delta >= 0:
 		return {
 			"valid": false,
-			"reason": "Ao entregar lote(s) sem pedir outro(s), informe um valor em Pilas a receber."
+			"reason": "Ao entregar lote(s)/Passe(s) sem pedir item, informe um valor em Pilas a receber."
 		}
 	return {
 		"valid": true,
@@ -164,18 +199,24 @@ static func evaluate_trade_counterpart(
 static func format_trade_sides_multi(
 	offer_names: Array[String],
 	request_names: Array[String],
-	cash_delta: int
+	cash_delta: int,
+	offer_passes: int = 0,
+	request_passes: int = 0
 ) -> Dictionary:
 	var sender_items: Array[String] = []
 	var target_items: Array[String] = []
 	for o_name: String in offer_names:
 		if o_name != "":
 			sender_items.append(o_name)
+	if offer_passes > 0:
+		sender_items.append("🎫 %d Passe(s) de Porteira" % offer_passes)
 	if cash_delta > 0:
 		sender_items.append(UIStyleTokens.format_brl(cash_delta))
 	for r_name: String in request_names:
 		if r_name != "":
 			target_items.append(r_name)
+	if request_passes > 0:
+		target_items.append("🎫 %d Passe(s) de Porteira" % request_passes)
 	if cash_delta < 0:
 		target_items.append(UIStyleTokens.format_brl(absi(cash_delta)))
 

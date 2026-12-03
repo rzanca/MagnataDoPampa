@@ -22,6 +22,7 @@ signal host_disconnected(reason: String)
 signal ping_updated(rtt_ms: int)
 signal prewarm_status_changed(state: String, detail: String)
 signal reaction_received(peer_id: int, reaction_id: String)
+signal tactical_ping_received(sender_player_id: int, tile_idx: int, ping_type: String)
 
 signal client_action_received(sender_peer_id: int, session_id: int, action_name: String, params: Dictionary)
 signal client_lobby_pref_received(sender_peer_id: int, pawn_idx: int, color_idx: int, player_name: String)
@@ -38,6 +39,8 @@ var current_signaling_url: String = DEFAULT_SIGNALING_URL
 var current_room_code: String = ""
 var active_session_id: int = 0
 var last_rtt_ms: int = -1
+var last_tactical_ping_targets: Array[int] = []
+var _tactical_ping_dispatches: Array[Dictionary] = []
 
 var _enet_peer: ENetMultiplayerPeer = null
 
@@ -733,6 +736,8 @@ func disconnect_network(reason: String = "") -> void:
 
 	_room_peers.clear()
 	_peer_order.clear()
+	last_tactical_ping_targets.clear()
+	_tactical_ping_dispatches.clear()
 
 	if _ws != null:
 		if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN or _ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
@@ -996,6 +1001,45 @@ func send_match_event_to_peer(target_peer_id: int, session_id: int, event_type: 
 		elif target_peer_id in multiplayer.get_peers():
 			_rpc_match_event.rpc_id(target_peer_id, session_id, event_type, payload)
 
+func get_tactical_ping_dispatches() -> Array[Dictionary]:
+	var copy_list: Array[Dictionary] = []
+	for item: Dictionary in _tactical_ping_dispatches:
+		copy_list.append(item.duplicate(true))
+	return copy_list
+
+func clear_tactical_ping_dispatches() -> void:
+	last_tactical_ping_targets.clear()
+	_tactical_ping_dispatches.clear()
+
+func send_tactical_ping_action(tile_idx: int, ping_type: String) -> void:
+	send_action_to_host("tactical_ping", {"tile_idx": tile_idx, "ping_type": ping_type})
+
+func send_tactical_ping_to_peers(target_peer_ids: Array[int], session_id: int, sender_player_id: int, tile_idx: int, ping_type: String) -> Array[int]:
+	var filtered: Array[int] = []
+	for pid: int in target_peer_ids:
+		if pid >= 2 and not (pid in filtered):
+			filtered.append(pid)
+	last_tactical_ping_targets.clear()
+	last_tactical_ping_targets.append_array(filtered)
+	_tactical_ping_dispatches.append({
+		"targets": filtered.duplicate(),
+		"sender_player_id": sender_player_id,
+		"tile_idx": tile_idx,
+		"ping_type": ping_type
+	})
+	if is_host():
+		var payload: Dictionary = {
+			"sender_player_id": sender_player_id,
+			"tile_idx": tile_idx,
+			"ping_type": ping_type
+		}
+		for pid: int in filtered:
+			send_match_event_to_peer(pid, session_id, "TACTICAL_PING", payload)
+	return filtered
+
+func emit_local_tactical_ping(sender_player_id: int, tile_idx: int, ping_type: String) -> void:
+	tactical_ping_received.emit(sender_player_id, tile_idx, ping_type)
+
 func send_action_to_host(action_name: String, params: Dictionary = {}) -> void:
 	if not _can_send_client_rpc():
 		return
@@ -1166,6 +1210,13 @@ func _apply_state_snapshot(session_id: int, snapshot: Dictionary) -> void:
 
 func _apply_match_event(session_id: int, event_type: String, payload: Dictionary) -> void:
 	if not is_client() or session_id != active_session_id:
+		return
+	if event_type == "TACTICAL_PING":
+		tactical_ping_received.emit(
+			int(payload.get("sender_player_id", -1)),
+			int(payload.get("tile_idx", -1)),
+			str(payload.get("ping_type", ""))
+		)
 		return
 	remote_event_received.emit(session_id, event_type, payload)
 
