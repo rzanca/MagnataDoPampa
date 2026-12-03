@@ -16,6 +16,7 @@ func get_ui_profile_id() -> String:
 	return "android"
 
 func bind_core_signals(core_manager: Node) -> void:
+	super.bind_core_signals(core_manager)
 	if _bound_core_signals or core_manager == null:
 		return
 	if core_manager.has_signal("turn_state_changed"):
@@ -745,6 +746,7 @@ func _update_responsive_layout() -> void:
 		_tutorial_card.custom_minimum_size = Vector2(clampf(vp_size.x * 0.91, 300.0, 508.0), 0.0)
 
 	_layout_event_toast()
+	_layout_spectator_hud()
 	board_layout_updated.emit(_last_board_rect)
 
 func refresh_hud(
@@ -785,7 +787,14 @@ func refresh_hud(
 		can_build, build_label, can_sell_building, sell_building_label,
 		can_mortgage, mortgage_label, can_trade, can_end
 	)
-	if _btn_cart_open != null:
+	if _cached_is_local_spectator:
+		if _human_dock_vbox != null:
+			_human_dock_vbox.visible = false
+		if _bot_banner != null:
+			_bot_banner.visible = false
+		if _dock_card != null:
+			_dock_card.visible = false
+	if _btn_cart_open != null and not _cached_is_local_spectator:
 		_apply_mobile_icon_button(_btn_cart_open, "build", "Obras", Color("#E8FFF2"), 22)
 
 func _layout_event_toast() -> void:

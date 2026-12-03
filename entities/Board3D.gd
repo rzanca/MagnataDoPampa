@@ -879,6 +879,23 @@ func toggle_camera_view() -> bool:
 	set_camera_2d_mode(not _is_2d_view, true)
 	return _is_2d_view
 
+## Foca suavemente a câmera 3D no peão do jogador especificado (usado no Modo Espectador).
+func focus_on_player(player_id: int, animate: bool = true) -> bool:
+	var token_node: Node3D = _token_nodes.get(player_id, null)
+	if token_node == null or not is_instance_valid(token_node) or not token_node.visible:
+		return false
+	if _is_2d_view:
+		set_camera_2d_mode(false, animate)
+	_camera_follow_enabled = true
+	set_active_player(player_id)
+	_focus_camera_on_world_pos(token_node.position, 0.58, 0.35 if animate else 0.01)
+	return true
+
+## Libera o acompanhamento automático de peão e restaura o enquadramento livre para o espectador.
+func set_spectator_free_camera() -> void:
+	_camera_follow_enabled = false
+	reset_camera_framing(true)
+
 func _clear_tactical_ping_fx() -> void:
 	if _fx_root == null or not is_instance_valid(_fx_root):
 		return

@@ -1,0 +1,351 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Desafios do Tropeiro — Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+        'chart-grid': '#2A3A2F',
+        'spectator-frame': '#1E3A5F',
+        'oracle-accent': '#4A2840',
+        'copper-mission': '#A65B32',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface-dim text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex overflow-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- ÁREA ESQUERDA: TABULEIRO 3D/2D DO PUZZLE ECONÔMICO -->
+    <main class="flex-1 min-w-0 p-6 flex flex-col justify-between gap-4 relative overflow-hidden">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrBaKbElip8LuSalTfOQrH3DQzIe0wfShoo8MAMAVjI4fjuwOYF_rrqhAThDw8WDNr3UxVcbhlJ-MPHleLihseJ-qIH5Lj86x4obgUN3lg6ewlDa9nNE4q-2c09GIj5IIOFFTGDdicV_gCb0BhzZqcLrNYcDcfDhntQtZDx8-5Ajj-FESZT7oXQQzgXR0lTQoIQyBoYgCeg_5b22DGjwTWHRH2-vW4qBdYAG5fYR0CxXPBU3DNOODagMzq6s" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none">
+
+      <!-- Cabeçalho Superior do Cenário -->
+      <header class="relative z-10 w-full p-4 rounded-md bg-surface-dim border-2 border-copper-mission flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBpWYi503K30qc7KspmIBd63Nx-SPn90VZhKaG68v9veHsRnMVGCgT2WXccD9APGg3B4kAHbNn2pG6uzZL4dy9gF_U2VuwNX-Cha-IS8hlEFFzORXxBDXDqUhF96az5RRZjVASA8dE61a9FAmgmTo4IxvRB3zqNSYHNgR0dz_LElMR-5x7FkgBWlANU0tEPsG_pYWkPqURcdggTC2EcxBjGIqEN9MU97ojjqZEQEsqwwbtlNebg8Q" alt="Brasão Magnata do Pampa" class="w-11 h-11 rounded-sm border border-primary object-cover shrink-0">
+          <div class="flex flex-col min-w-0">
+            <span class="font-mono text-label-sm text-primary uppercase">Desafios do Tropeiro · Puzzle Econômico</span>
+            <h1 class="font-headline text-headline-md text-on-surface truncate">Desafio #03: O Cerco de Bagé</h1>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="px-3.5 py-2 rounded-sm bg-surface-container border border-outline flex items-center gap-2">
+            <span class="font-body text-body-sm text-on-surface-variant">Caixa Atual:</span>
+            <span id="desk-cash" class="font-mono text-mono-md text-primary tabular-nums">P$ 420</span>
+            <span class="text-on-surface-variant">/</span>
+            <span class="px-2 py-0.5 rounded-sm bg-secondary text-on-secondary font-mono text-mono-sm tabular-nums">Dívida: P$ 850</span>
+          </div>
+          <div class="px-3.5 py-2 rounded-sm bg-copper-mission text-on-error border border-primary inline-flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-lg">hourglass_top</span>
+            <span id="desk-turns" class="font-body text-label-md whitespace-nowrap">2 Turnos Restantes</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Grade do Tabuleiro Focado nas Propriedades Críticas -->
+      <section class="relative z-10 flex-1 rounded-md bg-surface-dim/90 border border-outline p-6 flex flex-col justify-between gap-5">
+        <div class="flex items-center justify-between gap-4">
+          <span class="font-body text-body-md text-on-surface-variant">
+            Casas-alvo destacadas indicam destino das próximas rolagens determinísticas.
+          </span>
+          <div class="flex items-center gap-3 font-body text-body-sm">
+            <span class="inline-flex items-center gap-1.5 text-primary">
+              <span class="w-2.5 h-2.5 rounded-full bg-primary inline-block"></span>
+              <span>Alvo de Vitória</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-on-surface">
+              <span class="w-2.5 h-2.5 rounded-full bg-secondary border border-on-secondary inline-block"></span>
+              <span>Zona de Risco</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-4 my-auto">
+          <!-- Casa 1: Origem com Peão -->
+          <article class="p-4 rounded bg-surface-container-low border border-outline flex flex-col gap-2">
+            <div class="w-full h-2 rounded-sm bg-copper-mission"></div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-headline text-title-lg text-on-surface">Dom Pedrito</span>
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBUPQUe9CS_yZmznBA9my-gGS-wUHljgZS6F6tbTKRtWTdW446Jt-KL94XHNB5R3LHNfIfGWNh42r94kn3q4kFSGb6ZDnLsJqctzo1gnTWXmftwIoH3xI04djgcbKHvSKN9mhKJsKWWwjqrXtuD9A2JT71PvZylf9B-y2736puKxxQLTn7k1JAESQQYM1L-FPcK2UBiKmUw4tK3gU_q723XR2rGVDllibKaAmTHEuXqEBy6kQ" alt="Peão do Tropeiro" class="w-8 h-8 rounded-full border-2 border-primary object-cover">
+            </div>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">Posição Atual · Início</span>
+          </article>
+
+          <!-- Casa 2: Alvo Ouro (Grupo Ouro) -->
+          <article class="p-4 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-sm bg-primary text-on-primary font-mono text-label-sm">Grupo Ouro</span>
+              <span class="font-mono text-label-sm text-primary">Destino 3+4=7</span>
+            </div>
+            <span class="font-headline text-title-lg text-on-surface">Bagé</span>
+            <span class="font-mono text-mono-sm text-primary tabular-nums">Hipoteca: +P$ 320 · Manter posse</span>
+          </article>
+
+          <!-- Casa 3: Alvo de Risco (Pedágio Rival) -->
+          <article class="p-4 rounded bg-surface-container border-2 border-secondary flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-sm bg-secondary text-on-secondary font-mono text-label-sm">Risco Alto</span>
+              <span class="font-mono text-label-sm text-on-surface">Pedágio</span>
+            </div>
+            <span class="font-headline text-title-lg text-on-surface">Pelotas</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">Aluguel Rival: -P$ 480</span>
+          </article>
+
+          <!-- Casa 4: Propriedade Hipotecável -->
+          <article class="p-4 rounded bg-surface-container-low border border-outline flex flex-col gap-2">
+            <div class="w-full h-2 rounded-sm bg-balance-fair"></div>
+            <span class="font-headline text-title-lg text-on-surface">Santana do Livramento</span>
+            <span class="font-mono text-mono-sm text-primary tabular-nums">Valor de Hipoteca: +P$ 260</span>
+          </article>
+
+          <!-- Casa 5: Destino Dupla 5+5 -->
+          <article class="p-4 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-sm bg-balance-fair text-on-error font-mono text-label-sm">Bônus</span>
+              <span class="font-mono text-label-sm text-primary">Destino 5+5=10</span>
+            </div>
+            <span class="font-headline text-title-lg text-on-surface">Estância Central</span>
+            <span class="font-mono text-mono-sm text-primary tabular-nums">Resgate de Carga: +P$ 220</span>
+          </article>
+
+          <!-- Casa 6: Porto -->
+          <article class="p-4 rounded bg-surface-container-low border border-outline flex flex-col gap-2">
+            <div class="w-full h-2 rounded-sm bg-primary"></div>
+            <span class="font-headline text-title-lg text-on-surface">Rio Grande (Porto)</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">Grupo Ouro · P$ 380</span>
+          </article>
+        </div>
+
+        <div class="flex items-center justify-between text-on-surface-variant font-body text-body-sm">
+          <span>Modo Determinístico: a ordem dos dados é fixa até você reiniciar o cenário.</span>
+          <button type="button" onclick="simulateMortgage()" class="px-3 py-1.5 rounded-sm bg-surface-container border border-copper-mission hover:border-primary text-on-surface font-body text-label-sm cursor-pointer">
+            Hipotecar Santana (+P$ 260)
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- PAINEL LATERAL DIREITO (480px) -->
+    <aside class="w-[480px] shrink-0 bg-surface-dim border-l-2 border-copper-mission p-6 flex flex-col justify-between gap-5">
+
+      <!-- 1. Descrição Narrativa do Causo Histórico -->
+      <section class="p-4 rounded-md bg-surface-container border border-copper-mission flex flex-col gap-2">
+        <div class="flex items-center gap-2 text-copper-mission">
+          <span class="material-symbols-outlined text-lg">history_edu</span>
+          <h2 class="font-headline text-title-lg text-on-surface">Causo Histórico do Cerco</h2>
+        </div>
+        <p class="font-body text-body-md text-on-surface-variant text-pretty">
+          Em 1893, os tropeiros cercados em Bagé precisavam quitar promissórias urgentes antes do amanhecer, sem entregar suas terras do Grupo Ouro ao leilão do banco.
+        </p>
+      </section>
+
+      <!-- 2. Fila de Dados Determinísticos em Cartões 3D -->
+      <section class="flex flex-col gap-2.5">
+        <h2 class="font-headline text-title-lg text-on-surface">Fila de Dados Determinísticos</h2>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div id="dice-card-1" class="p-3 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-1">
+            <span class="font-mono text-label-sm text-primary uppercase">Próximo</span>
+            <div class="flex items-center gap-1.5 text-on-surface">
+              <span class="material-symbols-outlined text-primary text-xl">casino</span>
+              <span class="font-mono text-mono-md tabular-nums">3 + 4 = 7</span>
+            </div>
+            <span class="font-body text-body-sm text-on-surface-variant">Avança para Bagé</span>
+          </div>
+
+          <div id="dice-card-2" class="p-3 rounded bg-surface-container border border-outline flex flex-col gap-1">
+            <span class="font-mono text-label-sm text-on-surface-variant uppercase">Depois</span>
+            <div class="flex items-center gap-1.5 text-on-surface">
+              <span class="material-symbols-outlined text-copper-mission text-xl">casino</span>
+              <span class="font-mono text-mono-md tabular-nums">5 + 5 = 10</span>
+            </div>
+            <span class="font-body text-body-sm text-primary">Dupla · Bônus</span>
+          </div>
+
+          <div class="p-3 rounded bg-surface-container-low border border-outline flex flex-col justify-between gap-1">
+            <span class="font-mono text-label-sm text-on-surface-variant uppercase">Limite</span>
+            <span class="font-headline text-title-lg text-on-surface">Fim</span>
+            <span class="font-body text-body-sm text-on-surface-variant">Encerra turno 2</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Checklist de Condições de Vitória e Derrota em Tempo Real -->
+      <section class="p-4 rounded-md bg-surface-container-low border border-outline flex flex-col gap-3">
+        <h2 class="font-headline text-title-lg text-on-surface">Condições da Missão</h2>
+
+        <div id="goal-debt" class="p-3 rounded-sm bg-surface-dim border border-outline flex items-center gap-2.5">
+          <span id="goal-debt-icon" class="material-symbols-outlined text-primary text-xl">radio_button_unchecked</span>
+          <span class="font-body text-body-md text-on-surface">Quitar dívida de P$ 850 sem falir.</span>
+        </div>
+
+        <div class="p-3 rounded-sm bg-balance-fair text-on-error border border-outline flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-xl">check_circle</span>
+          <span class="font-body text-body-md">Manter posse de pelo menos 1 lote do Grupo Ouro.</span>
+        </div>
+
+        <div class="p-3 rounded-sm bg-secondary/30 border border-secondary flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-secondary text-xl">warning</span>
+          <span class="font-body text-body-sm text-on-surface">Derrota: encerrar os 2 turnos com caixa abaixo da dívida.</span>
+        </div>
+      </section>
+
+      <!-- 4. Botões de Controle com Atalhos de Teclado -->
+      <section class="flex flex-col gap-2.5">
+        <button type="button" onclick="executePuzzleTurn()" class="min-h-14 w-full px-4 py-3 rounded bg-primary hover:bg-primary-hover text-on-primary font-body text-label-lg flex items-center justify-between cursor-pointer">
+          <span class="inline-flex items-center gap-2">
+            <span class="material-symbols-outlined text-xl">play_arrow</span>
+            <span>Executar Ação</span>
+          </span>
+          <kbd class="px-2 py-0.5 rounded-sm bg-surface-dim text-primary font-mono text-label-sm">[Espaço]</kbd>
+        </button>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" onclick="resetPuzzle()" class="min-h-12 px-3 py-2 rounded bg-copper-mission text-on-error border border-outline hover:border-primary font-body text-label-md flex items-center justify-between cursor-pointer">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-lg">refresh</span>
+              <span>Reiniciar</span>
+            </span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim text-primary font-mono text-label-sm">[R]</kbd>
+          </button>
+
+          <button type="button" class="min-h-12 px-3 py-2 rounded bg-surface-container border border-outline hover:border-primary text-on-surface font-body text-label-md flex items-center justify-between cursor-pointer">
+            <span>Desafios</span>
+            <kbd class="px-1.5 py-0.5 rounded-sm bg-surface-dim text-primary font-mono text-label-sm">[ESC]</kbd>
+          </button>
+        </div>
+      </section>
+
+    </aside>
+
+  </div>
+
+  <script>
+    let cash = 420;
+    let turns = 2;
+    function simulateMortgage() {
+      cash += 260;
+      document.getElementById('desk-cash').textContent = 'P$ ' + cash;
+      updateGoal();
+    }
+    function executePuzzleTurn() {
+      if (turns <= 0) return;
+      turns -= 1;
+      cash += 220;
+      document.getElementById('desk-turns').textContent = turns + (turns === 1 ? ' Turno Restante' : ' Turnos Restantes');
+      document.getElementById('desk-cash').textContent = 'P$ ' + cash;
+      updateGoal();
+    }
+    function resetPuzzle() {
+      cash = 420;
+      turns = 2;
+      document.getElementById('desk-turns').textContent = '2 Turnos Restantes';
+      document.getElementById('desk-cash').textContent = 'P$ 420';
+      document.getElementById('goal-debt').className = 'p-3 rounded-sm bg-surface-dim border border-outline flex items-center gap-2.5';
+      document.getElementById('goal-debt-icon').textContent = 'radio_button_unchecked';
+    }
+    function updateGoal() {
+      if (cash >= 850) {
+        document.getElementById('goal-debt').className = 'p-3 rounded-sm bg-balance-fair text-on-error border border-outline flex items-center gap-2.5';
+        document.getElementById('goal-debt-icon').textContent = 'check_circle';
+      }
+    }
+  </script>
+
+
+</body></html>

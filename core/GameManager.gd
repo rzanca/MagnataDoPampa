@@ -129,6 +129,7 @@ var _dynamic_options: Dictionary = {
 var _team_mode: String = "ffa" # "ffa" | "2v2" | "3v3" | "2v2v2"
 var _team_wallets: Dictionary[int, int] = {}
 var _active_team_pings: Dictionary[int, Array] = {}
+var _spectator_players: Array[int] = []
 var _house_rules: Dictionary = {
 	"auction_on_decline": false,
 	"starting_cash": 2558,
@@ -500,6 +501,10 @@ func _setup_visuals() -> void:
 		hud.connect("reaction_selected", Callable(self, "send_local_reaction"))
 	if hud.has_signal("tactical_ping_requested"):
 		hud.connect("tactical_ping_requested", func(t_idx: int, p_type: String) -> void: send_tactical_ping(t_idx, p_type))
+	if hud.has_signal("spectator_camera_focus_requested"):
+		hud.connect("spectator_camera_focus_requested", Callable(self, "_on_spectator_camera_focus_requested"))
+	if hud.has_signal("spectator_leave_requested"):
+		hud.connect("spectator_leave_requested", Callable(self, "_on_spectator_leave_requested"))
 
 	var cam_follow_pref: bool = bool(_preferences.get("camera_follow", true))
 	board_view.set_camera_follow_enabled(cam_follow_pref)
@@ -827,6 +832,18 @@ func toggle_camera_view() -> void:
 	if hud != null:
 		hud.set_camera_mode_label(is_2d)
 
+func _on_spectator_camera_focus_requested(pid: int) -> void:
+	if board_view == null:
+		return
+	if pid >= 0 and board_view.has_method("focus_on_player"):
+		board_view.call("focus_on_player", pid, true)
+	elif board_view.has_method("set_spectator_free_camera"):
+		board_view.call("set_spectator_free_camera")
+
+func _on_spectator_leave_requested() -> void:
+	leave_spectator_match()
+	open_setup_screen()
+
 func _reset_match_state() -> void:
 	_match_session_token += 1
 	_bot_turn_token += 1
@@ -851,6 +868,10 @@ func _reset_match_state() -> void:
 	_team_mode = "ffa"
 	_team_wallets.clear()
 	_active_team_pings.clear()
+	_spectator_players.clear()
+	if network != null:
+		for spec_peer_id: int in network.get_spectator_peer_ids():
+			network.set_peer_spectator(spec_peer_id, false)
 	_bot_traded_this_turn = false
 	_selected_property_tile = -1
 	_has_extra_roll = false
@@ -1066,6 +1087,133 @@ func are_allied_players(pid_a: int, pid_b: int) -> bool:
 	var ta: int = get_player_team_id(pid_a)
 	var tb: int = get_player_team_id(pid_b)
 	return ta >= 0 and ta == tb
+
+func is_player_spectator(player_id: int) -> bool:
+	return player_id in _spectator_players
+
+func get_spectator_players() -> Array[int]:
+	return _spectator_players.duplicate()
+
+func _has_alive_ally(player_id: int) -> bool:
+	if not is_team_mode() or player_id < 0:
+		return false
+	var my_tid: int = get_player_team_id(player_id)
+	if my_tid < 0:
+		return false
+	for p: Dictionary in players:
+		var pid: int = int(p.get("id", -1))
+		if pid != player_id and int(p.get("team_id", -1)) == my_tid and not bool(p.get("bankrupt", false)):
+			return true
+	return false
+
+func _can_player_send_tactical_ping(player_id: int) -> bool:
+	if not is_team_mode() or player_id < 0:
+		return false
+	if get_player_team_id(player_id) < 0:
+		return false
+	var p: Dictionary = _get_player_by_id(player_id)
+	if p.is_empty():
+		return false
+	if not bool(p.get("bankrupt", false)):
+		return true
+	return is_player_spectator(player_id) and _has_alive_ally(player_id)
+
+func _enter_spectator_mode(player_id: int) -> void:
+	if player_id < 0:
+		return
+	var p: Dictionary = _get_player_by_id(player_id)
+	if p.is_empty():
+		return
+	if not (player_id in _spectator_players):
+		_spectator_players.append(player_id)
+	if not bool(p.get("is_bot", false)):
+		var peer_id: int = int(p.get("peer_id", 0))
+		if peer_id >= 1 and network != null:
+			network.set_peer_spectator(peer_id, true)
+
+func is_local_player_spectator() -> bool:
+	if not _match_active or current_state == TurnState.GAME_OVER or players.is_empty():
+		return false
+	if _is_online_match():
+		var local_pid: int = _get_local_player_id()
+		return local_pid >= 0 and is_player_spectator(local_pid)
+	var has_spectator_human: bool = false
+	var has_alive_human: bool = false
+	for p: Dictionary in players:
+		if bool(p.get("is_bot", false)):
+			continue
+		var pid: int = int(p.get("id", -1))
+		if not bool(p.get("bankrupt", false)):
+			has_alive_human = true
+		elif is_player_spectator(pid):
+			has_spectator_human = true
+	return has_spectator_human and not has_alive_human
+
+func _get_local_spectator_player_id() -> int:
+	if _is_online_match():
+		var local_pid: int = _get_local_player_id()
+		if local_pid >= 0 and is_player_spectator(local_pid):
+			return local_pid
+		return -1
+	for pid: int in _spectator_players:
+		var p: Dictionary = _get_player_by_id(pid)
+		if not p.is_empty() and not bool(p.get("is_bot", false)):
+			return pid
+	return -1
+
+func _build_spectator_allies_snapshot() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not is_local_player_spectator():
+		return out
+	var spec_pid: int = _get_local_spectator_player_id()
+	var spec_tid: int = get_player_team_id(spec_pid)
+	var filter_by_team: bool = is_team_mode() and spec_tid >= 0
+	for p: Dictionary in players:
+		if bool(p.get("bankrupt", false)):
+			continue
+		var pid: int = int(p.get("id", -1))
+		if pid < 0:
+			continue
+		if filter_by_team and int(p.get("team_id", -1)) != spec_tid:
+			continue
+		var col_hex: String = str(p.get("color_hex", "")).strip_edges()
+		if col_hex == "" and board_view != null:
+			col_hex = "#" + board_view.get_player_color(pid).to_html(false)
+		var t_id: int = int(p.get("team_id", -1))
+		var t_name: String = _get_player_team_label(p, t_id) if (is_team_mode() and t_id >= 0) else ""
+		out.append({
+			"id": pid,
+			"name": _format_public_player_name(p),
+			"color_hex": col_hex,
+			"money": int(p.get("money", 0)),
+			"position": int(p.get("position", 0)),
+			"is_bot": bool(p.get("is_bot", false)),
+			"team_name": t_name
+		})
+	return out
+
+func leave_spectator_match(player_id: int = -1) -> bool:
+	var target_pid: int = player_id
+	if target_pid < 0:
+		target_pid = _get_local_spectator_player_id()
+		if target_pid < 0:
+			target_pid = _get_local_player_id()
+	if target_pid < 0 or not is_player_spectator(target_pid):
+		return false
+	_spectator_players.erase(target_pid)
+	var p: Dictionary = _get_player_by_id(target_pid)
+	var peer_id: int = int(p.get("peer_id", 0)) if not p.is_empty() else 0
+	if peer_id >= 1 and network != null:
+		network.set_peer_spectator(peer_id, false)
+	if _is_network_client():
+		if network != null:
+			network.send_spectator_leave_action()
+	else:
+		if not p.is_empty():
+			_log_both("%s saiu do modo espectador." % str(p.get("name", "Estanceiro")))
+		if _match_active:
+			_sync_hud()
+	return true
 
 func has_rent_waiver_pact(pid_a: int, pid_b: int) -> Dictionary:
 	if pid_a < 0 or pid_b < 0 or pid_a == pid_b or _rent_waiver_pacts.is_empty():
@@ -1670,7 +1818,8 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 	var has_monopoly: bool = is_owned and _has_monopoly(owner_id, group_name)
 
 	var active_pid: int = int(players[current_player_index].get("id", -1)) if (not players.is_empty() and current_player_index >= 0 and current_player_index < players.size()) else -1
-	var human_can_act: bool = (active_pid >= 0) and (not _is_human_input_blocked()) and (not _is_auction_active())
+	var is_local_spec: bool = is_local_player_spectator()
+	var human_can_act: bool = (not is_local_spec) and (active_pid >= 0) and (not _is_human_input_blocked()) and (not _is_auction_active())
 	var is_owner_active: bool = is_owned and are_allied_players(owner_id, active_pid) and human_can_act
 	var can_trade_this_tile: bool = (
 		is_owned
@@ -1760,13 +1909,15 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 				group_owned_count += 1
 
 	var can_buy_tile: bool = (
-		not is_owned
+		not is_local_spec
+		and not is_owned
 		and human_can_act
 		and active_pid >= 0
 		and int(players[current_player_index].get("position", -1)) == tile_idx
 		and _can_buy_current_tile()
 	)
 	var buy_tile_label: String = ("Comprar (P$ %d)" % int(tile.get("price", 0))) if can_buy_tile else ""
+	var can_spectator_ping: bool = is_local_spec and is_team_mode() and _can_player_send_tactical_ping(_get_local_spectator_player_id())
 
 	return {
 		"tile_index": tile_idx,
@@ -1782,24 +1933,26 @@ func _build_deed_inspection_info(tile_idx: int) -> Dictionary:
 		"is_mortgaged": mortgaged_tiles.get(tile_idx, false),
 		"building_level": property_buildings.get(tile_idx, 0),
 		"has_monopoly": has_monopoly,
-		"is_owner_active": is_owner_active,
-		"can_build": can_build,
+		"is_owner_active": false if is_local_spec else is_owner_active,
+		"can_build": false if is_local_spec else can_build,
 		"build_label": build_label,
-		"can_sell_building": can_sell,
+		"can_sell_building": false if is_local_spec else can_sell,
 		"sell_building_label": sell_label,
-		"can_mortgage": can_mortgage,
+		"can_mortgage": false if is_local_spec else can_mortgage,
 		"mortgage_label": mortgage_label,
-		"can_offer_in_trade": can_offer_in_trade,
-		"can_propose_trade": can_trade_this_tile,
-		"can_open_build_cart": can_cart_this_tile,
-		"can_auction_owned": can_auction_owned,
+		"can_offer_in_trade": false if is_local_spec else can_offer_in_trade,
+		"can_propose_trade": false if is_local_spec else can_trade_this_tile,
+		"can_open_build_cart": false if is_local_spec else can_cart_this_tile,
+		"can_auction_owned": false if is_local_spec else can_auction_owned,
 		"group_peers": group_peers,
 		"simulation_levels": simulation_levels,
 		"current_rent": current_rent,
 		"group_owned_count": group_owned_count,
 		"group_total_count": group_total_count,
-		"can_buy_tile": can_buy_tile,
-		"buy_tile_label": buy_tile_label
+		"can_buy_tile": false if is_local_spec else can_buy_tile,
+		"buy_tile_label": buy_tile_label,
+		"is_read_only_spectator": is_local_spec,
+		"can_spectator_ping": can_spectator_ping
 	}
 
 func _on_tile_inspected(tile_idx: int) -> void:
@@ -1818,6 +1971,7 @@ func _build_portfolio_inspection_info(player_id: int) -> Dictionary:
 	var can_manage_owner: bool = (
 		active_pid >= 0
 		and are_allied_players(active_pid, player_id)
+		and (not is_local_player_spectator())
 		and (not _is_human_input_blocked())
 		and (not _is_auction_active())
 	)
@@ -2918,12 +3072,46 @@ func _build_hud_players_snapshot() -> Array[Dictionary]:
 		})
 	return out
 
+func _build_spectator_hud_extras() -> Dictionary:
+	var is_spec: bool = is_local_player_spectator()
+	var local_pid: int = _get_local_spectator_player_id() if is_spec else _get_local_player_id()
+	var spec_team_name: String = ""
+	if is_spec and is_team_mode() and local_pid >= 0:
+		var spec_p: Dictionary = _get_player_by_id(local_pid)
+		var spec_tid: int = get_player_team_id(local_pid)
+		if not spec_p.is_empty() and spec_tid >= 0:
+			spec_team_name = _get_player_team_label(spec_p, spec_tid)
+
+	var cur_tile_idx: int = 0
+	var cur_tile_type: String = ""
+	var cur_tile_owner_id: int = -1
+	var cur_tile_name: String = ""
+	if not players.is_empty() and current_player_index >= 0 and current_player_index < players.size():
+		cur_tile_idx = int(players[current_player_index].get("position", 0))
+		if cur_tile_idx >= 0 and cur_tile_idx < tiles.size():
+			var cur_tile: Dictionary = tiles[cur_tile_idx]
+			cur_tile_type = str(cur_tile.get("type", ""))
+			cur_tile_name = str(cur_tile.get("name", ""))
+			cur_tile_owner_id = int(property_owners.get(cur_tile_idx, -1))
+
+	return {
+		"spectators": _spectator_players.duplicate(),
+		"is_local_spectator": is_spec,
+		"local_player_id": local_pid,
+		"spectator_team_name": spec_team_name,
+		"spectator_allies": _build_spectator_allies_snapshot(),
+		"current_tile_index": cur_tile_idx,
+		"current_tile_type": cur_tile_type,
+		"current_tile_owner_id": cur_tile_owner_id,
+		"current_tile_name": cur_tile_name
+	}
+
 func _sync_hud(broadcast_net: bool = true) -> void:
 	if hud == null:
 		var headless_pid: int = -1
 		if current_player_index >= 0 and current_player_index < players.size():
 			headless_pid = int(players[current_player_index].get("id", -1))
-		hud_state_synced.emit({
+		var headless_payload: Dictionary = {
 			"state": int(current_state),
 			"state_label": _state_label(),
 			"current_player_index": current_player_index,
@@ -2940,7 +3128,9 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 			"pending_rent": _pending_rent_charge.duplicate(true),
 			"game_rules_mode": _game_rules_mode,
 			"is_dynamic_mode": is_passe_porteira_enabled()
-		})
+		}
+		headless_payload.merge(_build_spectator_hud_extras(), true)
+		hud_state_synced.emit(headless_payload)
 		return
 	hud.set_round_info(current_round, is_market_push_round(), get_current_season_info())
 	hud.set_secret_mission(get_local_secret_mission())
@@ -3100,7 +3290,7 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 	)
 	var active_player_id: int = int(player.get("id", -1))
 	turn_state_changed.emit(int(current_state), active_player_id, current_round)
-	hud_state_synced.emit({
+	var hud_payload: Dictionary = {
 		"state": int(current_state),
 		"state_label": _state_label(),
 		"current_player_index": current_player_index,
@@ -3117,7 +3307,9 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 		"pending_rent": _pending_rent_charge.duplicate(true),
 		"game_rules_mode": _game_rules_mode,
 		"is_dynamic_mode": is_passe_porteira_enabled()
-	})
+	}
+	hud_payload.merge(_build_spectator_hud_extras(), true)
+	hud_state_synced.emit(hud_payload)
 	if _match_active and not players.is_empty():
 		if hud.has_method("get_open_deed_tile_index"):
 			var open_deed_idx: int = int(hud.call("get_open_deed_tile_index"))
@@ -4322,7 +4514,20 @@ func _draw_chance_card(player: Dictionary) -> void:
 		_:
 			current_state = TurnState.MANAGEMENT
 
-func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, creditor_override: int = -2) -> void:
+func handle_player_bankruptcy(player_id: int, creditor_override: int = -2, individual_only: bool = false) -> bool:
+	if players.is_empty() or player_id < 0:
+		return false
+	var target: Dictionary = _get_player_by_id(player_id)
+	if target.is_empty() or bool(target.get("bankrupt", false)):
+		return false
+	_check_bankruptcy(target, true, creditor_override, individual_only)
+	if _match_active:
+		_sync_hud()
+	return true
+
+func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, creditor_override: int = -2, individual_only: bool = false) -> void:
+	if player.is_empty() or bool(player.get("bankrupt", false)):
+		return
 	var target_pid: int = int(player["id"])
 	var is_active_turn_player: bool = (not players.is_empty() and int(players[current_player_index]["id"]) == target_pid)
 
@@ -4344,6 +4549,7 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 			return
 		_log_both("Dívida de %s (%d Pilas) supera o patrimônio liquidável máximo (%d Pilas): falência automática decretada!" % [str(player["name"]), int(player["money"]), max_liq])
 
+	var is_individual_team_bankruptcy: bool = is_team_mode() and individual_only and _has_alive_ally(target_pid)
 	player["bankrupt"] = true
 	if is_active_turn_player:
 		_has_extra_roll = false
@@ -4363,14 +4569,14 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 			creditor = candidate
 
 	var props_to_process: Array[int] = []
-	if is_team_mode():
+	if is_team_mode() and not is_individual_team_bankruptcy:
 		props_to_process = _get_actor_or_team_properties(target_pid)
 	else:
 		for p_v: Variant in player.get("properties", []):
 			props_to_process.append(int(p_v))
 	var held_cards: int = 0
-	if is_team_mode():
-		var loser_tid: int = get_player_team_id(target_pid)
+	var loser_tid: int = get_player_team_id(target_pid)
+	if is_team_mode() and not is_individual_team_bankruptcy:
 		for member: Dictionary in players:
 			if int(member.get("team_id", -1)) == loser_tid:
 				member["bankrupt"] = true
@@ -4402,7 +4608,7 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 			mortgaged_tiles.erase(tid)
 			mortgaged_properties_rounds.erase(tid)
 
-	if not is_team_mode():
+	if not is_team_mode() or is_individual_team_bankruptcy:
 		(player["properties"] as Array).clear()
 
 	if held_cards > 0:
@@ -4420,7 +4626,10 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 		for pact: Dictionary in _rent_waiver_pacts:
 			var pa: int = int(pact.get("a", -1))
 			var pb: int = int(pact.get("b", -1))
-			if are_allied_players(pa, target_pid) or are_allied_players(pb, target_pid):
+			if is_individual_team_bankruptcy:
+				if pa == target_pid or pb == target_pid:
+					continue
+			elif are_allied_players(pa, target_pid) or are_allied_players(pb, target_pid):
 				continue
 			cleaned_pacts.append(pact)
 		_rent_waiver_pacts = cleaned_pacts
@@ -4447,6 +4656,15 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 	var sides_left: int = _count_active_teams() if is_team_mode() else active_count
 	if sides_left > 1:
 		_play_sfx("bankrupt")
+		if is_team_mode():
+			if is_individual_team_bankruptcy:
+				_enter_spectator_mode(target_pid)
+			else:
+				for member: Dictionary in players:
+					if int(member.get("team_id", -1)) == loser_tid:
+						_enter_spectator_mode(int(member.get("id", -1)))
+		else:
+			_enter_spectator_mode(target_pid)
 	if sides_left <= 1:
 		_trigger_victory(winner_player)
 
@@ -5891,6 +6109,18 @@ func _on_network_peer_left(peer_id: int, peer_name: String) -> void:
 		_broadcast_current_lobby()
 		return
 
+	for p_spec: Dictionary in players:
+		if int(p_spec.get("peer_id", 0)) == peer_id:
+			var spec_pid: int = int(p_spec.get("id", -1))
+			if is_player_spectator(spec_pid) or bool(p_spec.get("bankrupt", false)):
+				_spectator_players.erase(spec_pid)
+				p_spec["peer_id"] = 0
+				if network != null:
+					network.set_peer_spectator(peer_id, false)
+				_log_both("%s encerrou o modo espectador e saiu da mesa." % str(p_spec.get("name", peer_name)))
+				_sync_hud()
+				return
+
 	# Em partida ativa: converte o jogador desconectado em [BOT] para nunca travar a mesa
 	var converted_pid: int = -1
 	var converted_active_turn: bool = false
@@ -6014,7 +6244,8 @@ func _build_network_snapshot() -> Dictionary:
 		"is_market_push": is_market_push_round(),
 		"pending_rent_charge": _pending_rent_charge.duplicate(true),
 		"auction_state": _auction_state.duplicate(true),
-		"victory_info": victory_out
+		"victory_info": victory_out,
+		"spectators": _spectator_players.duplicate()
 	}
 
 func _broadcast_state_if_host() -> void:
@@ -6104,6 +6335,19 @@ func _apply_network_snapshot(snapshot: Dictionary, is_initial_start: bool) -> vo
 		_pending_rent_charge.clear()
 
 	_client_action_lock_until_msec = 0
+	_spectator_players.clear()
+	var raw_specs: Variant = snapshot.get("spectators", [])
+	if raw_specs is Array:
+		for sp_v: Variant in (raw_specs as Array):
+			var sp_id: int = int(sp_v)
+			if sp_id >= 0 and not (sp_id in _spectator_players):
+				_spectator_players.append(sp_id)
+	if network != null:
+		for p_net: Dictionary in players:
+			var p_net_id: int = int(p_net.get("id", -1))
+			var p_net_peer: int = int(p_net.get("peer_id", 0))
+			if not bool(p_net.get("is_bot", false)) and p_net_peer >= 1:
+				network.set_peer_spectator(p_net_peer, is_player_spectator(p_net_id))
 
 	if board_view != null:
 		if is_initial_start:
@@ -6259,13 +6503,24 @@ func _on_network_client_action(sender_peer_id: int, session_id: int, action_name
 	if session_id != _active_net_session_id:
 		return
 
+	if action_name == "SPECTATOR_LEAVE":
+		for p: Dictionary in players:
+			if not bool(p.get("is_bot", false)) and int(p.get("peer_id", 0)) == sender_peer_id:
+				var sp_pid: int = int(p.get("id", -1))
+				if is_player_spectator(sp_pid):
+					leave_spectator_match(sp_pid)
+				break
+		return
+
 	if action_name == "tactical_ping":
 		var sender_pid: int = -1
 		for p: Dictionary in players:
-			if not bool(p.get("is_bot", false)) and not bool(p.get("bankrupt", false)) and int(p.get("peer_id", 0)) == sender_peer_id:
-				sender_pid = int(p.get("id", -1))
-				break
-		if sender_pid < 0:
+			if not bool(p.get("is_bot", false)) and int(p.get("peer_id", 0)) == sender_peer_id:
+				var cand_pid: int = int(p.get("id", -1))
+				if not bool(p.get("bankrupt", false)) or is_player_spectator(cand_pid):
+					sender_pid = cand_pid
+					break
+		if sender_pid < 0 or not _can_player_send_tactical_ping(sender_pid):
 			return
 		var t_idx: int = int(params.get("tile_idx", -1))
 		var clean_type: String = str(params.get("ping_type", "")).strip_edges().to_lower()
@@ -6403,6 +6658,7 @@ func _format_public_player_name(player: Dictionary) -> String:
 	return raw_name
 
 func _init_match_stats() -> void:
+	_spectator_players.clear()
 	_match_stats.clear()
 	_net_worth_history.clear()
 	_team_net_worth_history.clear()
@@ -6769,8 +7025,7 @@ func send_tactical_ping(tile_idx: int, ping_type: String, explicit_sender_id: in
 
 	if _is_network_client() and explicit_sender_id < 0:
 		var local_pid: int = _get_local_player_id()
-		var local_p: Dictionary = _get_player_by_id(local_pid)
-		if local_p.is_empty() or bool(local_p.get("bankrupt", false)) or get_player_team_id(local_pid) < 0:
+		if not _can_player_send_tactical_ping(local_pid):
 			return false
 		network.send_tactical_ping_action(tile_idx, clean_type)
 		network.emit_local_tactical_ping(local_pid, tile_idx, clean_type)
@@ -6782,7 +7037,12 @@ func send_tactical_ping(tile_idx: int, ping_type: String, explicit_sender_id: in
 	elif _is_online_match():
 		sender_pid = _get_local_player_id()
 	else:
-		if current_player_index >= 0 and current_player_index < players.size():
+		if is_local_player_spectator():
+			var spec_pid: int = _get_local_spectator_player_id()
+			if not _can_player_send_tactical_ping(spec_pid):
+				return false
+			sender_pid = spec_pid
+		if sender_pid < 0 and current_player_index >= 0 and current_player_index < players.size():
 			var cur_p: Dictionary = players[current_player_index]
 			if not bool(cur_p.get("bankrupt", false)):
 				sender_pid = int(cur_p.get("id", -1))
@@ -6795,10 +7055,7 @@ func send_tactical_ping(tile_idx: int, ping_type: String, explicit_sender_id: in
 	return _dispatch_tactical_ping_authoritative(sender_pid, tile_idx, clean_type)
 
 func _dispatch_tactical_ping_authoritative(sender_pid: int, tile_idx: int, clean_type: String) -> bool:
-	if not is_team_mode():
-		return false
-	var sender_p: Dictionary = _get_player_by_id(sender_pid)
-	if sender_p.is_empty() or bool(sender_p.get("bankrupt", false)):
+	if not _can_player_send_tactical_ping(sender_pid):
 		return false
 	var sender_team_id: int = get_player_team_id(sender_pid)
 	if sender_team_id < 0:
@@ -6825,16 +7082,23 @@ func _dispatch_tactical_ping_authoritative(sender_pid: int, tile_idx: int, clean
 
 	var teams_map: Dictionary[int, int] = _build_player_teams_map()
 	var allied_remote_peers: Array[int] = []
+	var allowed_team_peers: Array[int] = []
 	var deliver_to_local: bool = false
 	for p: Dictionary in players:
 		var pid: int = int(p.get("id", -1))
-		if int(teams_map.get(pid, -1)) != sender_team_id or bool(p.get("bankrupt", false)):
+		if int(teams_map.get(pid, -1)) != sender_team_id:
+			continue
+		var p_eligible: bool = (not bool(p.get("bankrupt", false))) or is_player_spectator(pid)
+		if not p_eligible:
 			continue
 		if not bool(p.get("is_bot", false)):
 			var p_peer: int = int(p.get("peer_id", 0))
 			if _is_online_match():
-				if p_peer >= 2 and pid != sender_pid and not (p_peer in allied_remote_peers):
-					allied_remote_peers.append(p_peer)
+				if p_peer >= 2:
+					if not (p_peer in allowed_team_peers):
+						allowed_team_peers.append(p_peer)
+					if pid != sender_pid and not (p_peer in allied_remote_peers):
+						allied_remote_peers.append(p_peer)
 				if p_peer == 1:
 					deliver_to_local = true
 			else:
@@ -6843,7 +7107,7 @@ func _dispatch_tactical_ping_authoritative(sender_pid: int, tile_idx: int, clean
 		deliver_to_local = true
 
 	if _is_online_match() and network != null:
-		network.send_tactical_ping_to_peers(allied_remote_peers, _active_net_session_id, sender_pid, tile_idx, clean_type)
+		network.send_tactical_ping_to_peers(allied_remote_peers, _active_net_session_id, sender_pid, tile_idx, clean_type, allowed_team_peers)
 		if deliver_to_local:
 			network.emit_local_tactical_ping(sender_pid, tile_idx, clean_type)
 	else:
@@ -6973,7 +7237,8 @@ func save_local_autosave() -> bool:
 		"last_creditor_id": _last_creditor_id,
 		"has_extra_roll": _has_extra_roll,
 		"last_dice_sum": _last_dice_sum,
-		"pending_rent_charge": _pending_rent_charge.duplicate(true)
+		"pending_rent_charge": _pending_rent_charge.duplicate(true),
+		"spectator_players": _spectator_players.duplicate()
 	}
 	var f: FileAccess = FileAccess.open(autosave_file_path, FileAccess.WRITE)
 	if f == null:
@@ -7185,6 +7450,13 @@ func resume_local_autosave() -> bool:
 		_pending_rent_charge = (raw_prc as Dictionary).duplicate(true)
 	else:
 		_pending_rent_charge.clear()
+	_spectator_players.clear()
+	var raw_specs: Variant = data.get("spectator_players", [])
+	if raw_specs is Array:
+		for sp_v: Variant in (raw_specs as Array):
+			var sp_id: int = int(sp_v)
+			if sp_id >= 0 and not (sp_id in _spectator_players):
+				_spectator_players.append(sp_id)
 
 	_match_active = true
 	_match_session_token += 1

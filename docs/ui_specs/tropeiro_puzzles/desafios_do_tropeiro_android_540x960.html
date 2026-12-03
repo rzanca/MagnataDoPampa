@@ -1,0 +1,239 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Desafios do Tropeiro — Android</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#D4A017',
+        'on-primary': '#1A1412',
+        'primary-hover': '#E5B32B',
+        'secondary': '#8A1C14',
+        'on-secondary': '#EAEAEA',
+        'surface': '#132519',
+        'on-surface': '#EAEAEA',
+        'surface-dim': '#1A1412',
+        'surface-container-low': '#1E2D22',
+        'surface-container': '#24201E',
+        'surface-container-high': '#223428',
+        'on-surface-variant': '#B6CCBA',
+        'outline': '#3A4D3E',
+        'outline-variant': '#4F6354',
+        'faction-farrapos': '#2D6A4F',
+        'faction-maragatos': '#8A1C14',
+        'faction-chimangos': '#2B5B84',
+        'success': '#2D6A4F',
+        'on-success': '#EAEAEA',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'balance-fair': '#2E7D32',
+        'balance-warn': '#F57F17',
+        'balance-blocked': '#B71C1C',
+        'ping-focus': '#1E88E5',
+        'chart-grid': '#2A3A2F',
+        'spectator-frame': '#1E3A5F',
+        'oracle-accent': '#4A2840',
+        'copper-mission': '#A65B32',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '10px',
+        'sheet': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Yrsa"', 'sans-serif'],
+        'headline': ['"Yrsa"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;600;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;family=Yrsa:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+  </style>
+</head>
+<body class="bg-surface-dim text-on-surface antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- CABEÇALHO DE MISSÃO E FILA DE DADOS (0 a 140px) -->
+    <header class="w-full bg-surface-dim border-b-2 border-copper-mission px-4 py-2.5 flex flex-col gap-2.5 z-20">
+      <!-- Faixa Superior (0 a 60px) -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-col gap-1 min-w-0">
+          <h1 class="font-headline text-title-lg text-on-surface truncate">Desafio #03: O Cerco de Bagé</h1>
+          <span class="px-2.5 py-0.5 rounded-sm bg-copper-mission text-on-error inline-flex items-center gap-1.5 font-body text-label-sm self-start">
+            <span class="material-symbols-outlined text-sm">hourglass_top</span>
+            <span id="mob-turns">2 Turnos Restantes</span>
+          </span>
+        </div>
+        <!-- Botão circular de Reiniciar Cenário (56x56px) -->
+        <button type="button" onclick="resetMobPuzzle()" aria-label="Reiniciar Cenário" class="w-14 h-14 rounded-full bg-surface-container border-2 border-copper-mission text-primary flex items-center justify-center shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-2xl">refresh</span>
+        </button>
+      </div>
+
+      <!-- Fila Visível de Dados Determinísticos (60 a 140px) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div class="px-2.5 py-1.5 rounded bg-surface-container-high border-2 border-primary inline-flex items-center gap-1.5 shrink-0">
+          <span class="font-mono text-label-sm text-primary">Próximo:</span>
+          <span class="material-symbols-outlined text-primary text-base">casino</span>
+          <span class="font-mono text-mono-sm text-on-surface tabular-nums">3+4 = 7</span>
+        </div>
+        <span class="material-symbols-outlined text-on-surface-variant text-base shrink-0">arrow_forward</span>
+        <div class="px-2.5 py-1.5 rounded bg-surface-container border border-outline inline-flex items-center gap-1.5 shrink-0">
+          <span class="font-mono text-label-sm text-on-surface-variant">Depois:</span>
+          <span class="material-symbols-outlined text-copper-mission text-base">casino</span>
+          <span class="font-mono text-mono-sm text-on-surface tabular-nums">5+5 = 10 (Dupla)</span>
+        </div>
+        <span class="material-symbols-outlined text-on-surface-variant text-base shrink-0">arrow_forward</span>
+        <span class="px-2 py-1.5 rounded bg-surface-container-low border border-outline font-mono text-label-sm text-on-surface-variant shrink-0">Fim</span>
+      </div>
+    </header>
+
+    <!-- ÁREA DO TABULEIRO 3D/2D (140 a 680px) -->
+    <main class="relative flex-1 px-4 py-4 flex flex-col justify-between gap-3 overflow-hidden">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrBaKbElip8LuSalTfOQrH3DQzIe0wfShoo8MAMAVjI4fjuwOYF_rrqhAThDw8WDNr3UxVcbhlJ-MPHleLihseJ-qIH5Lj86x4obgUN3lg6ewlDa9nNE4q-2c09GIj5IIOFFTGDdicV_gCb0BhzZqcLrNYcDcfDhntQtZDx8-5Ajj-FESZT7oXQQzgXR0lTQoIQyBoYgCeg_5b22DGjwTWHRH2-vW4qBdYAG5fYR0CxXPBU3DNOODagMzq6s" alt aria-hidden="true" class="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none">
+
+      <div class="relative z-10 px-3 py-2 rounded bg-surface-container border border-outline flex items-center justify-between">
+        <span class="font-body text-body-sm text-on-surface-variant">Caixa: <strong id="mob-cash" class="font-mono text-primary tabular-nums">P$ 420</strong></span>
+        <span class="px-2 py-0.5 rounded-sm bg-secondary text-on-secondary font-mono text-mono-sm tabular-nums">Meta Dívida: P$ 850</span>
+      </div>
+
+      <!-- Casas Críticas do Puzzle -->
+      <section class="relative z-10 grid grid-cols-2 gap-3 my-auto">
+        <article class="p-3.5 rounded bg-surface-container-low border border-outline flex flex-col gap-1.5">
+          <div class="w-full h-2 rounded-sm bg-copper-mission"></div>
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-headline text-title-lg text-on-surface">Dom Pedrito</span>
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBUPQUe9CS_yZmznBA9my-gGS-wUHljgZS6F6tbTKRtWTdW446Jt-KL94XHNB5R3LHNfIfGWNh42r94kn3q4kFSGb6ZDnLsJqctzo1gnTWXmftwIoH3xI04djgcbKHvSKN9mhKJsKWWwjqrXtuD9A2JT71PvZylf9B-y2736puKxxQLTn7k1JAESQQYM1L-FPcK2UBiKmUw4tK3gU_q723XR2rGVDllibKaAmTHEuXqEBy6kQ" alt="Peão" class="w-7 h-7 rounded-full border-2 border-primary object-cover">
+          </div>
+          <span class="font-mono text-mono-sm text-on-surface-variant">Posição Atual</span>
+        </article>
+
+        <article class="p-3.5 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-1.5">
+          <span class="font-mono text-label-sm text-primary">Alvo Ouro · 3+4=7</span>
+          <span class="font-headline text-title-lg text-on-surface">Bagé</span>
+          <span class="font-mono text-mono-sm text-primary tabular-nums">Manter Grupo Ouro</span>
+        </article>
+
+        <article class="p-3.5 rounded bg-surface-container border-2 border-secondary flex flex-col gap-1.5">
+          <span class="px-2 py-0.5 rounded-sm bg-secondary text-on-secondary font-mono text-label-sm self-start">Zona de Risco</span>
+          <span class="font-headline text-title-lg text-on-surface">Pelotas</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">Pedágio -P$ 480</span>
+        </article>
+
+        <article class="p-3.5 rounded bg-surface-container-high border-2 border-primary flex flex-col gap-1.5">
+          <span class="font-mono text-label-sm text-primary">Bônus · 5+5=10</span>
+          <span class="font-headline text-title-lg text-on-surface">Estância Central</span>
+          <span class="font-mono text-mono-sm text-primary tabular-nums">Carga +P$ 220</span>
+        </article>
+      </section>
+    </main>
+
+    <!-- PAINEL INFERIOR DE OBJETIVOS E AÇÕES (680 a 960px — ZERO ATALHOS DE TECLADO) -->
+    <footer class="w-full bg-surface-dim border-t-2 border-copper-mission px-4 py-3 flex flex-col gap-3 z-20">
+
+      <!-- Card de Objetivos (min-h-30 / ~120px) -->
+      <section class="p-3 rounded-md bg-surface-container border border-outline flex flex-col gap-2">
+        <div id="mob-goal-debt" class="p-2.5 rounded-sm bg-balance-fair text-on-error flex items-center gap-2">
+          <span class="material-symbols-outlined text-lg shrink-0">check_circle</span>
+          <span class="font-body text-body-sm">Quitar dívida de P$ 850 sem falir.</span>
+        </div>
+        <div class="p-2.5 rounded-sm bg-surface-container-low border border-outline flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-lg shrink-0">radio_button_unchecked</span>
+          <span class="font-body text-body-sm text-on-surface">Manter posse de pelo menos 1 lote do Grupo Ouro.</span>
+        </div>
+      </section>
+
+      <!-- Barra de Ação de Puzzle (altura 72px para botões) -->
+      <div class="flex items-center gap-2.5">
+        <button type="button" onclick="execMobTurn()" class="min-h-18 flex-1 px-3 py-3 rounded bg-primary text-on-primary font-body text-label-md cursor-pointer">
+          EXECUTAR JOGADA
+        </button>
+        <button type="button" onclick="mobMortgage()" class="min-h-18 w-30 px-2.5 py-2 rounded bg-surface-container-low border-2 border-copper-mission text-on-surface font-body text-label-sm text-center cursor-pointer">
+          ABRIR GESTÃO / HIPOTECA
+        </button>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    let mobCash = 420;
+    let mobTurns = 2;
+    function execMobTurn() {
+      if (mobTurns <= 0) return;
+      mobTurns -= 1;
+      mobCash += 220;
+      document.getElementById('mob-turns').textContent = mobTurns + (mobTurns === 1 ? ' Turno Restante' : ' Turnos Restantes');
+      document.getElementById('mob-cash').textContent = 'P$ ' + mobCash;
+    }
+    function mobMortgage() {
+      mobCash += 260;
+      document.getElementById('mob-cash').textContent = 'P$ ' + mobCash;
+    }
+    function resetMobPuzzle() {
+      mobCash = 420;
+      mobTurns = 2;
+      document.getElementById('mob-turns').textContent = '2 Turnos Restantes';
+      document.getElementById('mob-cash').textContent = 'P$ 420';
+    }
+  </script>
+
+
+</body></html>

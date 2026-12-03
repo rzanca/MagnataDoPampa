@@ -39,6 +39,8 @@ signal reaction_selected(reaction_id: String)
 signal tactical_ping_requested(tile_idx: int, ping_type: String)
 signal use_passe_porteira_pressed
 signal pay_pending_rent_pressed
+signal spectator_camera_focus_requested(player_id: int)
+signal spectator_leave_requested
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.gd")
@@ -496,6 +498,58 @@ var _cached_is_dynamic_mode: bool = false
 var _cached_can_use_passe_porteira: bool = false
 var _cached_pending_rent: Dictionary = {}
 var _cached_passes_by_pid: Dictionary[int, int] = {}
+var _cached_player_teams_by_pid: Dictionary[int, int] = {}
+var _cached_spectators: Array[int] = []
+var _cached_is_local_spectator: bool = false
+var _cached_spectator_team_name: String = ""
+var _cached_spectator_allies: Array[Dictionary] = []
+var _cached_turn_state: int = 0
+var _cached_active_turn_pid: int = -1
+var _cached_turn_round: int = 1
+var _cached_current_tile_index: int = 0
+var _cached_current_tile_type: String = ""
+var _cached_current_tile_owner_id: int = -1
+var _cached_current_tile_name: String = ""
+var _cached_active_turn_name: String = ""
+var _cached_match_active: bool = true
+
+# Modo Espectador + Oráculo do Pampa
+var _spectator_banner: PanelContainer = null
+var _spectator_badge_label: Label = null
+var _spectator_hint_label: Label = null
+var _spectator_cam_row: HBoxContainer = null
+var _spectator_cam_buttons: Array[Button] = []
+var _spectator_free_cam_btn: Button = null
+var _spectator_2d_btn: Button = null
+var _spectator_leave_btn: Button = null
+var _spectator_focused_pid: int = -1
+var _spectator_bottom_dock: PanelContainer = null
+var _oracle_panel: PanelContainer = null
+var _oracle_score_label: Label = null
+var _oracle_prompt_label: Label = null
+var _oracle_status_label: Label = null
+var _oracle_choice_buttons: Dictionary[String, Button] = {}
+var _spectator_ping_dock: PanelContainer = null
+var _spectator_ping_buttons: Dictionary[String, Button] = {}
+var _oracle_toast_panel: PanelContainer = null
+var _oracle_toast_label: Label = null
+var _oracle_toast_tween: Tween = null
+var _deed_readonly_badge: PanelContainer = null
+var _deed_is_read_only_spectator: bool = false
+var _deed_can_spectator_ping: bool = false
+var _oracle_points: int = 0
+var _oracle_hits: int = 0
+var _oracle_guesses: int = 0
+var _oracle_round_key: String = ""
+var _oracle_guessed_key: String = ""
+var _oracle_resolved_key: String = ""
+var _oracle_selected_choice: String = ""
+var _oracle_open_for_guess: bool = false
+var _oracle_target_pid: int = -1
+var _oracle_target_name: String = ""
+var _oracle_target_team_id: int = -1
+var _oracle_last_feedback: String = ""
+
 var _last_board_rect: Rect2 = Rect2(18.0, 18.0, 1418.0, 1044.0)
 var _last_layout_vp_size: Vector2 = Vector2.ZERO
 
@@ -506,6 +560,9 @@ func _is_mobile_deed_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _is_mobile_victory_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+
+func _is_mobile_spectator_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _resolve_platform_profile() -> RefCounted:
@@ -545,12 +602,38 @@ func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
 	_cached_is_team_mode = bool(snapshot.get("is_team_mode", false))
 	_cached_is_dynamic_mode = bool(snapshot.get("is_dynamic_mode", false))
 	_cached_can_use_passe_porteira = bool(snapshot.get("can_use_passe_porteira", false))
+	_cached_turn_state = int(snapshot.get("state", 0))
+	_cached_active_turn_pid = int(snapshot.get("current_player_id", -1))
+	_cached_turn_round = maxi(1, int(snapshot.get("current_round", 1)))
+	_cached_match_active = bool(snapshot.get("match_active", true))
+	_cached_is_local_spectator = bool(snapshot.get("is_local_spectator", false))
+	_cached_spectator_team_name = str(snapshot.get("spectator_team_name", "")).strip_edges()
+	_cached_current_tile_index = int(snapshot.get("current_tile_index", 0))
+	_cached_current_tile_type = str(snapshot.get("current_tile_type", "")).strip_edges()
+	_cached_current_tile_owner_id = int(snapshot.get("current_tile_owner_id", -1))
+	_cached_current_tile_name = str(snapshot.get("current_tile_name", "")).strip_edges()
+
+	_cached_spectators.clear()
+	var raw_specs: Variant = snapshot.get("spectators", [])
+	if raw_specs is Array:
+		for sp_var: Variant in (raw_specs as Array):
+			_cached_spectators.append(int(sp_var))
+
+	_cached_spectator_allies.clear()
+	var raw_allies: Variant = snapshot.get("spectator_allies", [])
+	if raw_allies is Array:
+		for ally_var: Variant in (raw_allies as Array):
+			if ally_var is Dictionary:
+				_cached_spectator_allies.append((ally_var as Dictionary).duplicate(true))
+
 	var raw_pr: Variant = snapshot.get("pending_rent", {})
 	if raw_pr is Dictionary:
 		_cached_pending_rent = (raw_pr as Dictionary).duplicate(true)
 	else:
 		_cached_pending_rent.clear()
 	_cached_passes_by_pid.clear()
+	_cached_player_teams_by_pid.clear()
+	_cached_active_turn_name = ""
 	var raw_players: Variant = snapshot.get("players", [])
 	if raw_players is Array:
 		for p_var: Variant in (raw_players as Array):
@@ -559,6 +642,18 @@ func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
 				var p_id: int = int(p_dict.get("id", -1))
 				if p_id >= 0:
 					_cached_passes_by_pid[p_id] = maxi(0, int(p_dict.get("passes_porteira", 0)))
+					_cached_player_teams_by_pid[p_id] = int(p_dict.get("team_id", -1))
+					if p_id == _cached_active_turn_pid:
+						_cached_active_turn_name = str(p_dict.get("name", "Estanceiro"))
+	if _cached_active_turn_name == "":
+		_cached_active_turn_name = str(snapshot.get("current_player_name", "")).strip_edges()
+	if _cached_active_turn_name == "" and _cached_active_turn_pid >= 0:
+		var fallback_p: Dictionary = _find_cached_player_by_id(_cached_active_turn_pid)
+		if not fallback_p.is_empty():
+			_cached_active_turn_name = str(fallback_p.get("name", "Estanceiro"))
+	if _cached_active_turn_name == "":
+		_cached_active_turn_name = "Estanceiro"
+
 	var raw_fds: Variant = snapshot.get("fim_de_safra", {})
 	if raw_fds is Dictionary:
 		_cached_fim_de_safra = (raw_fds as Dictionary).duplicate(true)
@@ -566,8 +661,20 @@ func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
 		_cached_fim_de_safra = {}
 	_refresh_fim_de_safra_banner()
 	if _tactical_ping_panel != null:
-		_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
+		if _deed_is_read_only_spectator:
+			_tactical_ping_panel.visible = _deed_can_spectator_ping and _deed_open_tile_idx >= 0
+		else:
+			_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
 	_refresh_passe_porteira_prompt()
+	_process_oracle_turn_sync()
+	_refresh_spectator_hud()
+	if _cached_is_local_spectator:
+		if _human_dock_vbox != null:
+			_human_dock_vbox.visible = false
+		if _bot_banner != null:
+			_bot_banner.visible = false
+		if _dock_card != null:
+			_dock_card.visible = false
 
 func _get_player_passes_count(player_id: int) -> int:
 	if player_id < 0:
@@ -947,6 +1054,31 @@ func _input(event: InputEvent) -> void:
 						if deed_vp_focus != null:
 							deed_vp_focus.set_input_as_handled()
 						return
+		if _cached_is_local_spectator and not _is_mobile_spectator_ui() and not has_blocking_modal_open():
+			var spec_vp_focus: Viewport = get_viewport()
+			var spec_focus_ctrl: Control = spec_vp_focus.gui_get_focus_owner() if spec_vp_focus != null else null
+			var spec_typing: bool = spec_focus_ctrl != null and spec_focus_ctrl.is_visible_in_tree() and (spec_focus_ctrl is LineEdit or spec_focus_ctrl is TextEdit)
+			if not spec_typing:
+				if key_event.keycode == KEY_1 or key_event.keycode == KEY_KP_1:
+					submit_oracle_guess("rival")
+					if spec_vp_focus != null:
+						spec_vp_focus.set_input_as_handled()
+					return
+				if key_event.keycode == KEY_2 or key_event.keycode == KEY_KP_2:
+					submit_oracle_guess("friendly_neutral")
+					if spec_vp_focus != null:
+						spec_vp_focus.set_input_as_handled()
+					return
+				if key_event.keycode == KEY_3 or key_event.keycode == KEY_KP_3:
+					submit_oracle_guess("chance_jail")
+					if spec_vp_focus != null:
+						spec_vp_focus.set_input_as_handled()
+					return
+				if key_event.keycode == KEY_ESCAPE:
+					_cycle_spectator_camera()
+					if spec_vp_focus != null:
+						spec_vp_focus.set_input_as_handled()
+					return
 		if key_event.keycode == KEY_ESCAPE:
 			if try_close_top_modal():
 				get_viewport().set_input_as_handled()
@@ -1110,6 +1242,7 @@ func _update_responsive_layout() -> void:
 	_layout_event_toast()
 	_layout_fim_de_safra_banner()
 	_layout_passe_porteira_prompt()
+	_layout_spectator_hud()
 
 	board_layout_updated.emit(_last_board_rect)
 
@@ -1362,6 +1495,664 @@ func _on_network_tactical_ping_received(sender_player_id: int, tile_idx: int, pi
 		if _tactical_ping_toast_panel != null:
 			_tactical_ping_toast_panel.visible = false
 	)
+
+# --- Modo Espectador & Oráculo do Pampa ---
+
+func _get_oracle_choice_specs() -> Array[Dictionary]:
+	var is_mobile: bool = _is_mobile_spectator_ui()
+	return [
+		{
+			"id": "rival",
+			"label": "Lote Rival" if is_mobile else "[1] Lote Rival"
+		},
+		{
+			"id": "friendly_neutral",
+			"label": "Lote Amigo/Neutro" if is_mobile else "[2] Lote Amigo/Neutro"
+		},
+		{
+			"id": "chance_jail",
+			"label": "Sorte/Xadrez" if is_mobile else "[3] Sorte/Xadrez"
+		}
+	]
+
+func _get_spectator_ping_specs() -> Array[Dictionary]:
+	return [
+		{"id": "block", "label": "Bloqueie!", "bg": "#8A1C14", "hover": "#A6261C", "pressed": "#6E150F", "border": "#D4A017", "fg": Color("#FFF5F2"), "primary": true},
+		{"id": "buy", "label": "Compre!", "bg": "#1B3B2A", "hover": "#255039", "pressed": "#142B1F", "border": "#D4A017", "fg": Color("#FFEAA3"), "primary": false},
+		{"id": "save", "label": "Economize!", "bg": "#1A1412", "hover": "#2B211E", "pressed": "#120E0D", "border": "#52B788", "fg": Color("#D8FFE8"), "primary": false},
+		{"id": "focus", "label": "Foco!", "bg": "#1E88E5", "hover": "#2F98F2", "pressed": "#166BB8", "border": "#D4A017", "fg": Color("#FFFFFF"), "primary": false}
+	]
+
+func _ensure_spectator_hud() -> void:
+	if _hud_root == null or _spectator_banner != null:
+		return
+	var is_mobile: bool = _is_mobile_spectator_ui()
+
+	# 1. Banner Superior Azul Escuro (#162A42 / #132236, borda #D4A017)
+	_spectator_banner = PanelContainer.new()
+	_spectator_banner.name = "SpectatorBanner"
+	_spectator_banner.visible = false
+	_spectator_banner.z_index = 45
+	_spectator_banner.mouse_filter = Control.MOUSE_FILTER_STOP
+	var banner_style: StyleBoxFlat = _make_panel_style("#162A42", "#D4A017", 10, 2)
+	banner_style.content_margin_left = 10.0 if is_mobile else 14.0
+	banner_style.content_margin_right = 10.0 if is_mobile else 14.0
+	banner_style.content_margin_top = 8.0
+	banner_style.content_margin_bottom = 8.0
+	banner_style.shadow_size = 12
+	banner_style.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
+	_spectator_banner.add_theme_stylebox_override("panel", banner_style)
+	_hud_root.add_child(_spectator_banner)
+
+	var banner_vbox: VBoxContainer = VBoxContainer.new()
+	banner_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner_vbox.add_theme_constant_override("separation", 8 if is_mobile else 6)
+	_spectator_banner.add_child(banner_vbox)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_theme_constant_override("separation", 8)
+	banner_vbox.add_child(top_row)
+
+	var badge_pill: PanelContainer = PanelContainer.new()
+	var badge_style: StyleBoxFlat = _make_panel_style("#132236", "#D4A017", 6, 1)
+	badge_style.content_margin_left = 10.0
+	badge_style.content_margin_right = 10.0
+	badge_style.content_margin_top = 4.0
+	badge_style.content_margin_bottom = 4.0
+	badge_pill.add_theme_stylebox_override("panel", badge_style)
+	top_row.add_child(badge_pill)
+
+	_spectator_badge_label = Label.new()
+	_spectator_badge_label.text = "👁 MODO ESPECTADOR"
+	if _bold_font != null:
+		_spectator_badge_label.add_theme_font_override("font", _bold_font)
+	_spectator_badge_label.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 13.0))
+	_spectator_badge_label.add_theme_color_override("font_color", Color("#F5D06F"))
+	badge_pill.add_child(_spectator_badge_label)
+
+	_spectator_hint_label = Label.new()
+	_spectator_hint_label.text = "" if is_mobile else "[ESC] Alternar Câmera"
+	_spectator_hint_label.visible = not is_mobile
+	_spectator_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spectator_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_spectator_hint_label.add_theme_font_size_override("font_size", _fs(11.5))
+	_spectator_hint_label.add_theme_color_override("font_color", Color("#B6CCBA"))
+	top_row.add_child(_spectator_hint_label)
+
+	var controls_flow: HFlowContainer = HFlowContainer.new()
+	controls_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	controls_flow.add_theme_constant_override("h_separation", 8)
+	controls_flow.add_theme_constant_override("v_separation", 6)
+	banner_vbox.add_child(controls_flow)
+
+	_spectator_cam_row = HBoxContainer.new()
+	_spectator_cam_row.add_theme_constant_override("separation", 6)
+	controls_flow.add_child(_spectator_cam_row)
+
+	var cam_btn_h: float = 40.0 if is_mobile else 34.0
+	var cam_btn_fs: int = _fs(12.0 if is_mobile else 12.0)
+
+	_spectator_free_cam_btn = Button.new()
+	_spectator_free_cam_btn.text = "Visão Livre"
+	_apply_button_theme(_spectator_free_cam_btn, "#132236", "#1D3554", "#0E1A2A", "#D4A017", Color("#EAEAEA"), false, cam_btn_h, cam_btn_fs, 8.0, true)
+	_spectator_free_cam_btn.pressed.connect(func() -> void:
+		_spectator_focused_pid = -1
+		spectator_camera_focus_requested.emit(-1)
+		_refresh_spectator_hud()
+	)
+	controls_flow.add_child(_spectator_free_cam_btn)
+
+	_spectator_2d_btn = Button.new()
+	_spectator_2d_btn.text = "2D/3D"
+	_apply_button_theme(_spectator_2d_btn, "#132236", "#1D3554", "#0E1A2A", "#4F6354", Color("#EAEAEA"), false, cam_btn_h, cam_btn_fs, 8.0, true)
+	_spectator_2d_btn.pressed.connect(func() -> void: camera_toggle_requested.emit())
+	controls_flow.add_child(_spectator_2d_btn)
+
+	_spectator_leave_btn = Button.new()
+	_spectator_leave_btn.text = "Sair"
+	_apply_button_theme(_spectator_leave_btn, "#8A1C14", "#A6261C", "#6B140E", "#D4A017", Color("#EAEAEA"), true, cam_btn_h, cam_btn_fs, 8.0, true)
+	_spectator_leave_btn.pressed.connect(func() -> void: spectator_leave_requested.emit())
+	controls_flow.add_child(_spectator_leave_btn)
+
+	# 2. Dock Inferior de Espectador (Oráculo do Pampa + Pings Rápidos)
+	_spectator_bottom_dock = PanelContainer.new()
+	_spectator_bottom_dock.name = "SpectatorBottomDock"
+	_spectator_bottom_dock.visible = false
+	_spectator_bottom_dock.z_index = 45
+	_spectator_bottom_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var empty_dock_sb: StyleBoxEmpty = StyleBoxEmpty.new()
+	_spectator_bottom_dock.add_theme_stylebox_override("panel", empty_dock_sb)
+	_hud_root.add_child(_spectator_bottom_dock)
+
+	var dock_layout: BoxContainer = VBoxContainer.new() if is_mobile else HBoxContainer.new()
+	dock_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dock_layout.add_theme_constant_override("separation", 12 if is_mobile else 14)
+	dock_layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spectator_bottom_dock.add_child(dock_layout)
+
+	# 2A. Painel Oráculo do Pampa (100% isolado de P$)
+	_oracle_panel = PanelContainer.new()
+	_oracle_panel.name = "OraclePanel"
+	_oracle_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_oracle_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var oracle_style: StyleBoxFlat = _make_panel_style("#4A2840", "#D4A017", 10, 2)
+	oracle_style.content_margin_left = 12.0
+	oracle_style.content_margin_right = 12.0
+	oracle_style.content_margin_top = 10.0
+	oracle_style.content_margin_bottom = 10.0
+	oracle_style.shadow_size = 12
+	oracle_style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	_oracle_panel.add_theme_stylebox_override("panel", oracle_style)
+	dock_layout.add_child(_oracle_panel)
+
+	var oracle_vbox: VBoxContainer = VBoxContainer.new()
+	oracle_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	oracle_vbox.add_theme_constant_override("separation", 8)
+	_oracle_panel.add_child(oracle_vbox)
+
+	var oracle_hdr_row: HBoxContainer = HBoxContainer.new()
+	oracle_hdr_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	oracle_hdr_row.add_theme_constant_override("separation", 8)
+	oracle_vbox.add_child(oracle_hdr_row)
+
+	var oracle_title_lbl: Label = Label.new()
+	oracle_title_lbl.text = "✨ Oráculo do Pampa"
+	oracle_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _bold_font != null:
+		oracle_title_lbl.add_theme_font_override("font", _bold_font)
+	oracle_title_lbl.add_theme_font_size_override("font_size", _fs(14.5))
+	oracle_title_lbl.add_theme_color_override("font_color", Color("#FFF3C4"))
+	oracle_hdr_row.add_child(oracle_title_lbl)
+
+	var score_pill: PanelContainer = PanelContainer.new()
+	var score_style: StyleBoxFlat = _make_panel_style("#1A1412", "#D4A017", 6, 1)
+	score_style.content_margin_left = 8.0
+	score_style.content_margin_right = 8.0
+	score_style.content_margin_top = 3.0
+	score_style.content_margin_bottom = 3.0
+	score_pill.add_theme_stylebox_override("panel", score_style)
+	oracle_hdr_row.add_child(score_pill)
+
+	_oracle_score_label = Label.new()
+	_oracle_score_label.text = "Pontos de Chimarrão: 0 pts"
+	if _bold_font != null:
+		_oracle_score_label.add_theme_font_override("font", _bold_font)
+	_oracle_score_label.add_theme_font_size_override("font_size", _fs(12.0))
+	_oracle_score_label.add_theme_color_override("font_color", Color("#D4A017"))
+	score_pill.add_child(_oracle_score_label)
+
+	_oracle_prompt_label = Label.new()
+	_oracle_prompt_label.text = "Aguardando próximo turno para palpite..."
+	_oracle_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_oracle_prompt_label.add_theme_font_size_override("font_size", _fs(12.5))
+	_oracle_prompt_label.add_theme_color_override("font_color", Color("#EAEAEA"))
+	oracle_vbox.add_child(_oracle_prompt_label)
+
+	var oracle_btn_grid: GridContainer = GridContainer.new()
+	oracle_btn_grid.columns = 3
+	oracle_btn_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	oracle_btn_grid.add_theme_constant_override("h_separation", 12 if is_mobile else 10)
+	oracle_btn_grid.add_theme_constant_override("v_separation", 12 if is_mobile else 8)
+	oracle_vbox.add_child(oracle_btn_grid)
+
+	_oracle_choice_buttons.clear()
+	var oracle_btn_h: float = 48.0 if is_mobile else 42.0
+	var oracle_btn_fs: int = _fs(11.5 if is_mobile else 12.0)
+	for spec: Dictionary in _get_oracle_choice_specs():
+		var c_id: String = str(spec["id"])
+		var c_btn: Button = Button.new()
+		c_btn.text = str(spec["label"])
+		c_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c_btn.clip_text = true
+		_apply_button_theme(c_btn, "#1A1412", "#2C221F", "#120E0D", "#4F6354", Color("#EAEAEA"), false, oracle_btn_h, oracle_btn_fs, 8.0, true)
+		c_btn.custom_minimum_size = Vector2(0.0, oracle_btn_h)
+		c_btn.pressed.connect(func() -> void: submit_oracle_guess(c_id))
+		oracle_btn_grid.add_child(c_btn)
+		_oracle_choice_buttons[c_id] = c_btn
+
+	_oracle_status_label = Label.new()
+	_oracle_status_label.text = ""
+	_oracle_status_label.visible = false
+	_oracle_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_oracle_status_label.add_theme_font_size_override("font_size", _fs(11.5))
+	_oracle_status_label.add_theme_color_override("font_color", Color("#F5D06F"))
+	oracle_vbox.add_child(_oracle_status_label)
+
+	# 2B. Dock de Pings Rápidos (modo Times com aliados vivos)
+	_spectator_ping_dock = PanelContainer.new()
+	_spectator_ping_dock.name = "SpectatorPingDock"
+	_spectator_ping_dock.visible = false
+	_spectator_ping_dock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spectator_ping_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	var ping_dock_style: StyleBoxFlat = _make_panel_style("#132236", "#D4A017", 10, 2)
+	ping_dock_style.content_margin_left = 12.0
+	ping_dock_style.content_margin_right = 12.0
+	ping_dock_style.content_margin_top = 10.0
+	ping_dock_style.content_margin_bottom = 10.0
+	ping_dock_style.shadow_size = 12
+	ping_dock_style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	_spectator_ping_dock.add_theme_stylebox_override("panel", ping_dock_style)
+	dock_layout.add_child(_spectator_ping_dock)
+
+	var ping_dock_vbox: VBoxContainer = VBoxContainer.new()
+	ping_dock_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ping_dock_vbox.add_theme_constant_override("separation", 8)
+	_spectator_ping_dock.add_child(ping_dock_vbox)
+
+	var ping_dock_title: Label = Label.new()
+	ping_dock_title.text = "Pings Táticos da Equipe"
+	if _bold_font != null:
+		ping_dock_title.add_theme_font_override("font", _bold_font)
+	ping_dock_title.add_theme_font_size_override("font_size", _fs(13.0))
+	ping_dock_title.add_theme_color_override("font_color", Color("#F5D06F"))
+	ping_dock_vbox.add_child(ping_dock_title)
+
+	var ping_dock_grid: GridContainer = GridContainer.new()
+	ping_dock_grid.columns = 4 if is_mobile else 2
+	ping_dock_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ping_dock_grid.add_theme_constant_override("h_separation", 12 if is_mobile else 10)
+	ping_dock_grid.add_theme_constant_override("v_separation", 12 if is_mobile else 8)
+	ping_dock_vbox.add_child(ping_dock_grid)
+
+	_spectator_ping_buttons.clear()
+	var sp_ping_h: float = 48.0 if is_mobile else 42.0
+	var sp_ping_fs: int = _fs(11.5 if is_mobile else 12.0)
+	for p_spec: Dictionary in _get_spectator_ping_specs():
+		var p_id: String = str(p_spec["id"])
+		var p_btn: Button = Button.new()
+		p_btn.text = str(p_spec["label"])
+		p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		p_btn.clip_text = true
+		_apply_button_theme(
+			p_btn,
+			str(p_spec["bg"]),
+			str(p_spec["hover"]),
+			str(p_spec["pressed"]),
+			str(p_spec["border"]),
+			p_spec["fg"] as Color,
+			bool(p_spec["primary"]),
+			sp_ping_h,
+			sp_ping_fs,
+			8.0,
+			true
+		)
+		p_btn.custom_minimum_size = Vector2(0.0, sp_ping_h)
+		p_btn.pressed.connect(func() -> void: _emit_spectator_quick_ping(p_id))
+		ping_dock_grid.add_child(p_btn)
+		_spectator_ping_buttons[p_id] = p_btn
+
+	# 3. Toast Efêmero Exclusivo do Oráculo
+	_oracle_toast_panel = PanelContainer.new()
+	_oracle_toast_panel.name = "OracleToast"
+	_oracle_toast_panel.visible = false
+	_oracle_toast_panel.z_index = 62
+	_oracle_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ot_style: StyleBoxFlat = _make_panel_style("#4A2840", "#D4A017", 10, 2)
+	ot_style.content_margin_left = 14.0
+	ot_style.content_margin_right = 14.0
+	ot_style.content_margin_top = 8.0
+	ot_style.content_margin_bottom = 8.0
+	ot_style.shadow_size = 12
+	ot_style.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
+	_oracle_toast_panel.add_theme_stylebox_override("panel", ot_style)
+	_hud_root.add_child(_oracle_toast_panel)
+
+	_oracle_toast_label = Label.new()
+	_oracle_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_oracle_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_oracle_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _bold_font != null:
+		_oracle_toast_label.add_theme_font_override("font", _bold_font)
+	_oracle_toast_label.add_theme_font_size_override("font_size", _fs(13.5))
+	_oracle_toast_label.add_theme_color_override("font_color", Color("#FFF3C4"))
+	_oracle_toast_panel.add_child(_oracle_toast_label)
+
+func _layout_spectator_hud() -> void:
+	if _spectator_banner == null or _spectator_bottom_dock == null:
+		return
+	var vp_size: Vector2 = _get_effective_viewport_size()
+	if vp_size.x < 320.0 or vp_size.y < 240.0:
+		return
+	var is_mobile: bool = _is_mobile_spectator_ui()
+
+	if is_mobile:
+		var pad: float = 8.0
+		var dock_w: float = maxf(300.0, vp_size.x - pad * 2.0)
+		_spectator_banner.position = Vector2(pad, pad)
+		_spectator_banner.custom_minimum_size = Vector2(dock_w, 0.0)
+		_spectator_banner.size = Vector2(dock_w, 0.0)
+		_spectator_banner.reset_size()
+
+		_spectator_bottom_dock.custom_minimum_size = Vector2(dock_w, 0.0)
+		_spectator_bottom_dock.size = Vector2(dock_w, 0.0)
+		_spectator_bottom_dock.reset_size()
+		var b_h: float = maxf(_spectator_bottom_dock.size.y, _spectator_bottom_dock.get_combined_minimum_size().y)
+		_spectator_bottom_dock.position = Vector2(pad, maxf(pad, vp_size.y - pad - b_h))
+	else:
+		var board_x: float = _last_board_rect.position.x
+		var board_y: float = _last_board_rect.position.y
+		var board_w: float = maxf(360.0, _last_board_rect.size.x)
+		var board_h: float = maxf(300.0, _last_board_rect.size.y)
+
+		_spectator_banner.position = Vector2(board_x, board_y)
+		_spectator_banner.custom_minimum_size = Vector2(board_w, 0.0)
+		_spectator_banner.size = Vector2(board_w, 0.0)
+		_spectator_banner.reset_size()
+
+		_spectator_bottom_dock.custom_minimum_size = Vector2(board_w, 0.0)
+		_spectator_bottom_dock.size = Vector2(board_w, 0.0)
+		_spectator_bottom_dock.reset_size()
+		var d_h: float = maxf(_spectator_bottom_dock.size.y, _spectator_bottom_dock.get_combined_minimum_size().y)
+		_spectator_bottom_dock.position = Vector2(board_x, board_y + board_h - d_h)
+
+	if _oracle_toast_panel != null:
+		var toast_w: float = clampf(vp_size.x * 0.86, 260.0, 480.0) if is_mobile else clampf(_last_board_rect.size.x * 0.44, 320.0, 500.0)
+		if _oracle_toast_label != null:
+			_oracle_toast_label.custom_minimum_size = Vector2(maxf(200.0, toast_w - 28.0), 0.0)
+		_oracle_toast_panel.custom_minimum_size = Vector2(toast_w, 0.0)
+		_oracle_toast_panel.size = Vector2(toast_w, 0.0)
+		_oracle_toast_panel.reset_size()
+		var t_x: float = (vp_size.x - _oracle_toast_panel.size.x) * 0.5 if is_mobile else (_last_board_rect.position.x + (_last_board_rect.size.x - _oracle_toast_panel.size.x) * 0.5)
+		var t_y: float = _spectator_banner.position.y + _spectator_banner.size.y + 10.0
+		_oracle_toast_panel.position = Vector2(t_x, t_y)
+
+func _refresh_spectator_hud() -> void:
+	var show_spec: bool = _cached_is_local_spectator and _cached_match_active
+	if not show_spec:
+		if _spectator_banner != null:
+			_spectator_banner.visible = false
+		if _spectator_bottom_dock != null:
+			_spectator_bottom_dock.visible = false
+		if _oracle_panel != null:
+			_oracle_panel.visible = false
+		if _spectator_ping_dock != null:
+			_spectator_ping_dock.visible = false
+		return
+
+	_ensure_spectator_hud()
+	if _spectator_banner == null or _spectator_bottom_dock == null:
+		return
+
+	var is_mobile: bool = _is_mobile_spectator_ui()
+	_spectator_banner.visible = true
+	_spectator_bottom_dock.visible = true
+	if _oracle_panel != null:
+		_oracle_panel.visible = true
+
+	if _spectator_badge_label != null:
+		if _cached_is_team_mode and _cached_spectator_team_name != "":
+			_spectator_badge_label.text = "👁 MODO ESPECTADOR: %s" % _cached_spectator_team_name
+		else:
+			_spectator_badge_label.text = "👁 MODO ESPECTADOR"
+
+	if _spectator_hint_label != null:
+		_spectator_hint_label.visible = not is_mobile
+		_spectator_hint_label.text = "" if is_mobile else "[ESC] Alternar Câmera"
+
+	# Seletor dinâmico de aliados vivos
+	if _spectator_cam_row != null:
+		for ch: Node in _spectator_cam_row.get_children():
+			ch.queue_free()
+		_spectator_cam_buttons.clear()
+		var cam_btn_h: float = 40.0 if is_mobile else 34.0
+		var cam_btn_fs: int = _fs(12.0)
+		for ally: Dictionary in _cached_spectator_allies:
+			var a_id: int = int(ally.get("id", -1))
+			if a_id < 0:
+				continue
+			var a_name: String = str(ally.get("name", "Aliado")).strip_edges()
+			if a_name == "":
+				a_name = "Aliado"
+			var is_focused: bool = (_spectator_focused_pid == a_id)
+			var a_btn: Button = Button.new()
+			a_btn.text = a_name
+			if is_focused:
+				_apply_button_theme(a_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, cam_btn_h, cam_btn_fs, 8.0, true)
+			else:
+				_apply_button_theme(a_btn, "#132236", "#1D3554", "#0E1A2A", "#4F6354", Color("#EAEAEA"), false, cam_btn_h, cam_btn_fs, 8.0, true)
+			a_btn.pressed.connect(func() -> void:
+				_spectator_focused_pid = a_id
+				spectator_camera_focus_requested.emit(a_id)
+				_refresh_spectator_hud()
+			)
+			_spectator_cam_row.add_child(a_btn)
+			_spectator_cam_buttons.append(a_btn)
+
+	if _spectator_free_cam_btn != null:
+		var cam_btn_h2: float = 40.0 if is_mobile else 34.0
+		if _spectator_focused_pid < 0:
+			_apply_button_theme(_spectator_free_cam_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, cam_btn_h2, _fs(12.0), 8.0, true)
+		else:
+			_apply_button_theme(_spectator_free_cam_btn, "#132236", "#1D3554", "#0E1A2A", "#D4A017", Color("#EAEAEA"), false, cam_btn_h2, _fs(12.0), 8.0, true)
+
+	if _spectator_2d_btn != null:
+		_spectator_2d_btn.text = "2D/3D"
+
+	# Dock de Pings Rápidos (somente modo Times com aliados vivos)
+	if _spectator_ping_dock != null:
+		_spectator_ping_dock.visible = _cached_is_team_mode and not _cached_spectator_allies.is_empty()
+
+	_refresh_oracle_panel_ui()
+	_layout_spectator_hud()
+
+func _refresh_oracle_panel_ui() -> void:
+	if _oracle_panel == null:
+		return
+	var is_mobile: bool = _is_mobile_spectator_ui()
+	if _oracle_score_label != null:
+		_oracle_score_label.text = "Pontos de Chimarrão: %d pts" % _oracle_points
+	if _oracle_prompt_label != null:
+		var target_lbl: String = _oracle_target_name if _oracle_target_name != "" else _cached_active_turn_name
+		if target_lbl == "":
+			target_lbl = "o estanceiro"
+		if _oracle_open_for_guess:
+			_oracle_prompt_label.text = "Onde %s vai parar?" % target_lbl
+		else:
+			_oracle_prompt_label.text = "Aguardando próximo turno para palpite..."
+
+	var oracle_btn_h: float = 48.0 if is_mobile else 42.0
+	var oracle_btn_fs: int = _fs(11.5 if is_mobile else 12.0)
+	for spec: Dictionary in _get_oracle_choice_specs():
+		var c_id: String = str(spec["id"])
+		var btn: Button = _oracle_choice_buttons.get(c_id, null)
+		if btn == null:
+			continue
+		btn.text = str(spec["label"])
+		btn.disabled = not _oracle_open_for_guess
+		var is_selected: bool = (_oracle_selected_choice == c_id)
+		if is_selected:
+			_apply_button_theme(btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, oracle_btn_h, oracle_btn_fs, 8.0, true)
+		else:
+			_apply_button_theme(btn, "#1A1412", "#2C221F", "#120E0D", "#4F6354", Color("#EAEAEA"), false, oracle_btn_h, oracle_btn_fs, 8.0, true)
+		btn.custom_minimum_size = Vector2(0.0, oracle_btn_h)
+
+	if _oracle_status_label != null:
+		_oracle_status_label.visible = (_oracle_last_feedback != "")
+		_oracle_status_label.text = _oracle_last_feedback
+
+func _get_cached_player_team_id(player_id: int) -> int:
+	if player_id < 0:
+		return -1
+	if _cached_player_teams_by_pid.has(player_id):
+		return int(_cached_player_teams_by_pid[player_id])
+	var p: Dictionary = _find_cached_player_by_id(player_id)
+	if not p.is_empty():
+		return int(p.get("team_id", -1))
+	return -1
+
+func _classify_oracle_outcome(tile_type: String, owner_id: int, active_pid: int, active_team_id: int) -> String:
+	var norm_type: String = tile_type.strip_edges().to_upper()
+	if norm_type == "CHANCE" or norm_type == "JAIL" or norm_type == "GO_TO_JAIL":
+		return "chance_jail"
+	if (norm_type == "PROPERTY" or norm_type == "COMPANY") and owner_id >= 0:
+		if owner_id == active_pid:
+			return "friendly_neutral"
+		var owner_team_id: int = _get_cached_player_team_id(owner_id)
+		if _cached_is_team_mode and active_team_id >= 0 and owner_team_id == active_team_id:
+			return "friendly_neutral"
+		return "rival"
+	return "friendly_neutral"
+
+func _process_oracle_turn_sync() -> void:
+	if not _cached_is_local_spectator or not _cached_match_active:
+		return
+	if _cached_active_turn_pid < 0:
+		return
+	var turn_key: String = "%d:%d" % [_cached_turn_round, _cached_active_turn_pid]
+	if _cached_turn_state == 0:
+		if turn_key != _oracle_round_key:
+			_oracle_round_key = turn_key
+			_oracle_guessed_key = ""
+			_oracle_resolved_key = ""
+			_oracle_selected_choice = ""
+			_oracle_open_for_guess = true
+			_oracle_target_pid = _cached_active_turn_pid
+			_oracle_target_name = _cached_active_turn_name
+			_oracle_target_team_id = _get_cached_player_team_id(_cached_active_turn_pid)
+			_oracle_last_feedback = ""
+	elif _cached_turn_state == 2 or _cached_turn_state == 3:
+		if _oracle_round_key == turn_key and _oracle_resolved_key != turn_key:
+			_oracle_resolved_key = turn_key
+			_oracle_open_for_guess = false
+			if _oracle_selected_choice != "":
+				var outcome: String = _classify_oracle_outcome(
+					_cached_current_tile_type,
+					_cached_current_tile_owner_id,
+					_oracle_target_pid,
+					_oracle_target_team_id
+				)
+				if _oracle_selected_choice == outcome:
+					_oracle_points += 100
+					_oracle_hits += 1
+					var hit_msg: String = "✨ Oráculo acertou! +100 Pontos de Chimarrão!"
+					_oracle_last_feedback = hit_msg
+					_show_oracle_toast(hit_msg)
+				else:
+					_oracle_last_feedback = "Palpite não bateu nesta jogada."
+
+func _show_oracle_toast(msg: String) -> void:
+	_ensure_spectator_hud()
+	if _oracle_toast_panel != null and _oracle_toast_label != null:
+		if _oracle_toast_tween != null and _oracle_toast_tween.is_valid():
+			_oracle_toast_tween.kill()
+		_oracle_toast_tween = null
+		_oracle_toast_label.text = msg
+		_oracle_toast_panel.visible = true
+		_layout_spectator_hud()
+		if is_inside_tree():
+			_oracle_toast_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+			_oracle_toast_tween = create_tween()
+			_oracle_toast_tween.tween_property(_oracle_toast_panel, "modulate:a", 1.0, 0.18)
+			_oracle_toast_tween.tween_interval(2.0)
+			_oracle_toast_tween.tween_property(_oracle_toast_panel, "modulate:a", 0.0, 0.5)
+			_oracle_toast_tween.tween_callback(func() -> void:
+				if _oracle_toast_panel != null:
+					_oracle_toast_panel.visible = false
+			)
+		else:
+			_oracle_toast_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	show_event_toast("Oráculo do Pampa", msg, "positive")
+
+## Submete um palpite do Oráculo do Pampa ("rival", "friendly_neutral" ou "chance_jail") para o turno atual.
+func submit_oracle_guess(choice_id: String) -> bool:
+	var norm_choice: String = choice_id.strip_edges().to_lower()
+	if norm_choice != "rival" and norm_choice != "friendly_neutral" and norm_choice != "chance_jail":
+		return false
+	if not _cached_is_local_spectator or not _oracle_open_for_guess:
+		return false
+	if _oracle_round_key == "" or _oracle_resolved_key == _oracle_round_key:
+		return false
+	_oracle_selected_choice = norm_choice
+	if _oracle_guessed_key != _oracle_round_key:
+		_oracle_guessed_key = _oracle_round_key
+		_oracle_guesses += 1
+	var label_by_id: Dictionary[String, String] = {
+		"rival": "Lote Rival",
+		"friendly_neutral": "Lote Amigo/Neutro",
+		"chance_jail": "Sorte/Xadrez"
+	}
+	_oracle_last_feedback = "Palpite registrado: %s" % str(label_by_id.get(norm_choice, norm_choice))
+	_refresh_oracle_panel_ui()
+	return true
+
+## Retorna as estatísticas atuais do Oráculo do Pampa (Pontos de Chimarrão, acertos e palpites).
+func get_oracle_stats() -> Dictionary:
+	return {
+		"points": _oracle_points,
+		"hits": _oracle_hits,
+		"guesses": _oracle_guesses
+	}
+
+## Reinicia a pontuação e o estado de palpites do Oráculo do Pampa para uma nova partida.
+func reset_oracle_stats() -> void:
+	_oracle_points = 0
+	_oracle_hits = 0
+	_oracle_guesses = 0
+	_oracle_round_key = ""
+	_oracle_guessed_key = ""
+	_oracle_resolved_key = ""
+	_oracle_selected_choice = ""
+	_oracle_open_for_guess = false
+	_oracle_target_pid = -1
+	_oracle_target_name = ""
+	_oracle_target_team_id = -1
+	_oracle_last_feedback = ""
+	if _oracle_toast_tween != null and _oracle_toast_tween.is_valid():
+		_oracle_toast_tween.kill()
+	_oracle_toast_tween = null
+	if _oracle_toast_panel != null:
+		_oracle_toast_panel.visible = false
+	_refresh_oracle_panel_ui()
+
+func _cycle_spectator_camera() -> void:
+	if not _cached_is_local_spectator:
+		return
+	var ally_ids: Array[int] = []
+	for ally: Dictionary in _cached_spectator_allies:
+		var a_id: int = int(ally.get("id", -1))
+		if a_id >= 0:
+			ally_ids.append(a_id)
+
+	if _cached_is_2d_cam:
+		camera_toggle_requested.emit()
+		if not ally_ids.is_empty():
+			_spectator_focused_pid = ally_ids[0]
+			spectator_camera_focus_requested.emit(_spectator_focused_pid)
+		else:
+			_spectator_focused_pid = -1
+			spectator_camera_focus_requested.emit(-1)
+		_refresh_spectator_hud()
+		return
+
+	if _spectator_focused_pid >= 0:
+		var idx: int = ally_ids.find(_spectator_focused_pid)
+		if idx >= 0 and idx + 1 < ally_ids.size():
+			_spectator_focused_pid = ally_ids[idx + 1]
+			spectator_camera_focus_requested.emit(_spectator_focused_pid)
+		else:
+			_spectator_focused_pid = -1
+			spectator_camera_focus_requested.emit(-1)
+		_refresh_spectator_hud()
+		return
+
+	camera_toggle_requested.emit()
+	_refresh_spectator_hud()
+
+func _emit_spectator_quick_ping(ping_type: String) -> void:
+	if not _cached_is_local_spectator or not _cached_is_team_mode or _cached_spectator_allies.is_empty():
+		return
+	var target_tile: int = _deed_open_tile_idx
+	if target_tile < 0 and _spectator_focused_pid >= 0:
+		for ally: Dictionary in _cached_spectator_allies:
+			if int(ally.get("id", -1)) == _spectator_focused_pid:
+				target_tile = int(ally.get("position", _cached_current_tile_index))
+				break
+	if target_tile < 0:
+		target_tile = _cached_current_tile_index
+	if target_tile < 0:
+		return
+	tactical_ping_requested.emit(target_tile, ping_type)
 
 # --- Estilos Modernos ---
 
@@ -2560,6 +3351,25 @@ func _build_deed_modal() -> void:
 	_deed_owner_header_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
 	hdr_left.add_child(_deed_owner_header_label)
 
+	_deed_readonly_badge = PanelContainer.new()
+	_deed_readonly_badge.visible = false
+	_deed_readonly_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var ro_style: StyleBoxFlat = _make_panel_style("#162A42", "#D4A017", 6, 1)
+	ro_style.content_margin_left = 8.0
+	ro_style.content_margin_right = 8.0
+	ro_style.content_margin_top = 2.0
+	ro_style.content_margin_bottom = 2.0
+	_deed_readonly_badge.add_theme_stylebox_override("panel", ro_style)
+	hdr_left.add_child(_deed_readonly_badge)
+
+	var ro_lbl: Label = Label.new()
+	ro_lbl.text = "Somente Leitura • Consulta"
+	if _bold_font != null:
+		ro_lbl.add_theme_font_override("font", _bold_font)
+	ro_lbl.add_theme_font_size_override("font_size", _fs(11.0))
+	ro_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
+	_deed_readonly_badge.add_child(ro_lbl)
+
 	_deed_header_art_frame = PanelContainer.new()
 	_deed_header_art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_deed_header_art_frame.add_theme_stylebox_override("panel", _make_panel_style("#101814", UIStyleTokens.DS_PRIMARY, 8, 1))
@@ -3163,7 +3973,11 @@ func hide_deed_modal() -> void:
 	_deed_open_tile_idx = -1
 	_deed_primary_mode = ""
 	_deed_trade_action_mode = ""
+	_deed_is_read_only_spectator = false
+	_deed_can_spectator_ping = false
 	_deed_sim_levels.clear()
+	if _deed_readonly_badge != null:
+		_deed_readonly_badge.visible = false
 	if _tactical_ping_panel != null:
 		_tactical_ping_panel.visible = false
 	if _deed_overlay != null:
@@ -3461,10 +4275,17 @@ func show_deed_modal(info: Dictionary) -> void:
 	_deed_trade_tile_idx = _deed_open_tile_idx
 	_deed_cart_group = group_name
 
+	var is_read_only_spec: bool = bool(info.get("is_read_only_spectator", false))
+	var can_spec_ping: bool = bool(info.get("can_spectator_ping", false))
+	_deed_is_read_only_spectator = is_read_only_spec
+	_deed_can_spectator_ping = can_spec_ping
+	if _deed_readonly_badge != null:
+		_deed_readonly_badge.visible = is_read_only_spec
+
 	# Ações secundárias dentro da área rolável
-	var show_sell: bool = is_owner_active and tile_type == "PROPERTY" and building_lvl > 0
-	var show_cart: bool = bool(info.get("can_open_build_cart", false))
-	var show_auction: bool = bool(info.get("can_auction_owned", false))
+	var show_sell: bool = (not is_read_only_spec) and is_owner_active and tile_type == "PROPERTY" and building_lvl > 0
+	var show_cart: bool = (not is_read_only_spec) and bool(info.get("can_open_build_cart", false))
+	var show_auction: bool = (not is_read_only_spec) and bool(info.get("can_auction_owned", false))
 	if _deed_sell_btn != null:
 		_deed_sell_btn.visible = show_sell
 		_deed_sell_btn.text = str(info.get("sell_building_label", "-Casa")).replace("Hotel", "Estância")
@@ -3474,12 +4295,15 @@ func show_deed_modal(info: Dictionary) -> void:
 	if _deed_auction_btn != null:
 		_deed_auction_btn.visible = show_auction
 	if _deed_secondary_actions_grid != null:
-		_deed_secondary_actions_grid.visible = show_sell or show_cart or show_auction
+		_deed_secondary_actions_grid.visible = (not is_read_only_spec) and (show_sell or show_cart or show_auction)
 
 	# Barra de Ação Fixa (Primária contextual, Hipotecar e Trocar)
 	var redeem_val: int = int(info.get("redeem_cost", 0))
 	if _deed_primary_btn != null:
-		if is_owner_active and is_mortgaged and (tile_type == "PROPERTY" or tile_type == "COMPANY"):
+		if is_read_only_spec:
+			_deed_primary_mode = ""
+			_deed_primary_btn.visible = false
+		elif is_owner_active and is_mortgaged and (tile_type == "PROPERTY" or tile_type == "COMPANY"):
 			_deed_primary_mode = "unmortgage"
 			var unmort_lbl: String = "Desipotecar (%s)" % UIStyleTokens.format_pila(redeem_val)
 			_deed_primary_btn.text = unmort_lbl if is_mobile else ("%s [C]" % unmort_lbl)
@@ -3508,15 +4332,15 @@ func show_deed_modal(info: Dictionary) -> void:
 			_deed_primary_btn.visible = false
 
 	if _deed_mortgage_btn != null:
-		var show_mortgage: bool = is_owner_active and (tile_type == "PROPERTY" or tile_type == "COMPANY")
+		var show_mortgage: bool = (not is_read_only_spec) and is_owner_active and (tile_type == "PROPERTY" or tile_type == "COMPANY")
 		_deed_mortgage_btn.visible = show_mortgage
 		var mort_text: String = "Desipotecar" if is_mortgaged else "Hipotecar"
 		_deed_mortgage_btn.text = mort_text if is_mobile else ("%s [H]" % mort_text)
 		_deed_mortgage_btn.disabled = not bool(info.get("can_mortgage", false))
 
 	if _deed_trade_action_btn != null:
-		var can_offer: bool = bool(info.get("can_offer_in_trade", false))
-		var can_prop: bool = bool(info.get("can_propose_trade", false)) and _deed_trade_target_id >= 0 and _deed_trade_tile_idx >= 0
+		var can_offer: bool = (not is_read_only_spec) and bool(info.get("can_offer_in_trade", false))
+		var can_prop: bool = (not is_read_only_spec) and bool(info.get("can_propose_trade", false)) and _deed_trade_target_id >= 0 and _deed_trade_tile_idx >= 0
 		if can_offer:
 			_deed_trade_action_mode = "offer"
 			_deed_trade_action_btn.visible = true
@@ -3533,7 +4357,7 @@ func show_deed_modal(info: Dictionary) -> void:
 			_deed_trade_action_btn.disabled = true
 
 	if _deed_footer_panel != null:
-		_deed_footer_panel.visible = (
+		_deed_footer_panel.visible = (not is_read_only_spec) and (
 			(_deed_primary_btn != null and _deed_primary_btn.visible)
 			or (_deed_mortgage_btn != null and _deed_mortgage_btn.visible)
 			or (_deed_trade_action_btn != null and _deed_trade_action_btn.visible)
@@ -3541,7 +4365,10 @@ func show_deed_modal(info: Dictionary) -> void:
 
 	_refresh_tactical_ping_panel_ui()
 	if _tactical_ping_panel != null:
-		_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
+		if is_read_only_spec:
+			_tactical_ping_panel.visible = can_spec_ping and _deed_open_tile_idx >= 0
+		else:
+			_tactical_ping_panel.visible = _cached_is_team_mode and _deed_open_tile_idx >= 0
 
 	_layout_deed_modal()
 	_layout_victory_modal()
@@ -6027,6 +6854,11 @@ func _build_help_modal() -> void:
 			"Ao encerrar a peleia, o Painel Final exibe o Pódio com papéis complementares da equipe, o Gráfico de Evolução Patrimonial (NetWorthGraph) com alternador Equipes/Individual e barra superior fixa (arraste o dedo sobre o gráfico para inspecionar rodada a rodada sem ocluir os números), os 4 Causos da Partida (Rei do Pedágio, Zebra dos Dados, Fôlego do Pampa e Sócio do Banco) e o botão Compartilhar Resumo (PNG) que salva o pôster oficial em user://share_match.png."
 			if is_mobile_help
 			else "Ao encerrar a peleia, o Painel Final em 2 colunas reúne o Pódio Nobre com papéis complementares, a Tabela Comparativa, o Gráfico de Evolução Patrimonial (NetWorthGraph) com alternador Equipes/Individual e leitura por hover/arraste rodada a rodada, além dos 4 Causos da Partida (Rei do Pedágio, Zebra dos Dados, Fôlego do Pampa e Sócio do Banco). Atalhos pós-partida: [Espaço] Jogar de Novo, [P] Exportar PNG (salva pôster em user://share_match.png) e [ESC] Sair."
+		)],
+		["13. Modo Espectador & Oráculo do Pampa", (
+			"Ao declarar falência enquanto restam aliados vivos em equipe (ou outros humanos em partidas online), você entra automaticamente no Modo Espectador: os controles de turno são ocultados, a barra superior azul permite focar a câmera em cada aliado vivo, usar Visão Livre, alternar 2D/3D ou Sair, e a Carta do Lote abre em modo Somente Leitura • Consulta mantendo os Pings Táticos da Equipe acessíveis (inclusive na barra inferior). No minigame Oráculo do Pampa, dê palpites sobre onde o jogador da vez vai parar (Lote Rival, Lote Amigo/Neutro ou Sorte/Xadrez) para acumular Pontos de Chimarrão — placar puramente recreativo, totalmente isolado de P$!"
+			if is_mobile_help
+			else "Ao declarar falência enquanto restam aliados vivos em equipe (ou outros humanos em partidas online), você entra automaticamente no Modo Espectador: os controles de turno são ocultados, a barra superior azul permite focar a câmera em cada aliado vivo, usar Visão Livre, alternar 2D/3D ou Sair, e a Carta do Lote abre em modo Somente Leitura • Consulta mantendo os Pings Táticos da Equipe acessíveis (inclusive na barra inferior). No minigame Oráculo do Pampa, dê palpites sobre onde o jogador da vez vai parar para acumular Pontos de Chimarrão — placar puramente recreativo, totalmente isolado de P$! Atalhos no Desktop (sem modal aberto): [1] Lote Rival, [2] Lote Amigo/Neutro, [3] Sorte/Xadrez e [ESC] Alternar Câmera de Espectador."
 		)]
 	]
 
@@ -7360,12 +8192,24 @@ func _populate_victory_modal_data(info: Dictionary) -> void:
 	if _victory_graph != null and _victory_graph.has_method("set_analytics_data"):
 		_victory_graph.call("set_analytics_data", analytics, is_mobile)
 
-	# Causos da Partida
+	# Causos da Partida + Oráculo da Rodada
 	if _victory_causos_grid != null:
 		_clear_control_children(_victory_causos_grid)
 		var causos_cards: Array[Dictionary] = _build_causos_cards_data(analytics)
 		for cc: Dictionary in causos_cards:
 			_victory_causos_grid.add_child(_make_causo_card(str(cc["title"]), str(cc["desc"])))
+		if _oracle_points > 0 or _oracle_guesses > 0:
+			var oracle_card: PanelContainer = _make_causo_card(
+				"Oráculo da Rodada",
+				"%d Pontos de Chimarrão (%d/%d acertos)" % [_oracle_points, _oracle_hits, _oracle_guesses]
+			)
+			var o_st: StyleBoxFlat = UIStyleTokens.make_panel_style("#4A2840", UIStyleTokens.DS_PRIMARY, 8, 2)
+			o_st.content_margin_left = 11.0
+			o_st.content_margin_right = 11.0
+			o_st.content_margin_top = 9.0
+			o_st.content_margin_bottom = 9.0
+			oracle_card.add_theme_stylebox_override("panel", o_st)
+			_victory_causos_grid.add_child(oracle_card)
 
 	# Destaques da Partida (match_awards)
 	if _victory_awards_box != null:
@@ -9889,6 +10733,7 @@ func _render_filtered_log() -> void:
 
 func clear_log() -> void:
 	_log_entries.clear()
+	reset_oracle_stats()
 	if _floating_spawner != null and is_instance_valid(_floating_spawner):
 		_floating_spawner.call("reset_tracking")
 	if _log_label != null:
@@ -10040,11 +10885,24 @@ func refresh_hud(
 
 	_rebuild_players_list(players, current_idx, player_colors, is_bot_turn)
 
-	var lock_controls: bool = is_bot_turn
+	var lock_controls: bool = is_bot_turn or _cached_is_local_spectator
 	if lock_controls:
 		hide_construction_cart_modal()
 
-	# Dock Contextual Inferior (sempre visível, com altura válida e atalhos claros no desktop)
+	# Dock Contextual Inferior (oculto em Modo Espectador para evitar qualquer ação de turno)
+	if _cached_is_local_spectator:
+		hide_trade_modal()
+		if _dock_card != null:
+			_dock_card.visible = false
+		_bot_banner.visible = false
+		_human_dock_vbox.visible = false
+		_primary_action_row.visible = false
+		_secondary_action_row.visible = false
+		_jail_row.visible = false
+		_refresh_spectator_hud()
+		return
+	_refresh_spectator_hud()
+
 	if _dock_card != null:
 		_dock_card.visible = true
 	_bot_banner.visible = is_bot_turn and has_active

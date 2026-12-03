@@ -61,6 +61,7 @@ var _last_reconnect_name: String = ""
 
 var _room_peers: Dictionary[int, Dictionary] = {}
 var _peer_order: Array[int] = []
+var _spectator_peers: Dictionary[int, bool] = {}
 var _signals_connected: bool = false
 var _prewarm_in_flight: bool = false
 var _last_prewarm_url: String = ""
@@ -154,8 +155,31 @@ func get_connected_peers_list() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for pid: int in _peer_order:
 		if _room_peers.has(pid):
-			result.append((_room_peers[pid] as Dictionary).duplicate(true))
+			var pd: Dictionary = (_room_peers[pid] as Dictionary).duplicate(true)
+			pd["is_spectator"] = bool(_spectator_peers.get(pid, false))
+			result.append(pd)
 	return result
+
+func set_peer_spectator(peer_id: int, is_spectator: bool) -> void:
+	if peer_id <= 0:
+		return
+	if is_spectator:
+		_spectator_peers[peer_id] = true
+	else:
+		_spectator_peers.erase(peer_id)
+	if _room_peers.has(peer_id):
+		(_room_peers[peer_id] as Dictionary)["is_spectator"] = is_spectator
+
+func is_peer_spectator(peer_id: int) -> bool:
+	return bool(_spectator_peers.get(peer_id, false))
+
+func get_spectator_peer_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for pid: int in _spectator_peers.keys():
+		if bool(_spectator_peers.get(pid, false)):
+			ids.append(pid)
+	ids.sort()
+	return ids
 
 func get_local_ip_hint() -> String:
 	var addrs: PackedStringArray = IP.get_local_addresses()
@@ -682,6 +706,7 @@ func _handle_signaling_message(raw_text: String) -> void:
 				var left_name: String = str(p_info.get("name", "Jogador"))
 				_room_peers.erase(left_id)
 				_peer_order.erase(left_id)
+				_spectator_peers.erase(left_id)
 				_emit_host_status()
 				peer_left_room.emit(left_id, left_name)
 
@@ -736,6 +761,7 @@ func disconnect_network(reason: String = "") -> void:
 
 	_room_peers.clear()
 	_peer_order.clear()
+	_spectator_peers.clear()
 	last_tactical_ping_targets.clear()
 	_tactical_ping_dispatches.clear()
 
@@ -758,6 +784,7 @@ func disconnect_network(reason: String = "") -> void:
 
 func begin_new_match_session() -> int:
 	active_session_id = _next_session_id()
+	_spectator_peers.clear()
 	return active_session_id
 
 func _next_session_id() -> int:
@@ -1014,10 +1041,16 @@ func clear_tactical_ping_dispatches() -> void:
 func send_tactical_ping_action(tile_idx: int, ping_type: String) -> void:
 	send_action_to_host("tactical_ping", {"tile_idx": tile_idx, "ping_type": ping_type})
 
-func send_tactical_ping_to_peers(target_peer_ids: Array[int], session_id: int, sender_player_id: int, tile_idx: int, ping_type: String) -> Array[int]:
+func send_spectator_leave_action() -> void:
+	send_action_to_host("SPECTATOR_LEAVE", {})
+
+func send_tactical_ping_to_peers(target_peer_ids: Array[int], session_id: int, sender_player_id: int, tile_idx: int, ping_type: String, allowed_team_peers: Array[int] = []) -> Array[int]:
+	var enforce_team_filter: bool = not allowed_team_peers.is_empty()
 	var filtered: Array[int] = []
 	for pid: int in target_peer_ids:
 		if pid >= 2 and not (pid in filtered):
+			if enforce_team_filter and not (pid in allowed_team_peers):
+				continue
 			filtered.append(pid)
 	last_tactical_ping_targets.clear()
 	last_tactical_ping_targets.append_array(filtered)
@@ -1089,6 +1122,7 @@ func update_peer_display_name(peer_id: int, clean_name: String) -> void:
 func _on_peer_connected(peer_id: int) -> void:
 	if not is_host():
 		return
+	_spectator_peers.erase(peer_id)
 	var existing_name: String = "Estanceiro %d" % (_peer_order.size() + 1)
 	if _room_peers.has(peer_id):
 		existing_name = str((_room_peers[peer_id] as Dictionary).get("name", existing_name))
@@ -1110,6 +1144,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		left_name = str((_room_peers[peer_id] as Dictionary).get("name", "Jogador"))
 		_room_peers.erase(peer_id)
 	_peer_order.erase(peer_id)
+	_spectator_peers.erase(peer_id)
 	_emit_host_status()
 	peer_left_room.emit(peer_id, left_name)
 
@@ -1153,6 +1188,7 @@ func _emit_host_status() -> void:
 func _apply_registered_peer(sender_id: int, peer_name: String) -> void:
 	if not is_host() or sender_id <= 1:
 		return
+	_spectator_peers.erase(sender_id)
 	var clean_name: String = peer_name.strip_edges()
 	if clean_name == "":
 		clean_name = "Estanceiro %d" % (_peer_order.size() + 1)
@@ -1175,6 +1211,7 @@ func _apply_sync_lobby(session_id: int, lobby_data: Dictionary) -> void:
 	active_session_id = session_id
 	_room_peers.clear()
 	_peer_order.clear()
+	_spectator_peers.clear()
 	var peers_raw: Variant = lobby_data.get("peers", [])
 	if peers_raw is Array:
 		for item: Variant in (peers_raw as Array):
@@ -1184,6 +1221,8 @@ func _apply_sync_lobby(session_id: int, lobby_data: Dictionary) -> void:
 				if pid > 0:
 					_room_peers[pid] = pd.duplicate(true)
 					_peer_order.append(pid)
+					if bool(pd.get("is_spectator", false)):
+						_spectator_peers[pid] = true
 	var synced_code: String = str(lobby_data.get("room_code", current_room_code)).strip_edges().to_upper()
 	if synced_code != "" and synced_code != current_room_code:
 		current_room_code = synced_code
