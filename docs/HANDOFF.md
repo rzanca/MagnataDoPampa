@@ -1,6 +1,6 @@
 # Handoff Rápido de Sessão — Magnata do Pampa
 
-- **Branch atual:** `feat/polish-v1-3`
+- **Branch atual:** `main`
 - **Versão oficial:** `v1.3.0` (build `25`, ticket `POLISH-13` executado em 4 fases sobre `v1.2.0` / `309c6c8`)
 - **Último marco entregue (`POLISH-13` — Polish v1.3):**
   - **Inventário T5 (Fonte única por informação — Antes vs Depois):**

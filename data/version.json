@@ -1,10 +1,10 @@
 {
-    "product_name": "Magnata do Pampa",
-    "version": "1.3.0",
-    "build_number": 25,
-    "channel": "stable",
-    "github_repo": "rzanca/MagnataDoPampa",
-    "release_notes": "v1.3.0 (Polish v1.3) - Lobby Etapa 3 com 6 slots Ativo/Inativo e seletor de equipe, resumos e popups ⓘ de regras (RulesHelpData), Painel de Status da Mesa ampliado, Painel Estratégico expansível (patrimônio por equipe/membro, lotes livres e objetivos), Carta do Lote e Carteira repaginadas, Toasts Hero/compactos com deduplicação em Times e rede, overhaul dos Dados 3D (dado_pampa.glb + Tween único determinístico) e revisão de Leilão Periódico + Feriadão de 20 de Setembro.",
-    "built_at": "2026-12-03T18:00:00Z",
-    "git_commit": "feat/polish-v1-3"
+    "product_name":  "Magnata do Pampa",
+    "version":  "1.3.0",
+    "build_number":  25,
+    "channel":  "stable",
+    "github_repo":  "rzanca/MagnataDoPampa",
+    "release_notes":  "v1.3.0 (Polish v1.3) - Lobby Etapa 3 com 6 slots Ativo/Inativo e seletor de equipe, resumos e popups ⓘ de regras (RulesHelpData), Painel de Status da Mesa ampliado, Painel Estratégico expansível (patrimônio por equipe/membro, lotes livres e objetivos), Carta do Lote e Carteira repaginadas, Toasts Hero/compactos com deduplicação em Times e rede, overhaul dos Dados 3D (dado_pampa.glb + Tween único determinístico) e revisão de Leilão Periódico + Feriadão de 20 de Setembro.",
+    "built_at":  "2026-12-03T23:08:46Z",
+    "git_commit":  "0102186"
 }
