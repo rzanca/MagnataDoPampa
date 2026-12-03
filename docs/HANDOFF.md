@@ -1,7 +1,7 @@
 # Handoff Rápido de Sessão — Magnata do Pampa
 
 - **Branch atual:** `main`
-- **Versão oficial:** `v1.2.0` (build `24`, commit base `876a950`)
+- **Versão oficial:** `v1.2.0` (build `24`, commit base `309c6c8`, publicada em GitHub Releases)
 - **Último marco entregue:**
   - **`CORE-PASS-01` + `UI-PASS-01` (Passe de Porteira — Exclusivo Estância Dinâmica & Tropeiro Express):**
     - **Contratos & Motor (`core/GameManager.gd`, `core/BotAI.gd`, `ui/shared/TradeAndAuctionHelper.gd`):** firmar Parceria Campeira (`rent_waiver_rounds > 0`) concede `+2` fichas `passes_porteira` a cada estanceiro (bloqueado no Clássico). `GameManager` armazena `_pending_rent_charge`, expõe `can_use_passe_porteira()`, `use_passe_porteira()` e `pay_pending_rent()`, e conecta `hud.use_passe_porteira_pressed`, `hud.pay_pending_rent_pressed` e `hud.trade_multi_executed(..., offer_passes, request_passes)`. `TradeAndAuctionHelper` define `PASSE_PORTEIRA_VALUATION = 150` e suporta `offer_passes`/`request_passes` em `calculate_multi_trade_side_valuations`, `evaluate_trade_parity_multi`, `evaluate_multi_trade_counterpart` e `format_trade_sides_multi`.
