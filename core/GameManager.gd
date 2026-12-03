@@ -911,6 +911,7 @@ func _reset_match_state() -> void:
 	_last_20_setembro_turn_key = -1
 	_toast_event_seq = 0
 	_player_auctioned_this_turn = false
+	_auction_clock_emit_accum = 0.0
 	_last_victory_info.clear()
 	_match_stats.clear()
 	_net_worth_history.clear()
@@ -1617,6 +1618,7 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 	_last_20_setembro_turn_key = -1
 	_toast_event_seq = 0
 	_player_auctioned_this_turn = false
+	_auction_clock_emit_accum = 0.0
 	_auction_bot_token += 1
 	_last_victory_info.clear()
 	current_player_index = 0
@@ -6617,7 +6619,7 @@ func _sync_auction_ui_and_network() -> void:
 	_sync_hud()
 
 func _process(delta: float) -> void:
-	if not _match_active or not _is_auction_active():
+	if not _match_active or current_state == TurnState.GAME_OVER or not _is_auction_active():
 		return
 	var remaining: float = maxf(0.0, float(_auction_state.get("time_remaining_seconds", AUCTION_CLOCK_SECONDS)) - delta)
 	_auction_state["time_remaining_seconds"] = remaining
