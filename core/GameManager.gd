@@ -9,6 +9,7 @@ signal match_event_logged(message: String)
 signal match_finished(victory_info: Dictionary)
 signal auction_state_synced(auction_data: Dictionary)
 signal trade_multi_executed(sender_id: int, target_id: int, offer_tiles: Array[int], request_tiles: Array[int], cash_delta: int, partnership: bool, offer_passes: int, request_passes: int)
+signal puzzle_completed(scenario_id: String, success: bool, stars: int)
 
 const AUCTION_CLOCK_SECONDS: float = 5.0
 
@@ -25,6 +26,7 @@ const SoundManagerClass = preload("res://core/SoundManager.gd")
 const IntroScreenClass = preload("res://ui/shared/IntroScreen.gd")
 const MatchLoadingOverlayClass = preload("res://ui/shared/MatchLoadingOverlay.gd")
 const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd")
+const PuzzleScenarioScript = preload("res://core/PuzzleScenarioResource.gd")
 
 const BOT_ACTION_DELAY: float = 0.45
 const BOT_MAX_ACTIONS_PER_TURN: int = 32
@@ -167,6 +169,14 @@ var _client_action_lock_until_msec: int = 0
 var _victory_modal_shown: bool = false
 var _last_victory_info: Dictionary = {}
 const DEFAULT_RENT_WAIVER_ROUNDS: int = 3
+
+var _is_puzzle_mode: bool = false
+var _current_puzzle_scenario: Resource = null
+var _puzzle_dice_queue: Array[Vector2i] = []
+var _puzzle_turns_used: int = 0
+var _puzzle_completed_emitted: bool = false
+var _puzzle_human_player_id: int = 0
+var puzzle_progress_file_path: String = "user://puzzle_progress.cfg"
 
 var _pending_trade_offer: Dictionary = {}
 var _pending_rent_charge: Dictionary = {}
@@ -505,6 +515,8 @@ func _setup_visuals() -> void:
 		hud.connect("spectator_camera_focus_requested", Callable(self, "_on_spectator_camera_focus_requested"))
 	if hud.has_signal("spectator_leave_requested"):
 		hud.connect("spectator_leave_requested", Callable(self, "_on_spectator_leave_requested"))
+	if hud.has_signal("puzzle_restart_requested"):
+		hud.connect("puzzle_restart_requested", Callable(self, "restart_current_puzzle"))
 
 	var cam_follow_pref: bool = bool(_preferences.get("camera_follow", true))
 	board_view.set_camera_follow_enabled(cam_follow_pref)
@@ -560,6 +572,8 @@ func _setup_visuals() -> void:
 		setup_screen.connect("house_rules_changed", Callable(self, "set_house_rules"))
 	if setup_screen.has_signal("resume_autosave_requested"):
 		setup_screen.connect("resume_autosave_requested", Callable(self, "resume_local_autosave"))
+	if setup_screen.has_signal("puzzle_selected"):
+		setup_screen.connect("puzzle_selected", Callable(self, "load_puzzle_scenario"))
 	setup_screen.web_tab_opened.connect(_on_setup_web_tab_opened)
 	set_rules_mode(setup_screen.get_rules_mode())
 	if setup_screen.has_method("get_dynamic_options"):
@@ -901,6 +915,12 @@ func _reset_match_state() -> void:
 	_pending_bot_after_move = false
 	_client_move_anim_until_msec = 0
 	_client_action_lock_until_msec = 0
+	_is_puzzle_mode = false
+	_current_puzzle_scenario = null
+	_puzzle_dice_queue.clear()
+	_puzzle_turns_used = 0
+	_puzzle_completed_emitted = false
+	_puzzle_human_player_id = 0
 	_last_tile_summary = "Configure a partida para começar"
 	_reset_chance_deck()
 	if DisplayServer.get_name() != "headless":
@@ -925,6 +945,8 @@ func open_setup_screen() -> void:
 			network.disconnect_network("Você saiu da sala online.")
 
 	_reset_match_state()
+	_is_puzzle_mode = false
+	_current_puzzle_scenario = null
 	if board_view != null:
 		board_view.set_rendering_active(false)
 	if sound_manager != null and DisplayServer.get_name() != "headless":
@@ -933,12 +955,17 @@ func open_setup_screen() -> void:
 		setup_screen.open_screen()
 		if setup_screen.has_method("refresh_autosave_banner"):
 			setup_screen.call("refresh_autosave_banner", get_autosave_summary())
+		if setup_screen.has_method("refresh_puzzle_hub"):
+			setup_screen.call("refresh_puzzle_hub")
 		if network != null and network.is_host():
 			_broadcast_current_lobby()
 	_sync_hud()
 
 func _on_restart_match_requested() -> void:
 	if network != null and network.is_client():
+		return
+	if _is_puzzle_mode and _current_puzzle_scenario != null:
+		restart_current_puzzle()
 		return
 	if _last_player_configs.is_empty():
 		open_setup_screen()
@@ -1588,6 +1615,373 @@ func setup_match(player_configs: Array[Dictionary]) -> void:
 	_log_both("=== Rodada 1 iniciada ===")
 	if not players.is_empty():
 		_log_both("Vez de %s, tchê!" % str(players[0]["name"]))
+
+func is_puzzle_mode() -> bool:
+	return _is_puzzle_mode
+
+func get_puzzle_snapshot() -> Dictionary:
+	if not _is_puzzle_mode or _current_puzzle_scenario == null or not (_current_puzzle_scenario is PuzzleScenarioScript):
+		return {"is_puzzle_mode": false}
+	var puz: PuzzleScenarioScript = _current_puzzle_scenario as PuzzleScenarioScript
+	var eval_res: Dictionary = _evaluate_puzzle_objectives()
+	var dice_copy: Array[Vector2i] = _puzzle_dice_queue.duplicate()
+	return {
+		"is_puzzle_mode": true,
+		"scenario_id": puz.scenario_id,
+		"title": puz.title,
+		"description": puz.description,
+		"max_turns": puz.max_turns,
+		"turns_used": _puzzle_turns_used,
+		"turns_remaining": maxi(0, puz.max_turns - _puzzle_turns_used),
+		"dice_queue": dice_copy,
+		"objectives_status": eval_res.get("objectives_status", []),
+		"all_objectives_met": bool(eval_res.get("all_met", false)),
+		"completed": _puzzle_completed_emitted
+	}
+
+func _normalize_puzzle_group_id(raw_group: String) -> String:
+	var upper: String = raw_group.strip_edges().to_upper()
+	match upper:
+		"GOLD", "OURO", "YELLOW":
+			return "AMARELO"
+		"BROWN":
+			return "MARROM"
+		"LIGHT_BLUE", "SKY", "LIGHTBLUE":
+			return "AZUL_CLARO"
+		"PINK":
+			return "ROSA"
+		"ORANGE":
+			return "LARANJA"
+		"RED":
+			return "VERMELHO"
+		"GREEN":
+			return "VERDE"
+		"DARK_BLUE", "BLUE", "DARKBLUE":
+			return "AZUL_ESCURO"
+		_:
+			return upper
+
+func _evaluate_puzzle_objectives() -> Dictionary:
+	var objectives_status: Array[Dictionary] = []
+	if not _is_puzzle_mode or _current_puzzle_scenario == null or not (_current_puzzle_scenario is PuzzleScenarioScript):
+		return {"all_met": false, "human_bankrupt": false, "objectives_status": objectives_status}
+	var puz: PuzzleScenarioScript = _current_puzzle_scenario as PuzzleScenarioScript
+	var human_p: Dictionary = _get_player_by_id(_puzzle_human_player_id)
+	var human_bankrupt: bool = human_p.is_empty() or bool(human_p.get("bankrupt", false))
+	var human_cash: int = int(human_p.get("money", 0)) if not human_p.is_empty() else 0
+	var human_nw: int = _compute_player_net_worth(human_p) if not human_bankrupt else 0
+	var human_props: Array[int] = _get_actor_or_team_properties(_puzzle_human_player_id) if not human_p.is_empty() else ([] as Array[int])
+	var total_buildings: int = 0
+	for tid: int in human_props:
+		total_buildings += clampi(int(property_buildings.get(tid, 0)), 0, 5)
+
+	var all_met: bool = not puz.target_objectives.is_empty()
+	for obj: Dictionary in puz.target_objectives:
+		var obj_type: String = str(obj.get("type", "")).strip_edges()
+		var label: String = str(obj.get("label", ""))
+		var met: bool = false
+		match obj_type:
+			"net_worth_above":
+				var target_nw: int = int(obj.get("amount", obj.get("target", obj.get("value", 0))))
+				met = (not human_bankrupt) and (human_nw >= target_nw)
+				if label == "":
+					label = "Patrimônio líquido >= P$ %d" % target_nw
+			"cash_above":
+				var target_cash: int = int(obj.get("amount", obj.get("target", obj.get("value", 0))))
+				met = (not human_bankrupt) and (human_cash >= target_cash)
+				if label == "":
+					label = "Caixa vivo >= P$ %d" % target_cash
+			"own_color_group":
+				var raw_grp: String = str(obj.get("group", obj.get("target", obj.get("value", ""))))
+				var norm_grp: String = _normalize_puzzle_group_id(raw_grp)
+				met = (not human_bankrupt) and _has_monopoly(_puzzle_human_player_id, norm_grp)
+				if label == "":
+					label = "Dominar grupo %s" % norm_grp
+			"own_any_in_group":
+				var raw_any_grp: String = str(obj.get("group", obj.get("target", obj.get("value", ""))))
+				var norm_any_grp: String = _normalize_puzzle_group_id(raw_any_grp)
+				if not human_bankrupt:
+					for g_tid: int in _get_group_tile_indices(norm_any_grp):
+						if _is_owned_by_player_or_team(g_tid, _puzzle_human_player_id):
+							met = true
+							break
+				if label == "":
+					label = "Possuir lote do grupo %s" % norm_any_grp
+			"min_buildings":
+				var target_b: int = int(obj.get("count", obj.get("amount", obj.get("target", obj.get("value", 0)))))
+				met = (not human_bankrupt) and (total_buildings >= target_b)
+				if label == "":
+					label = "Construções >= %d" % target_b
+			"survive_without_bankruptcy":
+				met = not human_bankrupt
+				if label == "":
+					label = "Sobreviver sem falência"
+			_:
+				met = false
+		objectives_status.append({
+			"type": obj_type,
+			"label": label,
+			"met": met
+		})
+		all_met = all_met and met
+
+	return {
+		"all_met": all_met,
+		"human_bankrupt": human_bankrupt,
+		"objectives_status": objectives_status
+	}
+
+func check_puzzle_conditions() -> Dictionary:
+	if not _is_puzzle_mode or _current_puzzle_scenario == null or not (_current_puzzle_scenario is PuzzleScenarioScript):
+		return {}
+	var puz: PuzzleScenarioScript = _current_puzzle_scenario as PuzzleScenarioScript
+	var eval_res: Dictionary = _evaluate_puzzle_objectives()
+	if _puzzle_completed_emitted:
+		return eval_res
+	var sc_id: String = puz.scenario_id
+	var all_met: bool = bool(eval_res.get("all_met", false))
+	var human_bankrupt: bool = bool(eval_res.get("human_bankrupt", false))
+	var max_t: int = maxi(1, puz.max_turns)
+	if all_met and not human_bankrupt:
+		_puzzle_completed_emitted = true
+		current_state = TurnState.GAME_OVER
+		_bot_turn_token += 1
+		_is_bot_thinking = false
+		_is_animating = false
+		var stars: int = 3 if (_puzzle_turns_used == 0 or _puzzle_turns_used < maxi(1, max_t - 1)) else 2
+		stars = clampi(stars, 1, 3)
+		PuzzleScenarioScript.save_scenario_progress(sc_id, stars, puzzle_progress_file_path)
+		_last_tile_summary = "Desafio concluído! %s (%d estrela(s))." % [puz.title, stars]
+		_log_both(_last_tile_summary)
+		_play_sfx("victory")
+		puzzle_completed.emit(sc_id, true, stars)
+		_sync_hud()
+	elif human_bankrupt or _puzzle_turns_used >= max_t:
+		_puzzle_completed_emitted = true
+		current_state = TurnState.GAME_OVER
+		_bot_turn_token += 1
+		_is_bot_thinking = false
+		_is_animating = false
+		_last_tile_summary = "Desafio falhou: %s." % puz.title
+		_log_both(_last_tile_summary)
+		_play_sfx("bankrupt")
+		puzzle_completed.emit(sc_id, false, 0)
+		_sync_hud()
+	return eval_res
+
+func _build_puzzle_player_dict(pid: int, cfg: Dictionary, is_bot: bool, assigned_profile: String, default_color: String) -> Dictionary:
+	return {
+		"id": pid,
+		"peer_id": 0 if is_bot else int(cfg.get("peer_id", 1)),
+		"name": str(cfg.get("name", ("Rival %d" % pid) if is_bot else "Estanceiro")),
+		"money": int(board_config.get("starting_money", 2558)),
+		"position": 0,
+		"in_jail": false,
+		"jail_turns": 0,
+		"jail_free_cards": 0,
+		"passes_porteira": 0,
+		"properties": [],
+		"bankrupt": false,
+		"is_bot": is_bot,
+		"bot_profile": assigned_profile,
+		"pawn_id": str(cfg.get("pawn_id", "cuia")),
+		"pawn_name": str(cfg.get("pawn_name", "Cuia de Chimarrão")),
+		"pawn_code": str(cfg.get("pawn_code", "CU")),
+		"color_hex": str(cfg.get("color_hex", default_color)),
+		"team_id": -1,
+		"team_name": "",
+		"team_color_hex": ""
+	}
+
+func load_puzzle_scenario(scenario: Resource) -> void:
+	if scenario == null or not (scenario is PuzzleScenarioScript):
+		return
+	var puz: PuzzleScenarioScript = scenario as PuzzleScenarioScript
+	_reset_match_state()
+	if board_view != null:
+		board_view.cancel_animations()
+
+	_game_rules_mode = "classic"
+	_seasons_enabled = false
+	_dynamic_initial_draft = false
+	_dynamic_secret_missions = false
+	_round_limit = 0
+	_net_worth_goal = 0
+	_monopoly_goal = 0
+	_house_rules["auction_on_decline"] = false
+	_house_rules["fim_de_safra"] = false
+	_team_mode = "ffa"
+	_active_net_session_id = 0
+
+	var default_colors: Array[String] = ["#E11D48", "#10B981", "#FACC15", "#2563EB", "#8B5CF6", "#F97316"]
+	players.clear()
+
+	if not puz.player_configs.is_empty():
+		var bot_count: int = 0
+		for cfg: Dictionary in puz.player_configs:
+			if bool(cfg.get("is_bot", false)):
+				bot_count += 1
+		var hidden_profiles: Array[String] = bot_ai.assign_hidden_profiles(bot_count)
+		var bot_cursor: int = 0
+		for i: int in range(puz.player_configs.size()):
+			var cfg: Dictionary = puz.player_configs[i]
+			var pid: int = int(cfg.get("id", i))
+			var is_bot: bool = bool(cfg.get("is_bot", false))
+			var assigned_profile: String = ""
+			if is_bot:
+				var forced_p: String = str(cfg.get("bot_profile", ""))
+				if forced_p != "":
+					assigned_profile = forced_p
+				elif bot_cursor < hidden_profiles.size():
+					assigned_profile = hidden_profiles[bot_cursor]
+					bot_cursor += 1
+				else:
+					assigned_profile = BotAIClass.PROFILE_CONSERVADOR
+			players.append(_build_puzzle_player_dict(pid, cfg, is_bot, assigned_profile, default_colors[i % default_colors.size()]))
+	else:
+		var pid_set: Dictionary[int, bool] = {0: true}
+		for k_cash: int in puz.initial_cash.keys():
+			if k_cash >= 0:
+				pid_set[k_cash] = true
+		for k_pos: int in puz.initial_positions.keys():
+			if k_pos >= 0:
+				pid_set[k_pos] = true
+		for v_owner: int in puz.initial_ownership.values():
+			if v_owner >= 0:
+				pid_set[v_owner] = true
+		var sorted_pids: Array[int] = []
+		for pid_key: int in pid_set.keys():
+			sorted_pids.append(pid_key)
+		sorted_pids.sort()
+		if sorted_pids.size() < 2:
+			var fallback_rival: int = 1
+			while pid_set.has(fallback_rival):
+				fallback_rival += 1
+			sorted_pids.append(fallback_rival)
+		var bot_count_auto: int = 0
+		for pid_val: int in sorted_pids:
+			if pid_val > 0:
+				bot_count_auto += 1
+		var hidden_auto: Array[String] = bot_ai.assign_hidden_profiles(bot_count_auto)
+		var auto_cursor: int = 0
+		for idx_s: int in range(sorted_pids.size()):
+			var pid_val: int = sorted_pids[idx_s]
+			var is_b: bool = (pid_val > 0)
+			var prof: String = ""
+			if is_b:
+				if auto_cursor < hidden_auto.size():
+					prof = hidden_auto[auto_cursor]
+					auto_cursor += 1
+				else:
+					prof = BotAIClass.PROFILE_CONSERVADOR
+			players.append(_build_puzzle_player_dict(pid_val, {}, is_b, prof, default_colors[idx_s % default_colors.size()]))
+
+	if players.size() < 2:
+		var extra_pid: int = 1
+		while not _get_player_by_id(extra_pid).is_empty():
+			extra_pid += 1
+		var extra_prof: String = BotAIClass.PROFILE_CONSERVADOR
+		players.append(_build_puzzle_player_dict(extra_pid, {}, true, extra_prof, default_colors[players.size() % default_colors.size()]))
+
+	var default_start_cash: int = int(board_config.get("starting_money", 2558))
+	var tile_count: int = maxi(1, tiles.size())
+	for p: Dictionary in players:
+		var pid: int = int(p["id"])
+		p["money"] = int(puz.initial_cash.get(pid, default_start_cash))
+		p["position"] = posmod(int(puz.initial_positions.get(pid, 0)), tile_count)
+
+	for t_idx: int in puz.initial_ownership.keys():
+		if t_idx < 0 or t_idx >= tiles.size():
+			continue
+		var owner_pid: int = int(puz.initial_ownership[t_idx])
+		var owner_p: Dictionary = _get_player_by_id(owner_pid)
+		if owner_p.is_empty():
+			continue
+		property_owners[t_idx] = owner_pid
+		var owner_props: Array = owner_p["properties"]
+		if not (t_idx in owner_props):
+			owner_props.append(t_idx)
+
+	bank_houses_left = int(board_config.get("max_houses_bank", 32))
+	bank_hotels_left = int(board_config.get("max_hotels_bank", 12))
+	for t_idx: int in puz.initial_buildings.keys():
+		if t_idx < 0 or t_idx >= tiles.size():
+			continue
+		if str(tiles[t_idx].get("type", "")) != "PROPERTY":
+			continue
+		var req_lvl: int = clampi(int(puz.initial_buildings[t_idx]), 0, 5)
+		if req_lvl == 0:
+			continue
+		if req_lvl >= 5:
+			if bank_hotels_left > 0:
+				property_buildings[t_idx] = 5
+				bank_hotels_left -= 1
+		else:
+			var houses_to_place: int = mini(req_lvl, bank_houses_left)
+			if houses_to_place > 0:
+				property_buildings[t_idx] = houses_to_place
+				bank_houses_left -= houses_to_place
+
+	for t_idx: int in puz.initial_mortgages.keys():
+		if t_idx < 0 or t_idx >= tiles.size():
+			continue
+		if bool(puz.initial_mortgages[t_idx]) and property_owners.has(t_idx):
+			mortgaged_tiles[t_idx] = true
+
+	_is_puzzle_mode = true
+	_current_puzzle_scenario = puz
+	_puzzle_dice_queue = puz.deterministic_dice_queue.duplicate()
+	_puzzle_turns_used = 0
+	_puzzle_completed_emitted = false
+	_puzzle_human_player_id = int(players[0].get("id", 0))
+	for p: Dictionary in players:
+		if not bool(p.get("is_bot", false)):
+			_puzzle_human_player_id = int(p.get("id", 0))
+			break
+
+	current_player_index = 0
+	for p_idx: int in range(players.size()):
+		if int(players[p_idx].get("id", -1)) == _puzzle_human_player_id:
+			current_player_index = p_idx
+			break
+
+	_match_active = true
+	current_state = TurnState.WAITING_ROLL
+	doubles_count = 0
+	current_round = 1
+	_selected_property_tile = -1
+	_last_tile_summary = "%s — %s" % [puz.title, puz.description]
+
+	_init_match_stats()
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		var stale_focus: Control = vp.gui_get_focus_owner()
+		if stale_focus != null:
+			stale_focus.release_focus()
+	if setup_screen != null:
+		setup_screen.close_screen()
+	if hud != null:
+		hud.clear_log()
+		hud.hide_all_modals()
+		hud.set_match_ui_visible(true)
+	if board_view != null:
+		if not board_view.is_board_built():
+			board_view.build_board(tiles)
+		board_view.set_rendering_active(true)
+		if hud != null:
+			board_view.set_viewport_rect(hud.get_board_viewport_rect())
+		board_view.setup_tokens(players)
+		_sync_board_visuals()
+	if sound_manager != null and DisplayServer.get_name() != "headless":
+		sound_manager.set_ambient_season(get_current_season_id())
+
+	_log_both("Modo Puzzle iniciado: %s (Limite: %d turno(s))." % [puz.title, puz.max_turns])
+	_sync_hud()
+	check_puzzle_conditions()
+
+func restart_current_puzzle() -> void:
+	if _current_puzzle_scenario != null:
+		load_puzzle_scenario(_current_puzzle_scenario)
 
 func _would_complete_monopoly(player_id: int, tile_idx: int) -> bool:
 	if tile_idx < 0 or tile_idx >= tiles.size():
@@ -3127,7 +3521,8 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 			"can_use_passe_porteira": can_use_passe_porteira(),
 			"pending_rent": _pending_rent_charge.duplicate(true),
 			"game_rules_mode": _game_rules_mode,
-			"is_dynamic_mode": is_passe_porteira_enabled()
+			"is_dynamic_mode": is_passe_porteira_enabled(),
+			"puzzle": get_puzzle_snapshot()
 		}
 		headless_payload.merge(_build_spectator_hud_extras(), true)
 		hud_state_synced.emit(headless_payload)
@@ -3306,7 +3701,8 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 		"can_use_passe_porteira": can_use_passe_porteira(),
 		"pending_rent": _pending_rent_charge.duplicate(true),
 		"game_rules_mode": _game_rules_mode,
-		"is_dynamic_mode": is_passe_porteira_enabled()
+		"is_dynamic_mode": is_passe_porteira_enabled(),
+		"puzzle": get_puzzle_snapshot()
 	}
 	hud_payload.merge(_build_spectator_hud_extras(), true)
 	hud_state_synced.emit(hud_payload)
@@ -3452,7 +3848,7 @@ func _run_bot_turn(expected_token: int) -> void:
 					continue
 
 				# Negociação estratégica dinâmica entre bots (máximo 1 negócio por turno)
-				if not _bot_traded_this_turn and _can_open_trade():
+				if not _is_puzzle_mode and not _bot_traded_this_turn and _can_open_trade():
 					var proposal: Dictionary = bot_ai.choose_bot_trade_proposal(
 						bot,
 						players,
@@ -3523,12 +3919,16 @@ func _finish_post_move_step(player: Dictionary) -> void:
 		_has_extra_roll = false
 		doubles_count = 0
 		current_state = TurnState.MANAGEMENT
+		if _is_puzzle_mode:
+			check_puzzle_conditions()
 		return
 	if _has_extra_roll and not bool(player.get("in_jail", false)):
 		_log_both("Tirou dupla! Pode rolar os dados de novo.")
 		current_state = TurnState.WAITING_ROLL
 	else:
 		current_state = TurnState.MANAGEMENT
+	if _is_puzzle_mode:
+		check_puzzle_conditions()
 
 func decline_buy_property() -> void:
 	if not _match_active or _is_animating or current_state != TurnState.EVALUATING or not _pending_rent_charge.is_empty():
@@ -3579,7 +3979,10 @@ func build_on_property(tile_idx: int) -> void:
 	_inc_match_stat(pid, "builds_made", 1)
 	_play_sfx("build")
 	_evaluate_secret_missions()
-	_sync_hud()
+	if _is_puzzle_mode:
+		check_puzzle_conditions()
+	if current_state != TurnState.GAME_OVER:
+		_sync_hud()
 	if hud != null:
 		hud.flash_action_feedback("positive")
 	var b_title: String = "Hotel Construído!" if current_lvl == 4 else "Casa Construída!"
@@ -3652,6 +4055,8 @@ func sell_building_on_property(tile_idx: int) -> void:
 	_play_sfx("mortgage")
 	_check_post_liquidation_bankruptcy(player)
 	_evaluate_secret_missions()
+	if _is_puzzle_mode:
+		check_puzzle_conditions()
 	if current_state != TurnState.GAME_OVER:
 		_sync_hud()
 	if hud != null:
@@ -3768,6 +4173,8 @@ func apply_construction_cart(raw_target_levels: Dictionary) -> bool:
 	_log_both("%s confirmou carrinho de obras (%d lotes atualizados, %s)." % [str(player["name"]), changes_count, verb_txt])
 	_check_post_liquidation_bankruptcy(player)
 	_evaluate_secret_missions()
+	if _is_puzzle_mode:
+		check_puzzle_conditions()
 	if current_state != TurnState.GAME_OVER:
 		_sync_hud()
 	if hud != null:
@@ -3810,6 +4217,8 @@ func toggle_mortgage(tile_idx: int) -> void:
 	_play_sfx("build" if was_mortgaged else "mortgage")
 	_check_post_liquidation_bankruptcy(player)
 	_evaluate_secret_missions()
+	if _is_puzzle_mode:
+		check_puzzle_conditions()
 	if current_state != TurnState.GAME_OVER:
 		_sync_hud()
 	if hud != null:
@@ -3872,6 +4281,10 @@ func roll_dice() -> void:
 	var session_token: int = _match_session_token
 	var d1: int = randi_range(1, 6)
 	var d2: int = randi_range(1, 6)
+	if _is_puzzle_mode and not _puzzle_dice_queue.is_empty():
+		var forced_pair: Vector2i = _puzzle_dice_queue.pop_front()
+		d1 = clampi(forced_pair.x, 1, 6)
+		d2 = clampi(forced_pair.y, 1, 6)
 	var total: int = d1 + d2
 	var is_double: bool = (d1 == d2)
 	var player: Dictionary = players[current_player_index]
@@ -3976,7 +4389,11 @@ func roll_dice() -> void:
 		return
 	if current_state != TurnState.EVALUATING:
 		_finish_post_move_step(player)
+	elif _is_puzzle_mode and current_state != TurnState.GAME_OVER:
+		check_puzzle_conditions()
 
+	if current_state == TurnState.GAME_OVER:
+		return
 	_sync_hud()
 	if _pending_bot_after_move or (_is_current_player_bot() and not _is_bot_thinking):
 		_pending_bot_after_move = false
@@ -4654,6 +5071,10 @@ func _check_bankruptcy(player: Dictionary, force_bankrupt: bool = false, credito
 			winner_player = p
 
 	var sides_left: int = _count_active_teams() if is_team_mode() else active_count
+	if _is_puzzle_mode:
+		_play_sfx("bankrupt")
+		check_puzzle_conditions()
+		return
 	if sides_left > 1:
 		_play_sfx("bankrupt")
 		if is_team_mode():
@@ -4943,7 +5364,10 @@ func buy_current_property() -> void:
 		_broadcast_tile_pulse(pos, board_view.get_player_color(int(player["id"])), "COMPRADO!")
 	_finish_post_move_step(player)
 	_evaluate_secret_missions()
-	_sync_hud()
+	if _is_puzzle_mode:
+		check_puzzle_conditions()
+	if current_state != TurnState.GAME_OVER:
+		_sync_hud()
 	if hud != null:
 		hud.flash_action_feedback("positive")
 	_broadcast_toast_event("Nova Escritura!", "%s adquiriu %s por P$ %d." % [str(player["name"]), str(tile["name"]), price], "positive")
@@ -5055,6 +5479,14 @@ func end_turn() -> void:
 			_bot_turn_token += 1
 			_is_bot_thinking = false
 			_sync_hud()
+			return
+
+	if _is_puzzle_mode and int(current_player.get("id", -1)) == _puzzle_human_player_id:
+		_puzzle_turns_used += 1
+		check_puzzle_conditions()
+		if _puzzle_completed_emitted or current_state == TurnState.GAME_OVER:
+			_bot_turn_token += 1
+			_is_bot_thinking = false
 			return
 
 	_advance_turn_after_bankruptcy(int(current_player["id"]))
@@ -7152,7 +7584,7 @@ func _get_active_team_pings_snapshot() -> Dictionary:
 	return out
 
 func save_local_autosave() -> bool:
-	if _is_online_match() or not _match_active or players.is_empty() or current_state == TurnState.GAME_OVER:
+	if _is_puzzle_mode or _is_online_match() or not _match_active or players.is_empty() or current_state == TurnState.GAME_OVER:
 		return false
 	var owners_ser: Dictionary = {}
 	for k: int in property_owners.keys():

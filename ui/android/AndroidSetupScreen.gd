@@ -223,6 +223,12 @@ func _build_ui() -> void:
 	_btn_mode_p2p.pressed.connect(func() -> void: _set_mode_tab(MODE_TAB_ENET))
 	modes_stack.add_child(_btn_mode_p2p)
 
+	_btn_mode_puzzles = Button.new()
+	_btn_mode_puzzles.text = "DESAFIOS DO TROPEIRO\nPuzzles Solo Determinísticos"
+	_btn_mode_puzzles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_mode_puzzles.pressed.connect(_open_puzzle_hub)
+	modes_stack.add_child(_btn_mode_puzzles)
+
 	var s1_sp: Control = Control.new()
 	s1_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_step1_panel.add_child(s1_sp)
@@ -963,6 +969,7 @@ func _build_slot_card(slot_idx: int, _f_scale: float, _ctrl_h: float) -> PanelCo
 func _on_viewport_size_changed() -> void:
 	if _cards_grid != null:
 		_cards_grid.columns = 1
+	_layout_puzzle_hub()
 
 func _refresh_mode_tabs() -> void:
 	if _btn_mode_local != null:
@@ -980,6 +987,8 @@ func _refresh_mode_tabs() -> void:
 			_style_button(_btn_mode_web, "#1A3E4C", "#235366", "#132D38", "#4EA8DE", Color("#E4F6FF"), 15, Vector2(0.0, 82.0), 12, 2)
 		else:
 			_style_button(_btn_mode_web, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#A7BDB0"), 15, Vector2(0.0, 82.0), 12, 1)
+	if _btn_mode_puzzles != null:
+		_style_button(_btn_mode_puzzles, "#231B16", "#33251D", "#1A1412", "#B86B35", Color("#F5D06F"), 15, Vector2(0.0, 82.0), 12, 2)
 	if _p2p_panel != null:
 		_p2p_panel.visible = (_active_mode_tab == MODE_TAB_ENET)
 	if _web_panel != null:

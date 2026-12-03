@@ -680,8 +680,9 @@ func _update_responsive_layout() -> void:
 			_mobile_top_panel.offset_bottom = pad + top_h
 			_mobile_top_panel.custom_minimum_size = Vector2(board_w, 0.0)
 		var board_top: float = pad + top_h + gap
-		var bottom_h: float = clampf(vp_size.y * 0.285, 248.0, 340.0)
-		var board_h: float = maxf(280.0, vp_size.y - board_top - bottom_h - gap - pad)
+		var is_puzzle_active: bool = bool(_cached_puzzle.get("is_puzzle_mode", false))
+		var bottom_h: float = clampf(vp_size.y * 0.34, 290.0, 380.0) if is_puzzle_active else clampf(vp_size.y * 0.285, 248.0, 340.0)
+		var board_h: float = maxf(260.0 if is_puzzle_active else 280.0, vp_size.y - board_top - bottom_h - gap - pad)
 		var panel_top: float = board_top + board_h + gap
 
 		_last_board_rect = Rect2(Vector2(pad, board_top), Vector2(board_w, board_h))
@@ -747,6 +748,7 @@ func _update_responsive_layout() -> void:
 
 	_layout_event_toast()
 	_layout_spectator_hud()
+	_layout_puzzle_hud()
 	board_layout_updated.emit(_last_board_rect)
 
 func refresh_hud(
@@ -796,6 +798,7 @@ func refresh_hud(
 			_dock_card.visible = false
 	if _btn_cart_open != null and not _cached_is_local_spectator:
 		_apply_mobile_icon_button(_btn_cart_open, "build", "Obras", Color("#E8FFF2"), 22)
+	_apply_puzzle_mobile_dock_ergonomics(bool(_cached_puzzle.get("is_puzzle_mode", false)))
 
 func _layout_event_toast() -> void:
 	if _toast_panel == null:

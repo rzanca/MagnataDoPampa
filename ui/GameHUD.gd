@@ -41,6 +41,7 @@ signal use_passe_porteira_pressed
 signal pay_pending_rent_pressed
 signal spectator_camera_focus_requested(player_id: int)
 signal spectator_leave_requested
+signal puzzle_restart_requested
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.gd")
@@ -49,6 +50,7 @@ const ConstructionCartHelper = preload("res://ui/shared/ConstructionCartHelper.g
 const MobileIconFactory = preload("res://ui/shared/MobileIconFactory.gd")
 const FloatingTextSpawner = preload("res://ui/shared/FloatingTextSpawner.gd")
 const NetWorthGraphClass = preload("res://ui/shared/NetWorthGraph.gd")
+const PuzzleScenarioClass = preload("res://core/PuzzleScenarioResource.gd")
 
 const STATUS_BG_DEFAULT: Color = Color(UIStyleTokens.BG_STATUS_DEFAULT)
 const STATUS_BORDER_DEFAULT: Color = Color(UIStyleTokens.BORDER_GOLD)
@@ -550,6 +552,24 @@ var _oracle_target_name: String = ""
 var _oracle_target_team_id: int = -1
 var _oracle_last_feedback: String = ""
 
+var _cached_puzzle: Dictionary = {}
+var _puzzle_goals_expanded: bool = true
+var _puzzle_banner: PanelContainer = null
+var _puzzle_title_label: Label = null
+var _puzzle_turns_label: Label = null
+var _puzzle_dice_row: HFlowContainer = null
+var _puzzle_restart_btn: Button = null
+var _puzzle_goals_panel: PanelContainer = null
+var _puzzle_goals_toggle_btn: Button = null
+var _puzzle_goals_list: VBoxContainer = null
+var _puzzle_result_overlay: Control = null
+var _puzzle_result_card: PanelContainer = null
+var _puzzle_result_title_label: Label = null
+var _puzzle_result_stars_label: Label = null
+var _puzzle_result_desc_label: Label = null
+var _puzzle_result_restart_btn: Button = null
+var _puzzle_result_lobby_btn: Button = null
+
 var _last_board_rect: Rect2 = Rect2(18.0, 18.0, 1418.0, 1044.0)
 var _last_layout_vp_size: Vector2 = Vector2.ZERO
 
@@ -563,6 +583,9 @@ func _is_mobile_victory_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _is_mobile_spectator_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+
+func _is_mobile_puzzle_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _resolve_platform_profile() -> RefCounted:
@@ -582,6 +605,7 @@ func bind_core_signals(core_manager: Node) -> void:
 			core_manager.connect("turn_state_changed", cb)
 	_connect_core_auction_signal(core_manager)
 	_connect_core_hud_state_signal(core_manager)
+	_connect_core_puzzle_signal(core_manager)
 
 func bind_network_signals(net_manager: Node) -> void:
 	if net_manager == null:
@@ -597,6 +621,13 @@ func _connect_core_hud_state_signal(core_manager: Node) -> void:
 	var hs_cb: Callable = Callable(self, "_on_core_hud_state_synced")
 	if not core_manager.is_connected("hud_state_synced", hs_cb):
 		core_manager.connect("hud_state_synced", hs_cb)
+
+func _connect_core_puzzle_signal(core_manager: Node) -> void:
+	if core_manager == null or not core_manager.has_signal("puzzle_completed"):
+		return
+	var puz_cb: Callable = Callable(self, "show_puzzle_result_modal")
+	if not core_manager.is_connected("puzzle_completed", puz_cb):
+		core_manager.connect("puzzle_completed", puz_cb)
 
 func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
 	_cached_is_team_mode = bool(snapshot.get("is_team_mode", false))
@@ -675,6 +706,12 @@ func _on_core_hud_state_synced(snapshot: Dictionary) -> void:
 			_bot_banner.visible = false
 		if _dock_card != null:
 			_dock_card.visible = false
+	var raw_puz: Variant = snapshot.get("puzzle", {})
+	if raw_puz is Dictionary:
+		_cached_puzzle = (raw_puz as Dictionary).duplicate(true)
+	else:
+		_cached_puzzle = {}
+	_refresh_puzzle_hud()
 
 func _get_player_passes_count(player_id: int) -> int:
 	if player_id < 0:
@@ -804,7 +841,7 @@ func _ready() -> void:
 	if get_parent() != null:
 		_connect_core_auction_signal(get_parent())
 		_connect_core_hud_state_signal(get_parent())
-		_connect_core_hud_state_signal(get_parent())
+		_connect_core_puzzle_signal(get_parent())
 	var vp: Viewport = get_viewport()
 	if vp != null:
 		vp.size_changed.connect(_update_responsive_layout)
@@ -826,6 +863,7 @@ func _bind_floating_spawner() -> void:
 	if core_mgr != null:
 		_connect_core_auction_signal(core_mgr)
 		_connect_core_hud_state_signal(core_mgr)
+		_connect_core_puzzle_signal(core_mgr)
 	if _floating_spawner == null or not is_instance_valid(_floating_spawner):
 		return
 	if core_mgr == null:
@@ -923,6 +961,10 @@ func _format_brl(amount: int) -> String:
 	return UIStyleTokens.format_brl(amount)
 
 func try_close_top_modal() -> bool:
+	if _puzzle_result_overlay != null and _puzzle_result_overlay.visible:
+		hide_puzzle_result_modal()
+		menu_requested.emit()
+		return true
 	if _chance_overlay != null and _chance_overlay.visible:
 		hide_chance_card_modal(true)
 		return true
@@ -1079,11 +1121,39 @@ func _input(event: InputEvent) -> void:
 					if spec_vp_focus != null:
 						spec_vp_focus.set_input_as_handled()
 					return
+		if bool(_cached_puzzle.get("is_puzzle_mode", false)) and not _is_mobile_puzzle_ui():
+			var puz_vp_focus: Viewport = get_viewport()
+			var puz_focus_ctrl: Control = puz_vp_focus.gui_get_focus_owner() if puz_vp_focus != null else null
+			var puz_typing: bool = puz_focus_ctrl != null and puz_focus_ctrl.is_visible_in_tree() and (puz_focus_ctrl is LineEdit or puz_focus_ctrl is TextEdit)
+			if not puz_typing:
+				var puz_result_open: bool = _puzzle_result_overlay != null and _puzzle_result_overlay.visible
+				if key_event.keycode == KEY_R:
+					if puz_result_open or not has_blocking_modal_open():
+						hide_puzzle_result_modal()
+						puzzle_restart_requested.emit()
+						if puz_vp_focus != null:
+							puz_vp_focus.set_input_as_handled()
+						return
+				if puz_result_open:
+					if key_event.keycode == KEY_SPACE:
+						hide_puzzle_result_modal()
+						puzzle_restart_requested.emit()
+						if puz_vp_focus != null:
+							puz_vp_focus.set_input_as_handled()
+						return
+					if key_event.keycode == KEY_ESCAPE:
+						hide_puzzle_result_modal()
+						menu_requested.emit()
+						if puz_vp_focus != null:
+							puz_vp_focus.set_input_as_handled()
+						return
 		if key_event.keycode == KEY_ESCAPE:
 			if try_close_top_modal():
 				get_viewport().set_input_as_handled()
 
 func has_blocking_modal_open() -> bool:
+	if _puzzle_result_overlay != null and _puzzle_result_overlay.visible:
+		return true
 	if _auction_overlay != null and _auction_overlay.visible:
 		return true
 	if _trade_confirm_overlay != null and _trade_confirm_overlay.visible:
@@ -1243,6 +1313,7 @@ func _update_responsive_layout() -> void:
 	_layout_fim_de_safra_banner()
 	_layout_passe_porteira_prompt()
 	_layout_spectator_hud()
+	_layout_puzzle_hud()
 
 	board_layout_updated.emit(_last_board_rect)
 
@@ -6859,6 +6930,11 @@ func _build_help_modal() -> void:
 			"Ao declarar falência enquanto restam aliados vivos em equipe (ou outros humanos em partidas online), você entra automaticamente no Modo Espectador: os controles de turno são ocultados, a barra superior azul permite focar a câmera em cada aliado vivo, usar Visão Livre, alternar 2D/3D ou Sair, e a Carta do Lote abre em modo Somente Leitura • Consulta mantendo os Pings Táticos da Equipe acessíveis (inclusive na barra inferior). No minigame Oráculo do Pampa, dê palpites sobre onde o jogador da vez vai parar (Lote Rival, Lote Amigo/Neutro ou Sorte/Xadrez) para acumular Pontos de Chimarrão — placar puramente recreativo, totalmente isolado de P$!"
 			if is_mobile_help
 			else "Ao declarar falência enquanto restam aliados vivos em equipe (ou outros humanos em partidas online), você entra automaticamente no Modo Espectador: os controles de turno são ocultados, a barra superior azul permite focar a câmera em cada aliado vivo, usar Visão Livre, alternar 2D/3D ou Sair, e a Carta do Lote abre em modo Somente Leitura • Consulta mantendo os Pings Táticos da Equipe acessíveis (inclusive na barra inferior). No minigame Oráculo do Pampa, dê palpites sobre onde o jogador da vez vai parar para acumular Pontos de Chimarrão — placar puramente recreativo, totalmente isolado de P$! Atalhos no Desktop (sem modal aberto): [1] Lote Rival, [2] Lote Amigo/Neutro, [3] Sorte/Xadrez e [ESC] Alternar Câmera de Espectador."
+		)],
+		["14. Desafios do Tropeiro (Modo Puzzle)", (
+			"Acesse Desafios do Tropeiro na Etapa 1 do Lobby para enfrentar cenários solo com tabuleiro pré-montado, limite rígido de turnos e Fila de Dados Determinísticos visível no topo da tela. Acompanhe suas metas em tempo real no checklist retrátil (Objetivos X/Y), conquiste de 1 a 3 estrelas salvas localmente e toque no botão de reinício rápido no topo sempre que quiser testar outra estratégia em P$ / Pilas (alvos ampliados na zona do polegar)."
+			if is_mobile_help
+			else "Acesse Desafios do Tropeiro na Etapa 1 do Lobby para enfrentar cenários solo com tabuleiro pré-montado, limite rígido de turnos e Fila de Dados Determinísticos visível no topo da tela. Acompanhe suas metas em tempo real no checklist retrátil (Objetivos X/Y), conquiste de 1 a 3 estrelas salvas localmente e use o reinício instantâneo a qualquer momento. Atalhos no Desktop: [R] Reiniciar Cenário imediatamente e, na tela de resultado, [R] ou [Espaço] para Jogar Novamente e [ESC] para Voltar ao Lobby."
 		)]
 	]
 
@@ -10501,6 +10577,7 @@ func hide_all_modals() -> void:
 	hide_trophies_modal()
 	hide_tutorial_modal()
 	hide_victory_modal()
+	hide_puzzle_result_modal()
 	hide_event_toast()
 	hide_tactical_ping_toast()
 
@@ -10540,6 +10617,10 @@ func reset_hud_state() -> void:
 	_trade_offer_passes = 0
 	_trade_request_passes = 0
 	_cached_fim_de_safra.clear()
+	_cached_puzzle.clear()
+	_puzzle_goals_expanded = true
+	_refresh_puzzle_hud()
+	_apply_puzzle_mobile_dock_ergonomics(false)
 	if _tactical_ping_panel != null:
 		_tactical_ping_panel.visible = false
 	hide_tactical_ping_toast()
@@ -11016,6 +11097,7 @@ func refresh_hud(
 		else:
 			_btn_deeds_jump.text = "Escrituras (%d)" % owned_options.size()
 	_btn_deeds_jump.disabled = not has_active
+	_apply_puzzle_mobile_dock_ergonomics(bool(_cached_puzzle.get("is_puzzle_mode", false)))
 
 func set_network_identity(is_online: bool, is_host: bool, local_peer_id: int, local_player_id: int, wait_text: String, transport_label: String = "ONLINE", room_code: String = "") -> void:
 	_net_is_online = is_online
@@ -11635,3 +11717,463 @@ func _rebuild_players_list(players: Array[Dictionary], current_idx: int, player_
 		row.add_child(chevron_lbl)
 	if _players_box != null and _players_box.get_parent() is ScrollContainer:
 		UIStyleTokens.configure_touch_scroll(_players_box.get_parent() as ScrollContainer)
+
+
+func _ensure_puzzle_hud() -> void:
+	if _hud_root == null or _puzzle_banner != null:
+		return
+	var is_mobile: bool = _is_mobile_puzzle_ui()
+
+	_puzzle_banner = PanelContainer.new()
+	_puzzle_banner.name = "PuzzleBanner"
+	_puzzle_banner.visible = false
+	_puzzle_banner.z_index = 46
+	_puzzle_banner.mouse_filter = Control.MOUSE_FILTER_STOP
+	var banner_style: StyleBoxFlat = _make_panel_style("#1A1412", "#B86B35", 10, 2)
+	banner_style.content_margin_left = 10.0 if is_mobile else 14.0
+	banner_style.content_margin_right = 10.0 if is_mobile else 14.0
+	banner_style.content_margin_top = 8.0
+	banner_style.content_margin_bottom = 8.0
+	banner_style.shadow_size = 12
+	banner_style.shadow_color = Color(0.0, 0.0, 0.0, 0.52)
+	_puzzle_banner.add_theme_stylebox_override("panel", banner_style)
+	_hud_root.add_child(_puzzle_banner)
+
+	var banner_vb: VBoxContainer = VBoxContainer.new()
+	banner_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner_vb.add_theme_constant_override("separation", 6)
+	_puzzle_banner.add_child(banner_vb)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_theme_constant_override("separation", 8)
+	banner_vb.add_child(top_row)
+
+	var title_vb: VBoxContainer = VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 4)
+	top_row.add_child(title_vb)
+
+	_puzzle_title_label = Label.new()
+	_puzzle_title_label.text = "Desafio do Tropeiro"
+	_puzzle_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_puzzle_title_label.add_theme_font_override("font", _bold_font)
+	_puzzle_title_label.add_theme_font_size_override("font_size", _fs(14.5 if is_mobile else 15.5))
+	_puzzle_title_label.add_theme_color_override("font_color", Color("#D4A017"))
+	title_vb.add_child(_puzzle_title_label)
+
+	var turns_pill: PanelContainer = PanelContainer.new()
+	turns_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var turns_sb: StyleBoxFlat = _make_panel_style("#B86B35", "#D4A017", 6, 1)
+	turns_sb.content_margin_left = 8.0
+	turns_sb.content_margin_right = 8.0
+	turns_sb.content_margin_top = 3.0
+	turns_sb.content_margin_bottom = 3.0
+	turns_pill.add_theme_stylebox_override("panel", turns_sb)
+	title_vb.add_child(turns_pill)
+
+	_puzzle_turns_label = Label.new()
+	_puzzle_turns_label.text = "0 Turno(s) Restante(s)"
+	if _bold_font != null:
+		_puzzle_turns_label.add_theme_font_override("font", _bold_font)
+	_puzzle_turns_label.add_theme_font_size_override("font_size", _fs(11.5 if is_mobile else 12.0))
+	_puzzle_turns_label.add_theme_color_override("font_color", Color("#FFFDF5"))
+	turns_pill.add_child(_puzzle_turns_label)
+
+	_puzzle_restart_btn = Button.new()
+	_puzzle_restart_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if is_mobile:
+		_puzzle_restart_btn.text = "↻"
+		_puzzle_restart_btn.tooltip_text = "Reiniciar Cenário"
+		_apply_button_theme(_puzzle_restart_btn, "#24201E", "#332B26", "#1A1412", "#B86B35", Color("#D4A017"), true, 56.0, _fs(20.0), 8.0, true)
+		_puzzle_restart_btn.custom_minimum_size = Vector2(56.0, 56.0)
+	else:
+		_puzzle_restart_btn.text = "↻ Reiniciar [R]"
+		_puzzle_restart_btn.tooltip_text = "Reiniciar cenário instantaneamente"
+		_apply_button_theme(_puzzle_restart_btn, "#24201E", "#332B26", "#1A1412", "#B86B35", Color("#D4A017"), true, 40.0, _fs(12.5), 12.0, true)
+		_puzzle_restart_btn.custom_minimum_size = Vector2(148.0, 40.0)
+	_puzzle_restart_btn.pressed.connect(func() -> void: puzzle_restart_requested.emit())
+	top_row.add_child(_puzzle_restart_btn)
+
+	_puzzle_dice_row = HFlowContainer.new()
+	_puzzle_dice_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_puzzle_dice_row.add_theme_constant_override("h_separation", 6)
+	_puzzle_dice_row.add_theme_constant_override("v_separation", 4)
+	banner_vb.add_child(_puzzle_dice_row)
+
+	_puzzle_goals_panel = PanelContainer.new()
+	_puzzle_goals_panel.name = "PuzzleGoalsPanel"
+	_puzzle_goals_panel.visible = false
+	_puzzle_goals_panel.z_index = 46
+	_puzzle_goals_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var goals_style: StyleBoxFlat = _make_panel_style("#1A1412", "#D4A017", 10, 1)
+	goals_style.content_margin_left = 10.0
+	goals_style.content_margin_right = 10.0
+	goals_style.content_margin_top = 8.0
+	goals_style.content_margin_bottom = 8.0
+	goals_style.shadow_size = 10
+	goals_style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	_puzzle_goals_panel.add_theme_stylebox_override("panel", goals_style)
+	_hud_root.add_child(_puzzle_goals_panel)
+
+	var goals_vb: VBoxContainer = VBoxContainer.new()
+	goals_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	goals_vb.add_theme_constant_override("separation", 6)
+	_puzzle_goals_panel.add_child(goals_vb)
+
+	_puzzle_goals_toggle_btn = Button.new()
+	_puzzle_goals_toggle_btn.text = "Objetivos (0/0) ▾"
+	_puzzle_goals_toggle_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_puzzle_goals_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_puzzle_goals_toggle_btn, "#24201E", "#2F2A27", "#1A1412", "#B86B35", Color("#F5D06F"), true, 34.0 if is_mobile else 30.0, _fs(12.5), 10.0, true)
+	_puzzle_goals_toggle_btn.pressed.connect(func() -> void:
+		_puzzle_goals_expanded = not _puzzle_goals_expanded
+		_refresh_puzzle_hud()
+	)
+	goals_vb.add_child(_puzzle_goals_toggle_btn)
+
+	_puzzle_goals_list = VBoxContainer.new()
+	_puzzle_goals_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_puzzle_goals_list.add_theme_constant_override("separation", 4)
+	goals_vb.add_child(_puzzle_goals_list)
+
+
+func _layout_puzzle_hud() -> void:
+	var is_mobile: bool = _is_mobile_puzzle_ui()
+	var vp_size: Vector2 = _get_effective_viewport_size()
+	if _puzzle_result_card != null and vp_size.x >= 320.0:
+		var res_w: float = clampf(vp_size.x * 0.92, 300.0, 500.0) if is_mobile else clampf(vp_size.x * 0.42, 480.0, 600.0)
+		_puzzle_result_card.custom_minimum_size = Vector2(minf(res_w, vp_size.x - 16.0), 0.0)
+
+	if _puzzle_banner == null or _puzzle_goals_panel == null:
+		return
+	var board_x: float = _last_board_rect.position.x
+	var board_y: float = _last_board_rect.position.y
+	var board_w: float = maxf(300.0, _last_board_rect.size.x)
+
+	if is_mobile:
+		_puzzle_banner.position = Vector2(board_x, board_y)
+		_puzzle_banner.custom_minimum_size = Vector2(board_w, 0.0)
+		_puzzle_banner.size = Vector2(board_w, 0.0)
+		_puzzle_banner.reset_size()
+		var banner_h: float = maxf(_puzzle_banner.size.y, _puzzle_banner.get_combined_minimum_size().y)
+
+		_puzzle_goals_panel.position = Vector2(board_x, board_y + banner_h + 6.0)
+		_puzzle_goals_panel.custom_minimum_size = Vector2(board_w, 0.0)
+		_puzzle_goals_panel.size = Vector2(board_w, 0.0)
+		_puzzle_goals_panel.reset_size()
+	else:
+		var qb_bottom: float = board_y + 14.0
+		if _board_quick_bar != null and _board_quick_bar.visible:
+			qb_bottom = _board_quick_bar.position.y + maxf(46.0, _board_quick_bar.size.y) + 8.0
+		var banner_w: float = minf(maxf(360.0, board_w - 28.0), 860.0)
+		_puzzle_banner.position = Vector2(board_x + 14.0, qb_bottom)
+		_puzzle_banner.custom_minimum_size = Vector2(banner_w, 0.0)
+		_puzzle_banner.size = Vector2(banner_w, 0.0)
+		_puzzle_banner.reset_size()
+		var banner_h: float = maxf(_puzzle_banner.size.y, _puzzle_banner.get_combined_minimum_size().y)
+
+		var goals_w: float = minf(maxf(320.0, board_w - 28.0), 460.0)
+		_puzzle_goals_panel.position = Vector2(board_x + 14.0, qb_bottom + banner_h + 6.0)
+		_puzzle_goals_panel.custom_minimum_size = Vector2(goals_w, 0.0)
+		_puzzle_goals_panel.size = Vector2(goals_w, 0.0)
+		_puzzle_goals_panel.reset_size()
+
+
+func _refresh_puzzle_hud() -> void:
+	var is_puzzle: bool = bool(_cached_puzzle.get("is_puzzle_mode", false))
+	if not is_puzzle:
+		if _puzzle_banner != null:
+			_puzzle_banner.visible = false
+		if _puzzle_goals_panel != null:
+			_puzzle_goals_panel.visible = false
+		_apply_puzzle_mobile_dock_ergonomics(false)
+		return
+
+	_ensure_puzzle_hud()
+	if _puzzle_banner == null or _puzzle_goals_panel == null:
+		return
+
+	_puzzle_banner.visible = true
+	_puzzle_goals_panel.visible = true
+
+	var title_txt: String = str(_cached_puzzle.get("title", "Desafio do Tropeiro"))
+	var turns_rem: int = maxi(0, int(_cached_puzzle.get("turns_remaining", 0)))
+	if _puzzle_title_label != null:
+		_puzzle_title_label.text = title_txt
+	if _puzzle_turns_label != null:
+		_puzzle_turns_label.text = "%d Turno(s) Restante(s)" % turns_rem
+
+	if _puzzle_dice_row != null:
+		_clear_control_children(_puzzle_dice_row)
+		var raw_queue: Variant = _cached_puzzle.get("dice_queue", [])
+		var queue_arr: Array = raw_queue as Array if raw_queue is Array else []
+		if queue_arr.is_empty():
+			var empty_pill: PanelContainer = PanelContainer.new()
+			var empty_sb: StyleBoxFlat = _make_panel_style("#24201E", "#4F6354", 6, 1)
+			empty_sb.content_margin_left = 8.0
+			empty_sb.content_margin_right = 8.0
+			empty_sb.content_margin_top = 4.0
+			empty_sb.content_margin_bottom = 4.0
+			empty_pill.add_theme_stylebox_override("panel", empty_sb)
+			var empty_lbl: Label = Label.new()
+			empty_lbl.text = "Fila encerrada"
+			empty_lbl.add_theme_font_size_override("font_size", _fs(11.5))
+			empty_lbl.add_theme_color_override("font_color", Color("#B6CCBA"))
+			empty_pill.add_child(empty_lbl)
+			_puzzle_dice_row.add_child(empty_pill)
+		else:
+			for idx: int in range(queue_arr.size()):
+				var item: Variant = queue_arr[idx]
+				var d1: int = 1
+				var d2: int = 1
+				if item is Vector2i:
+					var dv: Vector2i = item as Vector2i
+					d1 = dv.x
+					d2 = dv.y
+				elif item is Dictionary:
+					var dd: Dictionary = item as Dictionary
+					d1 = int(dd.get("x", 1))
+					d2 = int(dd.get("y", 1))
+				var is_next: bool = (idx == 0)
+				var badge_pill: PanelContainer = PanelContainer.new()
+				var badge_sb: StyleBoxFlat = _make_panel_style("#223428" if is_next else "#24201E", "#D4A017" if is_next else "#B86B35", 6, 2 if is_next else 1)
+				badge_sb.content_margin_left = 8.0
+				badge_sb.content_margin_right = 8.0
+				badge_sb.content_margin_top = 4.0
+				badge_sb.content_margin_bottom = 4.0
+				badge_pill.add_theme_stylebox_override("panel", badge_sb)
+
+				var badge_lbl: Label = Label.new()
+				var sum_val: int = d1 + d2
+				badge_lbl.text = ("Próximo: 🎲 %d+%d = %d" % [d1, d2, sum_val]) if is_next else ("🎲 %d+%d = %d" % [d1, d2, sum_val])
+				if is_next and _bold_font != null:
+					badge_lbl.add_theme_font_override("font", _bold_font)
+				badge_lbl.add_theme_font_size_override("font_size", _fs(11.5))
+				badge_lbl.add_theme_color_override("font_color", Color("#FFF3C4") if is_next else Color("#EAEAEA"))
+				badge_pill.add_child(badge_lbl)
+				_puzzle_dice_row.add_child(badge_pill)
+
+	var raw_objs: Variant = _cached_puzzle.get("objectives_status", [])
+	var objs_arr: Array = raw_objs as Array if raw_objs is Array else []
+	var total_objs: int = objs_arr.size()
+	var met_objs: int = 0
+	if _puzzle_goals_list != null:
+		_clear_control_children(_puzzle_goals_list)
+		for obj_var: Variant in objs_arr:
+			if not (obj_var is Dictionary):
+				continue
+			var obj_dict: Dictionary = obj_var as Dictionary
+			var met: bool = bool(obj_dict.get("met", false))
+			if met:
+				met_objs += 1
+			var label_txt: String = str(obj_dict.get("label", ""))
+
+			var row_pill: PanelContainer = PanelContainer.new()
+			row_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var row_sb: StyleBoxFlat = _make_panel_style("#183322" if met else "#24201E", "#2E7D32" if met else "#B86B35", 6, 1)
+			row_sb.content_margin_left = 8.0
+			row_sb.content_margin_right = 8.0
+			row_sb.content_margin_top = 5.0
+			row_sb.content_margin_bottom = 5.0
+			row_pill.add_theme_stylebox_override("panel", row_sb)
+
+			var row_lbl: Label = Label.new()
+			row_lbl.text = ("%s %s" % ["[✓]" if met else "[✗]", label_txt])
+			row_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row_lbl.add_theme_font_size_override("font_size", _fs(12.0))
+			row_lbl.add_theme_color_override("font_color", Color("#7BF1A8") if met else Color("#F3C969"))
+			row_pill.add_child(row_lbl)
+			_puzzle_goals_list.add_child(row_pill)
+		_puzzle_goals_list.visible = _puzzle_goals_expanded
+
+	if _puzzle_goals_toggle_btn != null:
+		_puzzle_goals_toggle_btn.text = "Objetivos (%d/%d) %s" % [met_objs, total_objs, "▾" if _puzzle_goals_expanded else "▴"]
+
+	_apply_puzzle_mobile_dock_ergonomics(true)
+	_layout_puzzle_hud()
+
+
+func _apply_puzzle_mobile_dock_ergonomics(is_puzzle_active: bool) -> void:
+	if not _is_mobile_puzzle_ui():
+		return
+	var prim_h: float = 72.0 if is_puzzle_active else 50.0
+	var sec_h: float = 72.0 if is_puzzle_active else 44.0
+	var prim_sep: int = 12 if is_puzzle_active else 8
+	var sec_sep: int = 12 if is_puzzle_active else 6
+
+	if _human_dock_vbox != null:
+		_human_dock_vbox.add_theme_constant_override("separation", 12 if is_puzzle_active else 6)
+	if _primary_action_row != null:
+		_primary_action_row.add_theme_constant_override("separation", prim_sep)
+	if _secondary_action_row != null:
+		_secondary_action_row.add_theme_constant_override("separation", sec_sep)
+
+	for prim_btn: Button in [_btn_roll, _btn_buy, _btn_decline, _btn_end_turn]:
+		if prim_btn != null:
+			prim_btn.custom_minimum_size = Vector2(prim_btn.custom_minimum_size.x, prim_h)
+	for sec_btn: Button in [_btn_trade_open, _btn_cart_open, _btn_deeds_jump]:
+		if sec_btn != null:
+			sec_btn.custom_minimum_size = Vector2(sec_btn.custom_minimum_size.x, sec_h)
+
+
+func _ensure_puzzle_result_modal() -> void:
+	if _puzzle_result_overlay != null or _modal_layer == null:
+		return
+	var is_mobile: bool = _is_mobile_puzzle_ui()
+	_puzzle_result_overlay = _create_modal_backdrop(Callable())
+	_puzzle_result_overlay.name = "PuzzleResultOverlay"
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_puzzle_result_overlay.add_child(center)
+
+	_puzzle_result_card = PanelContainer.new()
+	var card_sb: StyleBoxFlat = _make_panel_style("#1A1412", "#D4A017", 14, 2)
+	card_sb.shadow_size = 24
+	card_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.68)
+	_puzzle_result_card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(_puzzle_result_card)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18 if is_mobile else 24)
+	margin.add_theme_constant_override("margin_right", 18 if is_mobile else 24)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	_puzzle_result_card.add_child(margin)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+
+	_puzzle_result_title_label = Label.new()
+	_puzzle_result_title_label.text = "DESAFIO CONCLUÍDO!"
+	_puzzle_result_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_puzzle_result_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _bold_font != null:
+		_puzzle_result_title_label.add_theme_font_override("font", _bold_font)
+	_puzzle_result_title_label.add_theme_font_size_override("font_size", _fs(20.0 if is_mobile else 22.0))
+	_puzzle_result_title_label.add_theme_color_override("font_color", Color("#D4A017"))
+	vbox.add_child(_puzzle_result_title_label)
+
+	var stars_pill: PanelContainer = PanelContainer.new()
+	stars_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var stars_sb: StyleBoxFlat = _make_panel_style("#24201E", "#B86B35", 8, 1)
+	stars_sb.content_margin_left = 14.0
+	stars_sb.content_margin_right = 14.0
+	stars_sb.content_margin_top = 6.0
+	stars_sb.content_margin_bottom = 6.0
+	stars_pill.add_theme_stylebox_override("panel", stars_sb)
+	vbox.add_child(stars_pill)
+
+	_puzzle_result_stars_label = Label.new()
+	_puzzle_result_stars_label.text = "★ ★ ★ • 3/3 Estrelas"
+	_puzzle_result_stars_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _bold_font != null:
+		_puzzle_result_stars_label.add_theme_font_override("font", _bold_font)
+	_puzzle_result_stars_label.add_theme_font_size_override("font_size", _fs(16.0))
+	_puzzle_result_stars_label.add_theme_color_override("font_color", Color("#F5D06F"))
+	stars_pill.add_child(_puzzle_result_stars_label)
+
+	_puzzle_result_desc_label = Label.new()
+	_puzzle_result_desc_label.text = ""
+	_puzzle_result_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_puzzle_result_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_puzzle_result_desc_label.add_theme_font_size_override("font_size", _fs(13.5))
+	_puzzle_result_desc_label.add_theme_color_override("font_color", Color("#EAEAEA"))
+	vbox.add_child(_puzzle_result_desc_label)
+
+	var btn_box: BoxContainer = VBoxContainer.new() if is_mobile else HBoxContainer.new()
+	btn_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_box.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_box)
+
+	var btn_h: float = 72.0 if is_mobile else 48.0
+
+	_puzzle_result_restart_btn = Button.new()
+	_puzzle_result_restart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_puzzle_result_restart_btn, "#D4A017", "#E5B32B", "#B8870F", "#FFF2C6", Color("#1A1412"), true, btn_h, _fs(15.0 if is_mobile else 14.0), 12.0, true)
+	_puzzle_result_restart_btn.custom_minimum_size = Vector2(0.0, btn_h)
+	_puzzle_result_restart_btn.pressed.connect(func() -> void:
+		hide_puzzle_result_modal()
+		puzzle_restart_requested.emit()
+	)
+	btn_box.add_child(_puzzle_result_restart_btn)
+
+	_puzzle_result_lobby_btn = Button.new()
+	_puzzle_result_lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_puzzle_result_lobby_btn, "#24201E", "#332B26", "#1A1412", "#B86B35", Color("#EAEAEA"), false, btn_h, _fs(14.5 if is_mobile else 13.5), 12.0, true)
+	_puzzle_result_lobby_btn.custom_minimum_size = Vector2(0.0, btn_h)
+	_puzzle_result_lobby_btn.pressed.connect(func() -> void:
+		hide_puzzle_result_modal()
+		menu_requested.emit()
+	)
+	btn_box.add_child(_puzzle_result_lobby_btn)
+
+
+func show_puzzle_result_modal(scenario_id: String, success: bool, stars: int) -> void:
+	_ensure_puzzle_result_modal()
+	if _puzzle_result_overlay == null:
+		return
+	hide_deed_modal()
+	hide_trade_modal()
+	hide_pause_modal()
+	hide_help_modal()
+
+	var is_mobile: bool = _is_mobile_puzzle_ui()
+	var sc_title: String = str(_cached_puzzle.get("title", "")).strip_edges()
+	if sc_title == "" and scenario_id != "":
+		for sc: PuzzleScenarioResource in PuzzleScenarioClass.build_builtin_scenarios():
+			if sc != null and sc.scenario_id == scenario_id:
+				sc_title = sc.title
+				break
+	if sc_title == "":
+		sc_title = "Desafio do Tropeiro"
+
+	var clean_stars: int = clampi(stars, 0, 3) if success else 0
+	var star_chars: Array[String] = []
+	for s_i: int in range(3):
+		star_chars.append("★" if s_i < clean_stars else "☆")
+	var stars_str: String = " ".join(PackedStringArray(star_chars))
+
+	if _puzzle_result_card != null:
+		var card_sb: StyleBoxFlat = _make_panel_style("#1A1412", "#D4A017" if success else "#B86B35", 14, 2)
+		card_sb.shadow_size = 24
+		card_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.68)
+		_puzzle_result_card.add_theme_stylebox_override("panel", card_sb)
+
+	if _puzzle_result_title_label != null:
+		_puzzle_result_title_label.text = "DESAFIO CONCLUÍDO!" if success else "DESAFIO NÃO CONCLUÍDO"
+		_puzzle_result_title_label.add_theme_color_override("font_color", Color("#D4A017") if success else Color("#FF8A7A"))
+
+	if _puzzle_result_stars_label != null:
+		_puzzle_result_stars_label.text = "%s • %d/3 Estrelas" % [stars_str, clean_stars]
+		_puzzle_result_stars_label.add_theme_color_override("font_color", Color("#F5D06F") if success else Color("#B6CCBA"))
+
+	if _puzzle_result_desc_label != null:
+		if success:
+			_puzzle_result_desc_label.text = "%s superado com êxito! Seu progresso foi salvo." % sc_title
+		else:
+			_puzzle_result_desc_label.text = "Os objetivos de %s não foram cumpridos antes do limite de turnos ou houve falência." % sc_title
+
+	if _puzzle_result_restart_btn != null:
+		if success:
+			_puzzle_result_restart_btn.text = "Jogar Novamente" if is_mobile else "Jogar Novamente [R / Espaço]"
+		else:
+			_puzzle_result_restart_btn.text = "Tentar Novamente" if is_mobile else "Tentar Novamente [R / Espaço]"
+
+	if _puzzle_result_lobby_btn != null:
+		_puzzle_result_lobby_btn.text = "Voltar ao Lobby" if is_mobile else "Voltar ao Lobby [ESC]"
+
+	_layout_puzzle_hud()
+	_puzzle_result_overlay.visible = true
+	_puzzle_result_overlay.move_to_front()
+
+
+func hide_puzzle_result_modal() -> void:
+	if _puzzle_result_overlay != null:
+		_puzzle_result_overlay.visible = false

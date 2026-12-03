@@ -17,10 +17,12 @@ signal dynamic_options_changed(opts: Dictionary)
 signal house_rules_changed(opts: Dictionary)
 signal resume_autosave_requested
 signal web_tab_opened(signaling_url: String)
+signal puzzle_selected(scenario: Resource)
 
 const UIStyleTokens = preload("res://ui/shared/UIStyleTokens.gd")
 const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.gd")
 const BuildInfoClass = preload("res://core/BuildInfo.gd")
+const PuzzleScenarioClass = preload("res://core/PuzzleScenarioResource.gd")
 
 const MAX_PLAYERS: int = 6
 const MIN_PLAYERS: int = 2
@@ -154,6 +156,12 @@ var _connected_peers: Array[Dictionary] = []
 var _btn_mode_local: Button
 var _btn_mode_p2p: Button
 var _btn_mode_web: Button
+var _btn_mode_puzzles: Button
+var _puzzle_hub_overlay: Control = null
+var _puzzle_hub_card: PanelContainer = null
+var _puzzle_hub_scroll: ScrollContainer = null
+var _puzzle_hub_list: VBoxContainer = null
+var _puzzle_hub_close_btn: Button = null
 
 var _p2p_panel: PanelContainer
 var _p2p_name_edit: LineEdit
@@ -250,6 +258,7 @@ func _ready() -> void:
 
 func open_screen() -> void:
 	visible = true
+	hide_puzzle_hub()
 	if _error_label != null:
 		_error_label.text = ""
 	_updating_slots = false
@@ -260,6 +269,7 @@ func open_screen() -> void:
 	_refresh_wizard_ui()
 	_refresh_visible_slots()
 	_refresh_exclusive_choices()
+	refresh_puzzle_hub()
 	_on_viewport_size_changed()
 
 func close_screen() -> void:
@@ -594,14 +604,10 @@ func _build_ui() -> void:
 	s1_sub.add_theme_color_override("font_color", Color("#A7C2B2"))
 	s1_hdr_vb.add_child(s1_sub)
 
-	var mode_row: Container = HFlowContainer.new() if _is_touch_mode else HBoxContainer.new()
-	if mode_row is HBoxContainer:
-		(mode_row as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-		mode_row.add_theme_constant_override("separation", 16)
-	else:
-		(mode_row as HFlowContainer).alignment = FlowContainer.ALIGNMENT_CENTER
-		mode_row.add_theme_constant_override("h_separation", 12)
-		mode_row.add_theme_constant_override("v_separation", 12)
+	var mode_row: HFlowContainer = HFlowContainer.new()
+	mode_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	mode_row.add_theme_constant_override("h_separation", 12 if _is_touch_mode else 14)
+	mode_row.add_theme_constant_override("v_separation", 12)
 	_step1_panel.add_child(mode_row)
 
 	_btn_mode_local = Button.new()
@@ -625,6 +631,12 @@ func _build_ui() -> void:
 	_btn_mode_web.tooltip_text = "Crie uma sala com código curto ou entre na sala do Host (PC, Web e Android)."
 	_btn_mode_web.pressed.connect(func() -> void: _set_mode_tab(MODE_TAB_WEBRTC))
 	mode_row.add_child(_btn_mode_web)
+
+	_btn_mode_puzzles = Button.new()
+	_btn_mode_puzzles.text = "DESAFIOS DO TROPEIRO\nPuzzles Solo • Dados Fixos"
+	_btn_mode_puzzles.tooltip_text = "Cenários solo com tabuleiro montado e dados determinísticos."
+	_btn_mode_puzzles.pressed.connect(_open_puzzle_hub)
+	mode_row.add_child(_btn_mode_puzzles)
 
 	var s1_cta_row: HBoxContainer = HBoxContainer.new()
 	s1_cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1429,6 +1441,7 @@ func _on_viewport_size_changed() -> void:
 			_cards_grid.columns = int(_profile_adapter.call("compute_setup_columns", vp_size.x))
 		else:
 			_cards_grid.columns = 1 if vp_size.x < 1080.0 else 2
+	_layout_puzzle_hub()
 
 func _set_player_count(new_count: int) -> void:
 	if _net_mode == 2:
@@ -2456,7 +2469,12 @@ func _set_wizard_step(step_idx: int) -> void:
 	_refresh_wizard_ui()
 
 func try_navigate_back() -> bool:
-	if not visible or _net_mode == 2 or _wizard_step <= 0:
+	if not visible:
+		return false
+	if _puzzle_hub_overlay != null and _puzzle_hub_overlay.visible:
+		hide_puzzle_hub()
+		return true
+	if _net_mode == 2 or _wizard_step <= 0:
 		return false
 	_set_wizard_step(_wizard_step - 1)
 	return true
@@ -2580,7 +2598,7 @@ func _set_mode_tab(target_tab: int) -> void:
 
 func _refresh_mode_tabs() -> void:
 	var f_scale: float = 1.18 if _is_touch_mode else 1.0
-	var card_sz: Vector2 = Vector2(280.0, 92.0) if _is_touch_mode else Vector2(290.0, 96.0)
+	var card_sz: Vector2 = Vector2(280.0, 92.0) if _is_touch_mode else Vector2(268.0, 96.0)
 	var tab_fs: int = roundi(14.0 * f_scale)
 	if _btn_mode_local != null:
 		if _active_mode_tab == MODE_TAB_LOCAL:
@@ -2597,6 +2615,8 @@ func _refresh_mode_tabs() -> void:
 			_style_button(_btn_mode_web, "#1A3E4C", "#235366", "#132D38", "#4EA8DE", Color("#E4F6FF"), tab_fs, card_sz, 12, 2)
 		else:
 			_style_button(_btn_mode_web, "#15211B", "#1E2E26", "#101914", "#2B4035", Color("#A7BDB0"), tab_fs, card_sz, 12, 1)
+	if _btn_mode_puzzles != null:
+		_style_button(_btn_mode_puzzles, "#231B16", "#33251D", "#1A1412", "#B86B35", Color("#F5D06F"), tab_fs, card_sz, 12, 2)
 	if _p2p_panel != null:
 		_p2p_panel.visible = (_active_mode_tab == MODE_TAB_ENET)
 	if _web_panel != null:
@@ -3052,3 +3072,318 @@ func _on_update_http_completed(result: int, response_code: int, _headers: Packed
 func _on_update_pill_pressed() -> void:
 	if _update_target_url != "":
 		OS.shell_open(_update_target_url)
+
+func _is_mobile_puzzle_hub_ui() -> bool:
+	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+
+func _input(event: InputEvent) -> void:
+	if not visible or _puzzle_hub_overlay == null or not _puzzle_hub_overlay.visible:
+		return
+	if _is_mobile_puzzle_hub_ui():
+		return
+	if event is InputEventKey:
+		var key_event: InputEventKey = event as InputEventKey
+		if key_event.pressed and not key_event.echo and key_event.keycode == KEY_ESCAPE:
+			hide_puzzle_hub()
+			var vp: Viewport = get_viewport()
+			if vp != null:
+				vp.set_input_as_handled()
+
+func _ensure_puzzle_hub_modal() -> void:
+	if _puzzle_hub_overlay != null:
+		return
+	var is_mobile_ui: bool = _is_mobile_puzzle_hub_ui()
+	_puzzle_hub_overlay = Control.new()
+	_puzzle_hub_overlay.name = "PuzzleHubOverlay"
+	_puzzle_hub_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_puzzle_hub_overlay.visible = false
+	_puzzle_hub_overlay.z_index = 40
+	add_child(_puzzle_hub_overlay)
+
+	var backdrop: ColorRect = ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.02, 0.04, 0.03, 0.84)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+				hide_puzzle_hub()
+	)
+	_puzzle_hub_overlay.add_child(backdrop)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_puzzle_hub_overlay.add_child(center)
+
+	_puzzle_hub_card = PanelContainer.new()
+	var hub_style: StyleBoxFlat = _make_box("#1A1412", "#B86B35", 12, 2, 8)
+	_puzzle_hub_card.add_theme_stylebox_override("panel", hub_style)
+	center.add_child(_puzzle_hub_card)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16 if is_mobile_ui else 22)
+	margin.add_theme_constant_override("margin_right", 16 if is_mobile_ui else 22)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	_puzzle_hub_card.add_child(margin)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+
+	var hdr_row: HBoxContainer = HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(hdr_row)
+
+	var title_vb: VBoxContainer = VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 3)
+	hdr_row.add_child(title_vb)
+
+	var title_lbl: Label = Label.new()
+	title_lbl.text = "DESAFIOS DO TROPEIRO"
+	if _bold_font != null:
+		title_lbl.add_theme_font_override("font", _bold_font)
+	title_lbl.add_theme_font_size_override("font_size", 20 if is_mobile_ui else 22)
+	title_lbl.add_theme_color_override("font_color", Color("#D4A017"))
+	title_vb.add_child(title_lbl)
+
+	var sub_lbl: Label = Label.new()
+	sub_lbl.text = "Puzzles econômicos solo com dados determinísticos e limite de turnos."
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub_lbl.add_theme_font_size_override("font_size", 13 if is_mobile_ui else 13)
+	sub_lbl.add_theme_color_override("font_color", Color("#B6CCBA"))
+	title_vb.add_child(sub_lbl)
+
+	var mode_pill: PanelContainer = PanelContainer.new()
+	var pill_sb: StyleBoxFlat = _make_box("#24201E", "#B86B35", 8, 1)
+	pill_sb.content_margin_left = 10.0
+	pill_sb.content_margin_right = 10.0
+	pill_sb.content_margin_top = 4.0
+	pill_sb.content_margin_bottom = 4.0
+	mode_pill.add_theme_stylebox_override("panel", pill_sb)
+	mode_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr_row.add_child(mode_pill)
+
+	var pill_lbl: Label = Label.new()
+	pill_lbl.text = "MODO SOLO"
+	if _bold_font != null:
+		pill_lbl.add_theme_font_override("font", _bold_font)
+	pill_lbl.add_theme_font_size_override("font_size", 11)
+	pill_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
+	mode_pill.add_child(pill_lbl)
+
+	_puzzle_hub_scroll = ScrollContainer.new()
+	_puzzle_hub_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_puzzle_hub_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_puzzle_hub_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_puzzle_hub_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	vbox.add_child(_puzzle_hub_scroll)
+
+	_puzzle_hub_list = VBoxContainer.new()
+	_puzzle_hub_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_puzzle_hub_list.add_theme_constant_override("separation", 12)
+	_puzzle_hub_scroll.add_child(_puzzle_hub_list)
+
+	_puzzle_hub_close_btn = Button.new()
+	_puzzle_hub_close_btn.text = "Voltar" if is_mobile_ui else "Fechar [ESC]"
+	_puzzle_hub_close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var close_h: float = 54.0 if is_mobile_ui else 44.0
+	_style_button(_puzzle_hub_close_btn, "#24201E", "#332B26", "#1A1412", "#B86B35", Color("#EAEAEA"), 15 if is_mobile_ui else 14, Vector2(0.0, close_h), 10, 1)
+	_puzzle_hub_close_btn.pressed.connect(hide_puzzle_hub)
+	vbox.add_child(_puzzle_hub_close_btn)
+
+	UIStyleTokens.configure_touch_scroll(_puzzle_hub_scroll)
+	_layout_puzzle_hub()
+
+func _open_puzzle_hub() -> void:
+	_ensure_puzzle_hub_modal()
+	refresh_puzzle_hub()
+	_layout_puzzle_hub()
+	if _puzzle_hub_overlay != null:
+		_puzzle_hub_overlay.visible = true
+		_puzzle_hub_overlay.move_to_front()
+
+func hide_puzzle_hub() -> void:
+	if _puzzle_hub_overlay != null:
+		_puzzle_hub_overlay.visible = false
+
+func _layout_puzzle_hub() -> void:
+	if _puzzle_hub_card == null or _puzzle_hub_scroll == null:
+		return
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return
+	var vp_size: Vector2 = vp.get_visible_rect().size
+	if vp_size.x < 240.0 or vp_size.y < 240.0:
+		return
+	var is_mobile_ui: bool = _is_mobile_puzzle_hub_ui()
+	var card_w: float = clampf(vp_size.x * 0.94, 320.0, 520.0) if is_mobile_ui else clampf(vp_size.x * 0.58, 620.0, 860.0)
+	var scroll_h: float = clampf(vp_size.y * 0.58, 260.0, 560.0) if is_mobile_ui else clampf(vp_size.y * 0.58, 320.0, 580.0)
+	_puzzle_hub_card.custom_minimum_size = Vector2(minf(card_w, vp_size.x - 16.0), 0.0)
+	_puzzle_hub_scroll.custom_minimum_size = Vector2(0.0, scroll_h)
+
+func refresh_puzzle_hub() -> void:
+	if _puzzle_hub_list == null:
+		return
+	for child: Node in _puzzle_hub_list.get_children():
+		_puzzle_hub_list.remove_child(child)
+		child.queue_free()
+
+	var is_mobile_ui: bool = _is_mobile_puzzle_hub_ui()
+	if _puzzle_hub_close_btn != null:
+		_puzzle_hub_close_btn.text = "Voltar" if is_mobile_ui else "Fechar [ESC]"
+
+	var progress: Dictionary = PuzzleScenarioClass.load_progress()
+	var scenarios: Array[PuzzleScenarioResource] = PuzzleScenarioClass.build_builtin_scenarios()
+
+	for scenario: PuzzleScenarioResource in scenarios:
+		if scenario == null:
+			continue
+		var p_raw: Variant = progress.get(scenario.scenario_id, {})
+		var p_info: Dictionary = (p_raw as Dictionary) if p_raw is Dictionary else {}
+		var completed: bool = bool(p_info.get("completed", false))
+		var stars: int = clampi(int(p_info.get("stars", 0)), 0, 3)
+
+		var star_chars: Array[String] = []
+		for s_i: int in range(3):
+			star_chars.append("★" if s_i < stars else "☆")
+		var stars_text: String = " ".join(PackedStringArray(star_chars))
+		var status_text: String = ("Concluído (%d/3 ★)" % stars) if completed else "Pendente"
+
+		var dice_parts: Array[String] = []
+		for d_vec: Vector2i in scenario.deterministic_dice_queue:
+			dice_parts.append("🎲 %d+%d" % [d_vec.x, d_vec.y])
+		var dice_preview: String = "Dados: %s" % (" → ".join(PackedStringArray(dice_parts)) if not dice_parts.is_empty() else "Nenhum")
+		var turns_text: String = "Limite: %d turno(s)" % scenario.max_turns
+
+		var card: PanelContainer = PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var card_bg: String = "#1E2D22" if completed else "#24201E"
+		var card_border: String = "#D4A017" if completed else "#B86B35"
+		var card_sb: StyleBoxFlat = _make_box(card_bg, card_border, 10, 2 if completed else 1)
+		card_sb.content_margin_left = 14.0
+		card_sb.content_margin_right = 14.0
+		card_sb.content_margin_top = 12.0
+		card_sb.content_margin_bottom = 12.0
+		card.add_theme_stylebox_override("panel", card_sb)
+		_puzzle_hub_list.add_child(card)
+
+		var card_vb: VBoxContainer = VBoxContainer.new()
+		card_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_vb.add_theme_constant_override("separation", 8)
+		card.add_child(card_vb)
+
+		var top_row: HFlowContainer = HFlowContainer.new()
+		top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_row.add_theme_constant_override("h_separation", 8)
+		top_row.add_theme_constant_override("v_separation", 4)
+		card_vb.add_child(top_row)
+
+		var sc_title: Label = Label.new()
+		sc_title.text = scenario.title
+		sc_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if _bold_font != null:
+			sc_title.add_theme_font_override("font", _bold_font)
+		sc_title.add_theme_font_size_override("font_size", 16 if is_mobile_ui else 16)
+		sc_title.add_theme_color_override("font_color", Color("#F5D06F"))
+		top_row.add_child(sc_title)
+
+		var badge_row: HBoxContainer = HBoxContainer.new()
+		badge_row.add_theme_constant_override("separation", 6)
+		top_row.add_child(badge_row)
+
+		var stars_pill: PanelContainer = PanelContainer.new()
+		var stars_sb: StyleBoxFlat = _make_box("#1A1412", "#D4A017" if stars > 0 else "#4F6354", 6, 1)
+		stars_sb.content_margin_left = 8.0
+		stars_sb.content_margin_right = 8.0
+		stars_sb.content_margin_top = 3.0
+		stars_sb.content_margin_bottom = 3.0
+		stars_pill.add_theme_stylebox_override("panel", stars_sb)
+		badge_row.add_child(stars_pill)
+
+		var stars_lbl: Label = Label.new()
+		stars_lbl.text = stars_text
+		if _bold_font != null:
+			stars_lbl.add_theme_font_override("font", _bold_font)
+		stars_lbl.add_theme_font_size_override("font_size", 13)
+		stars_lbl.add_theme_color_override("font_color", Color("#D4A017") if stars > 0 else Color("#8CA396"))
+		stars_pill.add_child(stars_lbl)
+
+		var status_pill: PanelContainer = PanelContainer.new()
+		var status_sb: StyleBoxFlat = _make_box("#1A3524" if completed else "#2D1E16", "#2E7D32" if completed else "#B86B35", 6, 1)
+		status_sb.content_margin_left = 8.0
+		status_sb.content_margin_right = 8.0
+		status_sb.content_margin_top = 3.0
+		status_sb.content_margin_bottom = 3.0
+		status_pill.add_theme_stylebox_override("panel", status_sb)
+		badge_row.add_child(status_pill)
+
+		var status_lbl: Label = Label.new()
+		status_lbl.text = status_text
+		if _bold_font != null:
+			status_lbl.add_theme_font_override("font", _bold_font)
+		status_lbl.add_theme_font_size_override("font_size", 12)
+		status_lbl.add_theme_color_override("font_color", Color("#7BF1A8") if completed else Color("#F3C969"))
+		status_pill.add_child(status_lbl)
+
+		var sc_desc: Label = Label.new()
+		sc_desc.text = scenario.description
+		sc_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sc_desc.add_theme_font_size_override("font_size", 13)
+		sc_desc.add_theme_color_override("font_color", Color("#EAEAEA"))
+		card_vb.add_child(sc_desc)
+
+		var meta_row: HFlowContainer = HFlowContainer.new()
+		meta_row.add_theme_constant_override("h_separation", 8)
+		meta_row.add_theme_constant_override("v_separation", 6)
+		card_vb.add_child(meta_row)
+
+		var turns_pill: PanelContainer = PanelContainer.new()
+		var turns_sb: StyleBoxFlat = _make_box("#1A1412", "#B86B35", 6, 1)
+		turns_sb.content_margin_left = 8.0
+		turns_sb.content_margin_right = 8.0
+		turns_sb.content_margin_top = 3.0
+		turns_sb.content_margin_bottom = 3.0
+		turns_pill.add_theme_stylebox_override("panel", turns_sb)
+		meta_row.add_child(turns_pill)
+
+		var turns_lbl: Label = Label.new()
+		turns_lbl.text = turns_text
+		turns_lbl.add_theme_font_size_override("font_size", 12)
+		turns_lbl.add_theme_color_override("font_color", Color("#F3C969"))
+		turns_pill.add_child(turns_lbl)
+
+		var dice_pill: PanelContainer = PanelContainer.new()
+		var dice_sb: StyleBoxFlat = _make_box("#132519", "#3A4D3E", 6, 1)
+		dice_sb.content_margin_left = 8.0
+		dice_sb.content_margin_right = 8.0
+		dice_sb.content_margin_top = 3.0
+		dice_sb.content_margin_bottom = 3.0
+		dice_pill.add_theme_stylebox_override("panel", dice_sb)
+		meta_row.add_child(dice_pill)
+
+		var dice_lbl: Label = Label.new()
+		dice_lbl.text = dice_preview
+		dice_lbl.add_theme_font_size_override("font_size", 12)
+		dice_lbl.add_theme_color_override("font_color", Color("#B6CCBA"))
+		dice_pill.add_child(dice_lbl)
+
+		var start_btn: Button = Button.new()
+		start_btn.text = "Iniciar Desafio"
+		start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var start_h: float = 54.0 if is_mobile_ui else 44.0
+		_style_button(start_btn, "#D4A017", "#E5B32B", "#B8870F", "#FFF2C6", Color("#1A1412"), 15 if is_mobile_ui else 14, Vector2(0.0, start_h), 10, 2)
+		var captured_scenario: PuzzleScenarioResource = scenario
+		start_btn.pressed.connect(func() -> void:
+			hide_puzzle_hub()
+			puzzle_selected.emit(captured_scenario)
+		)
+		card_vb.add_child(start_btn)
+
+	if _puzzle_hub_scroll != null:
+		UIStyleTokens.configure_touch_scroll(_puzzle_hub_scroll)
