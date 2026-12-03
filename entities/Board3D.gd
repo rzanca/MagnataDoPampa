@@ -106,7 +106,13 @@ var _jail_beacon_mat: StandardMaterial3D = null
 var _go_jail_spinner: Node3D = null
 var _ambient_time: float = 0.0
 
+const DICE_REST_Y: float = 0.41
+const DICE_MIN_SEPARATION_XZ: float = 0.92
+const DICE_DECK_CENTER_XZ: Vector2 = Vector2(1.52, 0.90)
+const DICE_DECK_CLEARANCE_XZ: float = 1.65
+
 var _dice_nodes: Array[Node3D] = []
+var _dice_roll_tween: Tween = null
 var _deck_root: Node3D
 var _anim_card_node: Node3D
 var _anim_card_label: Label3D
@@ -916,6 +922,9 @@ func cancel_animations() -> void:
 	if _halo_tween != null and _halo_tween.is_valid():
 		_halo_tween.kill()
 	_halo_tween = null
+	if _dice_roll_tween != null and _dice_roll_tween.is_valid():
+		_dice_roll_tween.kill()
+	_dice_roll_tween = null
 	_clear_tactical_ping_fx()
 	if _fx_root != null:
 		for fx_child: Node in _fx_root.get_children():
@@ -2066,13 +2075,17 @@ func _is_point_over_center_dice_screen(local_pos: Vector2) -> bool:
 		)
 	var origin: Vector3 = _camera.project_ray_origin(vp_pos)
 	var dir: Vector3 = _camera.project_ray_normal(vp_pos)
-	var dice_plane: Plane = Plane(Vector3.UP, 0.35)
+	var dice_plane: Plane = Plane(Vector3.UP, DICE_REST_Y)
 	var hit: Variant = dice_plane.intersects_ray(origin, dir)
 	if not (hit is Vector3):
 		return false
 	var hit_vec: Vector3 = hit
 	var pt_xz: Vector2 = Vector2(hit_vec.x, hit_vec.z)
-	return Rect2(-3.35, 0.05, 2.95, 2.25).has_point(pt_xz)
+	for die: Node3D in _dice_nodes:
+		if die != null and is_instance_valid(die):
+			if pt_xz.distance_to(Vector2(die.position.x, die.position.z)) <= 0.68:
+				return true
+	return Rect2(-3.35, 0.05, 3.15, 2.35).has_point(pt_xz)
 
 func _on_viewport_mouse_exited() -> void:
 	_set_hovered_tile(-1)
@@ -2705,6 +2718,9 @@ func setup_tokens(players: Array[Dictionary]) -> void:
 	if _halo_tween != null and _halo_tween.is_valid():
 		_halo_tween.kill()
 	_halo_tween = null
+	if _dice_roll_tween != null and _dice_roll_tween.is_valid():
+		_dice_roll_tween.kill()
+	_dice_roll_tween = null
 	for child: Node in _tokens_root.get_children():
 		child.queue_free()
 	_token_nodes.clear()
@@ -2750,6 +2766,9 @@ func set_active_player(player_id: int) -> void:
 	if _halo_tween != null and _halo_tween.is_valid():
 		_halo_tween.kill()
 	_halo_tween = null
+	if _dice_roll_tween != null and _dice_roll_tween.is_valid():
+		_dice_roll_tween.kill()
+	_dice_roll_tween = null
 
 	for pid: int in _token_halos.keys():
 		var halo: MeshInstance3D = _token_halos[pid]
@@ -3160,8 +3179,8 @@ func get_player_token_screen_position(player_id: int) -> Vector2:
 func _build_center_dice() -> void:
 	_dice_nodes.clear()
 	var rest_positions: Array[Vector3] = [
-		Vector3(-2.35, 0.41, 0.85),
-		Vector3(-1.30, 0.41, 1.45)
+		Vector3(-2.45, DICE_REST_Y, 0.78),
+		Vector3(-1.25, DICE_REST_Y, 1.48)
 	]
 	for i: int in range(2):
 		var die: Node3D = _create_single_die_3d()
@@ -3226,9 +3245,24 @@ func _add_pip(parent: Node3D, pos: Vector3, rot_rad: Vector3, mat: StandardMater
 	pip.material_override = mat
 	parent.add_child(pip)
 
+func get_die_local_face_normal(face_value: int) -> Vector3:
+	match clampi(face_value, 1, 6):
+		1:
+			return Vector3.UP
+		2:
+			return Vector3.BACK # +Z
+		3:
+			return Vector3.RIGHT # +X
+		4:
+			return Vector3.LEFT # -X
+		5:
+			return Vector3.FORWARD # -Z
+		_:
+			return Vector3.DOWN # -Y
+
 func _get_die_face_quaternion(face_value: int, yaw_rad: float) -> Quaternion:
 	var face_euler: Vector3 = Vector3.ZERO
-	match face_value:
+	match clampi(face_value, 1, 6):
 		1:
 			face_euler = Vector3(0.0, 0.0, 0.0)
 		2:
@@ -3243,52 +3277,119 @@ func _get_die_face_quaternion(face_value: int, yaw_rad: float) -> Quaternion:
 			face_euler = Vector3(PI, 0.0, 0.0)
 	var face_basis: Basis = Basis.from_euler(face_euler)
 	var yaw_basis: Basis = Basis(Vector3.UP, yaw_rad)
-	return (yaw_basis * face_basis).get_rotation_quaternion()
+	return (yaw_basis * face_basis).get_rotation_quaternion().normalized()
+
+func pick_dice_rest_positions() -> Array[Vector3]:
+	var arena_min: Vector2 = Vector2(-2.95, 0.30)
+	var arena_max: Vector2 = Vector2(-0.65, 2.05)
+	for _attempt: int in range(32):
+		var p1_xz: Vector2 = Vector2(randf_range(arena_min.x, -1.65), randf_range(arena_min.y, arena_max.y))
+		var p2_xz: Vector2 = Vector2(randf_range(-1.75, arena_max.x), randf_range(arena_min.y, arena_max.y))
+		if p1_xz.distance_to(p2_xz) < DICE_MIN_SEPARATION_XZ:
+			continue
+		if p1_xz.distance_to(DICE_DECK_CENTER_XZ) < DICE_DECK_CLEARANCE_XZ:
+			continue
+		if p2_xz.distance_to(DICE_DECK_CENTER_XZ) < DICE_DECK_CLEARANCE_XZ:
+			continue
+		return [
+			Vector3(p1_xz.x, DICE_REST_Y, p1_xz.y),
+			Vector3(p2_xz.x, DICE_REST_Y, p2_xz.y)
+		]
+	return [
+		Vector3(-2.45, DICE_REST_Y, 0.78),
+		Vector3(-1.25, DICE_REST_Y, 1.48)
+	]
 
 func play_dice_roll(d1: int, d2: int) -> bool:
 	if _dice_nodes.size() < 2 or not is_inside_tree():
 		return true
 
-	var expected_token: int = _anim_token
-	var values: Array[int] = [d1, d2]
-	var rest_y: float = 0.41
-	var targets: Array[Vector3] = [
-		Vector3(randf_range(-2.65, -1.90), rest_y, randf_range(0.45, 1.90)),
-		Vector3(randf_range(-1.45, -0.75), rest_y, randf_range(0.60, 2.15))
-	]
+	if _dice_roll_tween != null and _dice_roll_tween.is_valid():
+		_dice_roll_tween.kill()
+		_dice_roll_tween = null
 
-	var finish_tween: Tween = null
+	var expected_token: int = _anim_token
+	var values: Array[int] = [clampi(d1, 1, 6), clampi(d2, 1, 6)]
+	var targets: Array[Vector3] = pick_dice_rest_positions()
+	var start_positions: Array[Vector3] = []
+	var start_quats: Array[Quaternion] = []
+	var final_quats: Array[Quaternion] = []
+	var spin_axes: Array[Vector3] = []
+	var spin_angles: Array[float] = []
+
 	for i: int in range(2):
 		var die: Node3D = _dice_nodes[i]
-		var target_pos: Vector3 = targets[i]
-		var start_pos: Vector3 = target_pos + Vector3(randf_range(-0.95, 0.95), 2.30, randf_range(-0.85, 0.85))
-		var mid_bounce_1: Vector3 = target_pos.lerp(start_pos, 0.22)
-		mid_bounce_1.y = rest_y + 0.72
-		var mid_bounce_2: Vector3 = target_pos.lerp(start_pos, 0.07)
-		mid_bounce_2.y = rest_y + 0.24
+		var t_pos: Vector3 = targets[i]
+		var s_pos: Vector3 = Vector3(
+			clampf(t_pos.x + randf_range(-0.75, 0.75), -3.20, -0.45),
+			DICE_REST_Y + 2.15,
+			clampf(t_pos.z + randf_range(-0.65, 0.65), 0.15, 2.25)
+		)
+		var s_quat: Quaternion = Quaternion.from_euler(Vector3(
+			randf_range(0.0, TAU),
+			randf_range(0.0, TAU),
+			randf_range(0.0, TAU)
+		)).normalized()
+		var f_quat: Quaternion = _get_die_face_quaternion(values[i], randf_range(-0.45, 0.45))
+		var axis: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(0.35, 1.0), randf_range(-1.0, 1.0))
+		if axis.length_squared() < 0.001:
+			axis = Vector3(0.577, 0.577, 0.577)
+		axis = axis.normalized()
+		var angle_rad: float = randf_range(TAU * 2.4, TAU * 3.4)
 
-		die.position = start_pos
-		die.rotation = Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU))
+		start_positions.append(s_pos)
+		start_quats.append(s_quat)
+		final_quats.append(f_quat)
+		spin_axes.append(axis)
+		spin_angles.append(angle_rad)
 
-		var final_quat: Quaternion = _get_die_face_quaternion(values[i], randf_range(-0.42, 0.42))
-		var spin_mid_quat: Quaternion = Quaternion.from_euler(Vector3(randf_range(2.5, 5.5), randf_range(2.5, 5.5), randf_range(2.5, 5.5)))
+		die.position = s_pos
+		die.quaternion = s_quat
 
-		var pos_tw: Tween = create_tween()
-		_register_tween(pos_tw)
-		pos_tw.tween_property(die, "position", Vector3(mid_bounce_1.x, rest_y, mid_bounce_1.z), 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		pos_tw.tween_property(die, "position", mid_bounce_1, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		pos_tw.tween_property(die, "position", Vector3(mid_bounce_2.x, rest_y, mid_bounce_2.z), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		pos_tw.tween_property(die, "position", mid_bounce_2, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		pos_tw.tween_property(die, "position", target_pos, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	var step_fn: Callable = func(t: float) -> void:
+		if not is_inside_tree() or _dice_nodes.size() < 2:
+			return
+		var move_w: float = clampf(t / 0.92, 0.0, 1.0)
+		var horiz_t: float = 1.0 - pow(1.0 - move_w, 2.2)
+		var y_off: float = 0.0
+		if t < 0.44:
+			var u1: float = t / 0.44
+			y_off = (1.0 - u1 * u1) * 2.15
+		elif t < 0.74:
+			var u2: float = (t - 0.44) / 0.30
+			y_off = 4.0 * u2 * (1.0 - u2) * 0.68
+		elif t < 0.92:
+			var u3: float = (t - 0.74) / 0.18
+			y_off = 4.0 * u3 * (1.0 - u3) * 0.20
 
-		var rot_tw: Tween = create_tween()
-		_register_tween(rot_tw)
-		rot_tw.tween_property(die, "quaternion", spin_mid_quat, 0.42).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		rot_tw.tween_property(die, "quaternion", final_quat, 0.43).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		finish_tween = pos_tw
+		var rot_t: float = 1.0 - pow(1.0 - clampf(t, 0.0, 1.0), 1.8)
+		var settle_w: float = smoothstep(0.52, 0.95, t)
+		for idx: int in range(2):
+			var d_node: Node3D = _dice_nodes[idx]
+			if d_node == null or not is_instance_valid(d_node):
+				continue
+			if t >= 0.999:
+				d_node.position = targets[idx]
+				d_node.quaternion = final_quats[idx]
+			else:
+				var p_xz: Vector3 = start_positions[idx].lerp(targets[idx], horiz_t)
+				d_node.position = Vector3(p_xz.x, DICE_REST_Y + y_off, p_xz.z)
+				var tumble_q: Quaternion = (Quaternion(spin_axes[idx], spin_angles[idx] * rot_t) * start_quats[idx]).normalized()
+				d_node.quaternion = tumble_q.slerp(final_quats[idx], settle_w).normalized()
 
-	if finish_tween != null:
-		await finish_tween.finished
+	var roll_tw: Tween = create_tween()
+	_dice_roll_tween = roll_tw
+	_register_tween(roll_tw)
+	roll_tw.tween_method(step_fn, 0.0, 1.0, 0.84)
+	await roll_tw.finished
+	if _dice_roll_tween == roll_tw:
+		_dice_roll_tween = null
+
+	if expected_token == _anim_token and is_inside_tree() and _dice_nodes.size() >= 2:
+		for idx: int in range(2):
+			if _dice_nodes[idx] != null and is_instance_valid(_dice_nodes[idx]):
+				_dice_nodes[idx].position = targets[idx]
+				_dice_nodes[idx].quaternion = final_quats[idx]
 
 	return expected_token == _anim_token and is_inside_tree()
 

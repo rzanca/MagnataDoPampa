@@ -1,5 +1,6 @@
 import math
 import os
+import sys
 import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
@@ -318,15 +319,26 @@ def build_dado_pampa():
 	obsidian = make_mat("PipDark", (0.09, 0.11, 0.10, 1.0), 0.28, 0.12)
 	gold_rim = make_mat("PipGold", (0.88, 0.68, 0.20, 1.0), 0.22, 0.82)
 
-	parts = [add_box("DieCube", (0.65, 0.65, 0.65), (0, 0, 0), ivory, bevel=0.068)]
-	h = 0.326
-	off = 0.165
+	cube = add_box("DieCube", (0.66, 0.66, 0.66), (0, 0, 0), ivory, bevel=0.064)
+	for poly in cube.data.polygons:
+		n = poly.normal
+		poly.use_smooth = max(abs(n.x), abs(n.y), abs(n.z)) <= 0.98
+	edge_split = cube.modifiers.new(name="DieEdgeSplit", type='EDGE_SPLIT')
+	edge_split.use_edge_angle = True
+	edge_split.split_angle = math.radians(32.0)
+	bpy.context.view_layer.objects.active = cube
+	cube.select_set(True)
+	bpy.ops.object.modifier_apply(modifier=edge_split.name)
+
+	parts = [cube]
+	h = 0.331
+	off = 0.168
 
 	def pip(name, pos, rot, mat, r=0.052):
-		parts.append(add_cylinder(name, r, r, 0.016, 18, pos, mat, rot=rot, bevel_caps=0.003))
+		parts.append(add_cylinder(name, r, r, 0.012, 18, pos, mat, rot=rot, bevel_caps=0.0025))
 
 	# 1 -> +Z Blender (+Y Godot) with gold accent ring
-	parts.append(add_torus("Pip1Ring", 0.066, 0.010, 20, 8, (0, 0, h), gold_rim))
+	parts.append(add_torus("Pip1Ring", 0.066, 0.009, 20, 8, (0, 0, h), gold_rim))
 	pip("Pip1", (0, 0, h), (0, 0, 0), crimson, r=0.058)
 
 	# 6 -> -Z Blender (-Y Godot)
@@ -826,31 +838,46 @@ def build_prop_aeroporto():
 	export_glb("prop_aeroporto.glb", [join_objects(parts, "PropAeroporto")])
 
 
+def _parse_only_filter():
+	if "--" not in sys.argv:
+		return None
+	args = sys.argv[sys.argv.index("--") + 1:]
+	for i, arg in enumerate(args):
+		if arg == "--only" and i + 1 < len(args):
+			return args[i + 1].strip()
+	return None
+
+
 def main():
 	builders = [
-		build_casa_campeira,
-		build_estancia_hotel,
-		build_dado_pampa,
-		build_pawn_cuia,
-		build_pawn_chapeu,
-		build_pawn_cavalo,
-		build_pawn_espeto,
-		build_pawn_facao,
-		build_pawn_quero_quero,
-		build_prop_galpao,
-		build_prop_20_setembro,
-		build_prop_sorte_azar,
-		build_prop_imposto,
-		build_prop_cooperativa,
-		build_prop_usina_jacui,
-		build_prop_viacao_fandangueira,
-		build_prop_expresso_minuano,
-		build_prop_estaleiro_rio_grande,
-		build_prop_aeroporto,
+		("casa_campeira", build_casa_campeira),
+		("estancia_hotel", build_estancia_hotel),
+		("dado_pampa", build_dado_pampa),
+		("pawn_cuia", build_pawn_cuia),
+		("pawn_chapeu", build_pawn_chapeu),
+		("pawn_cavalo", build_pawn_cavalo),
+		("pawn_espeto", build_pawn_espeto),
+		("pawn_facao", build_pawn_facao),
+		("pawn_quero_quero", build_pawn_quero_quero),
+		("prop_galpao", build_prop_galpao),
+		("prop_20_setembro", build_prop_20_setembro),
+		("prop_sorte_azar", build_prop_sorte_azar),
+		("prop_imposto", build_prop_imposto),
+		("prop_cooperativa", build_prop_cooperativa),
+		("prop_usina_jacui", build_prop_usina_jacui),
+		("prop_viacao_fandangueira", build_prop_viacao_fandangueira),
+		("prop_expresso_minuano", build_prop_expresso_minuano),
+		("prop_estaleiro_rio_grande", build_prop_estaleiro_rio_grande),
+		("prop_aeroporto", build_prop_aeroporto),
 	]
-	for fn in builders:
+	only_name = _parse_only_filter()
+	ran = 0
+	for name, fn in builders:
+		if only_name and only_name != name:
+			continue
 		fn()
-	print(f"[BLENDER QA] Generated {len(builders)} GLB assets in {MODELS_DIR}")
+		ran += 1
+	print(f"[BLENDER QA] Generated {ran} GLB asset(s) in {MODELS_DIR}")
 
 
 if __name__ == "__main__":
