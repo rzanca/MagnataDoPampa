@@ -6,7 +6,7 @@ const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd"
 var _failures: Array[String] = []
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerDeedSimulationQA"
 	root.add_child(gm)
 	await process_frame
@@ -56,7 +56,7 @@ func _configs(count: int, teams: bool) -> Array[Dictionary]:
 		})
 	return out
 
-func _assign_tile_owner(gm: Node, tile_idx: int, owner_id: int) -> void:
+func _assign_tile_owner(gm: GameManagerScript, tile_idx: int, owner_id: int) -> void:
 	for p: Dictionary in gm.players:
 		(p["properties"] as Array).erase(tile_idx)
 	var owner_p: Dictionary = gm._get_player_by_id(owner_id)
@@ -152,7 +152,7 @@ func _test_mortgage_and_group_block(tiles_data: Array) -> void:
 	var sim_1_blocked: Dictionary = TradeAndAuctionHelper.calculate_deed_simulation(1, 1, tiles_data, {}, owners_brown, mort_partner)
 	_check(not bool(sim_1_blocked["is_buildable"]), "lote parceiro hipotecado no grupo bloqueia construção (is_buildable == false)")
 
-func _test_bank_scarcity_inference_and_gm(gm: Node) -> void:
+func _test_bank_scarcity_inference_and_gm(gm: GameManagerScript) -> void:
 	# Inferência por buildings_map (chamada de 6 argumentos): 32 casas ocupadas em outros lotes
 	# 8 lotes com 4 casas cada = 32 casas (tiles 11,13,14, 16,18,19, 21,23)
 	var bld_32_houses: Dictionary = {
@@ -199,7 +199,7 @@ func _test_bank_scarcity_inference_and_gm(gm: Node) -> void:
 	var sims_gm_nhot: Array = info_no_hotels["simulation_levels"]
 	_check(bool((sims_gm_nhot[4] as Dictionary)["is_buildable"]) and not bool((sims_gm_nhot[5] as Dictionary)["is_buildable"]), "GameManager repassa bank_hotels_left == 0 bloqueando apenas degrau 5")
 
-func _test_gamemanager_inspection_and_teams(gm: Node) -> void:
+func _test_gamemanager_inspection_and_teams(gm: GameManagerScript) -> void:
 	# Modo Times 2x2: player 0 e player 2 são aliados (team_id 0)
 	gm.set_rules_mode("classic")
 	gm.setup_match(_configs(4, true))

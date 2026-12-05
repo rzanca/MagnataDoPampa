@@ -27,6 +27,16 @@ const IntroScreenClass = preload("res://ui/shared/IntroScreen.gd")
 const MatchLoadingOverlayClass = preload("res://ui/shared/MatchLoadingOverlay.gd")
 const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd")
 const PuzzleScenarioScript = preload("res://core/PuzzleScenarioResource.gd")
+const EconomyServiceClass = preload("res://core/services/EconomyService.gd")
+const PropertyServiceClass = preload("res://core/services/PropertyService.gd")
+const AuctionServiceClass = preload("res://core/services/AuctionService.gd")
+const TradeServiceClass = preload("res://core/services/TradeService.gd")
+const CardServiceClass = preload("res://core/services/CardService.gd")
+const MissionServiceClass = preload("res://core/services/MissionService.gd")
+const PuzzleServiceClass = preload("res://core/services/PuzzleService.gd")
+const TurnFlowServiceClass = preload("res://core/services/TurnFlowService.gd")
+const AutosaveServiceClass = preload("res://core/services/AutosaveService.gd")
+const HudSnapshotBuilderClass = preload("res://core/services/HudSnapshotBuilder.gd")
 
 const BOT_ACTION_DELAY: float = 0.45
 const BOT_MAX_ACTIONS_PER_TURN: int = 32
@@ -231,6 +241,17 @@ var _preferences: Dictionary = {
 	"graphics_quality": "high",
 	"player_chance_overrides": {}
 }
+
+var _economy_service: EconomyServiceClass = EconomyServiceClass.new()
+var _property_service: PropertyServiceClass = PropertyServiceClass.new()
+var _auction_service: AuctionServiceClass = AuctionServiceClass.new()
+var _trade_service: TradeServiceClass = TradeServiceClass.new()
+var _card_service: CardServiceClass = CardServiceClass.new()
+var _mission_service: MissionServiceClass = MissionServiceClass.new()
+var _puzzle_service: PuzzleServiceClass = PuzzleServiceClass.new()
+var _turn_flow_service: TurnFlowServiceClass = TurnFlowServiceClass.new()
+var _autosave_service: AutosaveServiceClass = AutosaveServiceClass.new()
+var _hud_snapshot_builder: HudSnapshotBuilderClass = HudSnapshotBuilderClass.new()
 
 func _apply_mobile_viewport_scale() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -1048,13 +1069,14 @@ func _load_mortgage_rounds(source: Dictionary) -> void:
 			_pending_foreclosure_tiles.append(int(v))
 
 func is_fim_de_safra_active() -> bool:
-	return _game_rules_mode != "classic" and bool(_house_rules.get("fim_de_safra", false)) and current_round >= FIM_DE_SAFRA_START_ROUND
+	return _economy_service.is_fim_de_safra_active(
+		_game_rules_mode, bool(_house_rules.get("fim_de_safra", false)), current_round
+	)
 
 func get_fim_de_safra_tax_percent() -> int:
-	if not is_fim_de_safra_active():
-		return 0
-	var tax_steps: int = floori(float(current_round - FIM_DE_SAFRA_START_ROUND) / 3.0) + 1
-	return mini(tax_steps * 10, 50)
+	return _economy_service.get_fim_de_safra_tax_percent(
+		_game_rules_mode, bool(_house_rules.get("fim_de_safra", false)), current_round
+	)
 
 func get_fim_de_safra_snapshot() -> Dictionary:
 	var enabled: bool = bool(_house_rules.get("fim_de_safra", false)) and _game_rules_mode != "classic"
@@ -3094,12 +3116,16 @@ func is_passe_porteira_enabled() -> bool:
 	return _game_rules_mode == "dynamic"
 
 func can_use_passe_porteira() -> bool:
-	if not _match_active or not is_passe_porteira_enabled() or _pending_rent_charge.is_empty():
+	if not _match_active or not is_passe_porteira_enabled():
 		return false
 	if current_player_index < 0 or current_player_index >= players.size():
 		return false
 	var cur_p: Dictionary = players[current_player_index]
-	return int(_pending_rent_charge.get("player_id", -1)) == int(cur_p.get("id", -1)) and int(cur_p.get("passes_porteira", 0)) > 0
+	if int(_pending_rent_charge.get("player_id", -1)) != int(cur_p.get("id", -1)):
+		return false
+	return _economy_service.check_passe_porteira_usable(
+		_game_rules_mode, _pending_rent_charge, int(cur_p.get("passes_porteira", 0))
+	)
 
 func _normalize_waiver_rounds(raw_partnership: Variant) -> int:
 	if raw_partnership is bool:
@@ -7933,8 +7959,7 @@ func save_local_autosave() -> bool:
 	return true
 
 func clear_local_autosave() -> void:
-	if FileAccess.file_exists(autosave_file_path):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(autosave_file_path))
+	_autosave_service.clear_autosave(autosave_file_path)
 
 func has_local_autosave() -> bool:
 	return not get_autosave_summary().is_empty()

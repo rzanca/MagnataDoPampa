@@ -7,7 +7,7 @@ var _captured_victory: Dictionary = {}
 var _match_finished_count: int = 0
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerNetWorthStatsQA"
 	root.add_child(gm)
 	await process_frame
@@ -88,7 +88,7 @@ func _make_team_configs(team_count: int, per_team: int) -> Array[Dictionary]:
 			idx += 1
 	return out
 
-func _assign_tile(gm: Node, tile_idx: int, owner_id: int) -> void:
+func _assign_tile(gm: GameManagerScript, tile_idx: int, owner_id: int) -> void:
 	for p: Dictionary in gm.players:
 		(p["properties"] as Array).erase(tile_idx)
 	var owner_p: Dictionary = gm._get_player_by_id(owner_id)
@@ -102,7 +102,7 @@ func _assign_tile(gm: Node, tile_idx: int, owner_id: int) -> void:
 	gm.property_buildings.erase(tile_idx)
 	gm.mortgaged_tiles.erase(tile_idx)
 
-func _setup_clean_match(gm: Node, configs: Array[Dictionary], rules_mode: String = "classic") -> void:
+func _setup_clean_match(gm: GameManagerScript, configs: Array[Dictionary], rules_mode: String = "classic") -> void:
 	gm._reset_match_state()
 	gm.set_rules_mode(rules_mode)
 	gm.set_dynamic_options({
@@ -122,7 +122,7 @@ func _setup_clean_match(gm: Node, configs: Array[Dictionary], rules_mode: String
 	gm.setup_match(configs)
 	gm._match_active = true
 
-func _test_net_worth_formula_and_mortgage(gm: Node) -> void:
+func _test_net_worth_formula_and_mortgage(gm: GameManagerScript) -> void:
 	_setup_clean_match(gm, _make_ffa_configs(2, [false, true]), "classic")
 	var p0: Dictionary = gm.players[0]
 	_check(gm._compute_player_net_worth(p0) == 2558, "(a) patrimônio inicial exato P$ 2.558")
@@ -167,7 +167,7 @@ func _test_net_worth_formula_and_mortgage(gm: Node) -> void:
 	var liq_mix: int = gm._compute_properties_liquidation_value(([12, 37] as Array[int]))
 	_check(liq_mix == 75 + 350 + 200, "(a) _compute_properties_liquidation_value mistura hipotecada + construída exata")
 
-func _test_round_by_round_ffa_history(gm: Node) -> void:
+func _test_round_by_round_ffa_history(gm: GameManagerScript) -> void:
 	_setup_clean_match(gm, _make_ffa_configs(3, [false, true, true]), "classic")
 	# Rodada 0 inicial já registrada no setup_match -> _init_match_stats()
 	_check(gm._last_snapshot_round == 0, "(b) _last_snapshot_round inicial == 0")
@@ -201,7 +201,7 @@ func _test_round_by_round_ffa_history(gm: Node) -> void:
 	_check(gm.current_round == 3, "(b) avançou para rodada 3")
 	_check((gm._net_worth_history[2] as Array).size() == 3 and int((gm._net_worth_history[2] as Array)[2]) == 2058, "(b) jogador 2 rodada 3 == 2058")
 
-func _test_team_consolidation_modes(gm: Node) -> void:
+func _test_team_consolidation_modes(gm: GameManagerScript) -> void:
 	var topologies: Array[Dictionary] = [
 		{ "mode": "2v2", "teams": 2, "per_team": 2 },
 		{ "mode": "3v3", "teams": 2, "per_team": 3 },
@@ -240,7 +240,7 @@ func _test_team_consolidation_modes(gm: Node) -> void:
 		var expected_ind_p0: int = floori(2498.0 / float(per_t)) + 60
 		_check(int((gm._net_worth_history[0] as Array)[1]) == expected_ind_p0, "(c) %s individual jogador 0 == %d" % [expected_mode, expected_ind_p0])
 
-func _test_causos_and_bot_secrecy(gm: Node) -> void:
+func _test_causos_and_bot_secrecy(gm: GameManagerScript) -> void:
 	_setup_clean_match(gm, _make_ffa_configs(3, [false, true, true]), "classic")
 	# Garantir que player 1 e 2 são bots com bot_profile preenchido
 	_check(str(gm.players[1].get("bot_profile", "")) != "", "(d) bot 1 tem perfil interno atribuído")
@@ -314,7 +314,7 @@ func _test_causos_and_bot_secrecy(gm: Node) -> void:
 		for prof: String in hidden_profiles:
 			_check(not m_name.contains(prof), "(d) nome público não vaza arquétipo %s" % prof)
 
-func _test_victory_analytics_and_autosave(gm: Node) -> void:
+func _test_victory_analytics_and_autosave(gm: GameManagerScript) -> void:
 	# Primeiro validar round-trip de autosave antes de finalizar partida
 	_setup_clean_match(gm, _make_team_configs(2, 2), "classic")
 	gm._record_dice_roll(8)
@@ -364,7 +364,7 @@ func _test_victory_analytics_and_autosave(gm: Node) -> void:
 	_check(str(roles.get("p0", "")) == "Construtor-Chefe", "(e) p0 recebeu papel Construtor-Chefe")
 	_check(str(roles.get("p1", "")) == "Barão do Aluguel", "(e) p1 recebeu papel Barão do Aluguel")
 
-func _test_hud_strategic_extras(gm: Node) -> void:
+func _test_hud_strategic_extras(gm: GameManagerScript) -> void:
 	# 1. FFA + Estância Dinâmica + Missões Secretas (nunca vazar missão de rival!)
 	gm._reset_match_state()
 	gm.set_rules_mode("dynamic")

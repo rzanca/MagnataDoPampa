@@ -23,6 +23,14 @@ config/icon="res://assets/brand/magnata_emblem.png"
 
 PlatformConfig="*res://core/PlatformConfig.gd"
 
+[debug]
+
+gdscript/warnings/untyped_declaration=2
+gdscript/warnings/integer_division=2
+gdscript/warnings/unused_variable=2
+gdscript/warnings/unused_parameter=2
+gdscript/warnings/unsafe_method_access=2
+
 [display]
 
 window/size/viewport_width=1920

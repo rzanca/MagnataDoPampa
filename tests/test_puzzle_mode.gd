@@ -22,7 +22,7 @@ func _initialize() -> void:
 	if abs_qa_path != "" and FileAccess.file_exists(abs_qa_path):
 		DirAccess.remove_absolute(abs_qa_path)
 
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerPuzzleQA"
 	root.add_child(gm)
 	await process_frame
@@ -102,7 +102,7 @@ func _make_dummy_configs() -> Array[Dictionary]:
 		}
 	]
 
-func _test_atomic_load_and_residual_cleanup(gm: Node) -> void:
+func _test_atomic_load_and_residual_cleanup(gm: GameManagerScript) -> void:
 	# Sujar estado anterior com partida dinâmica e propriedades/casas
 	gm.set_rules_mode("dynamic")
 	gm.setup_match(_make_dummy_configs())
@@ -147,7 +147,7 @@ func _test_atomic_load_and_residual_cleanup(gm: Node) -> void:
 	_check(not bool(gm.mortgaged_tiles.get(6, false)), "(a) lote 6 sem hipoteca")
 	_check(gm.players.size() == 2 and bool(gm.players[1]["is_bot"]), "(a) rival bot criado quando player_configs vazio")
 
-func _test_dice_queue_and_uniform_building(gm: Node) -> void:
+func _test_dice_queue_and_uniform_building(gm: GameManagerScript) -> void:
 	var sc: PuzzleScenarioResource = PuzzleScenarioScript.new()
 	sc.scenario_id = "qa_dice_build"
 	sc.title = "QA Dice & Build"
@@ -194,7 +194,7 @@ func _test_dice_queue_and_uniform_building(gm: Node) -> void:
 	var snap_after: Dictionary = gm.get_puzzle_snapshot()
 	_check((snap_after["dice_queue"] as Array).is_empty(), "(b) fila de dados esvaziada na ordem estrita")
 
-func _test_victory_aliases_and_progress_persistence(gm: Node) -> void:
+func _test_victory_aliases_and_progress_persistence(gm: GameManagerScript) -> void:
 	var sc: PuzzleScenarioResource = PuzzleScenarioScript.new()
 	sc.scenario_id = "qa_victory_alias"
 	sc.title = "QA Victory & Alias"
@@ -239,7 +239,7 @@ func _test_victory_aliases_and_progress_persistence(gm: Node) -> void:
 	var saved_after_entry: Dictionary = prog_after.get("qa_victory_alias", {}) as Dictionary
 	_check(int(saved_after_entry.get("stars", 0)) == saved_stars, "(c) preserva maior número de estrelas")
 
-func _test_defeat_max_turns_and_bankruptcy(gm: Node) -> void:
+func _test_defeat_max_turns_and_bankruptcy(gm: GameManagerScript) -> void:
 	# 1) Derrota ao esgotar max_turns
 	var sc_turns: PuzzleScenarioResource = PuzzleScenarioScript.new()
 	sc_turns.scenario_id = "qa_fail_turns"
@@ -283,7 +283,7 @@ func _test_defeat_max_turns_and_bankruptcy(gm: Node) -> void:
 	if _puzzle_events.size() >= 1:
 		_check(not bool(_puzzle_events[0]["success"]) and int(_puzzle_events[0]["stars"]) == 0, "(d) derrota por falência emite success=false, stars=0")
 
-func _test_instant_restart_and_snapshot(gm: Node) -> void:
+func _test_instant_restart_and_snapshot(gm: GameManagerScript) -> void:
 	var sc: PuzzleScenarioResource = PuzzleScenarioScript.new()
 	sc.scenario_id = "qa_restart"
 	sc.title = "QA Restart"
@@ -326,7 +326,7 @@ func _test_instant_restart_and_snapshot(gm: Node) -> void:
 	_check(int(snap_restored.get("turns_remaining", -1)) == 2, "(e) turns_remaining restaurado para 2")
 	_check((snap_restored.get("dice_queue", []) as Array).size() == 2, "(e) fila de dados restaurada para 2 pares")
 
-func _test_builtin_scenarios_sanity(gm: Node) -> void:
+func _test_builtin_scenarios_sanity(gm: GameManagerScript) -> void:
 	var builtins: Array[PuzzleScenarioResource] = PuzzleScenarioScript.build_builtin_scenarios()
 	_check(builtins.size() == 4, "(e) build_builtin_scenarios retorna 4 cenários oficiais")
 

@@ -28,7 +28,7 @@ static func resolve_is_mobile(tree: SceneTree) -> bool:
 	return OS.get_name() == "Android"
 
 static func create_desktop_profile() -> RefCounted:
-	var script_res: Script = load("res://ui/shared/PlatformProfileAdapter.gd")
+	var script_res: GDScript = load("res://ui/shared/PlatformProfileAdapter.gd") as GDScript
 	var adapter: RefCounted = script_res.new()
 	adapter.set("profile_name", PROFILE_DESKTOP)
 	adapter.set("is_mobile", false)
@@ -48,7 +48,7 @@ static func create_desktop_profile() -> RefCounted:
 	return adapter
 
 static func create_android_profile() -> RefCounted:
-	var script_res: Script = load("res://ui/shared/PlatformProfileAdapter.gd")
+	var script_res: GDScript = load("res://ui/shared/PlatformProfileAdapter.gd") as GDScript
 	var adapter: RefCounted = script_res.new()
 	adapter.set("profile_name", PROFILE_ANDROID)
 	adapter.set("is_mobile", true)

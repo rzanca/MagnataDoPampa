@@ -48,6 +48,13 @@ const PlatformProfileAdapter = preload("res://ui/shared/PlatformProfileAdapter.g
 const TradeAndAuctionHelper = preload("res://ui/shared/TradeAndAuctionHelper.gd")
 const ConstructionCartHelper = preload("res://ui/shared/ConstructionCartHelper.gd")
 const MobileIconFactory = preload("res://ui/shared/MobileIconFactory.gd")
+const DeedDetailModalControllerClass = preload("res://ui/modals/DeedDetailModalController.gd")
+const TradeModalControllerClass = preload("res://ui/modals/TradeModalController.gd")
+const VictoryModalControllerClass = preload("res://ui/modals/VictoryModalController.gd")
+
+var _deed_modal_ctrl: DeedDetailModalControllerClass = DeedDetailModalControllerClass.new()
+var _trade_modal_ctrl: TradeModalControllerClass = TradeModalControllerClass.new()
+var _victory_modal_ctrl: VictoryModalControllerClass = VictoryModalControllerClass.new()
 const FloatingTextSpawner = preload("res://ui/shared/FloatingTextSpawner.gd")
 const NetWorthGraphClass = preload("res://ui/shared/NetWorthGraph.gd")
 const PuzzleScenarioClass = preload("res://core/PuzzleScenarioResource.gd")
@@ -11427,12 +11434,12 @@ func refresh_hud(
 	jail_card_label: String,
 	owned_options: Array[Dictionary],
 	selected_tile_idx: int,
-	can_build: bool,
-	build_label: String,
-	can_sell_building: bool,
-	sell_building_label: String,
-	can_mortgage: bool,
-	mortgage_label: String,
+	_can_build: bool,
+	_build_label: String,
+	_can_sell_building: bool,
+	_sell_building_label: String,
+	_can_mortgage: bool,
+	_mortgage_label: String,
 	can_trade: bool,
 	can_end: bool
 ) -> void:
