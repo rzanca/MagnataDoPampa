@@ -262,12 +262,14 @@ magnata-do-pampa/
 ├── project.godot, export_presets.cfg, main.gd, main.tscn
 ├── README.md
 ├── core/                  # Regras autoritativas (GameManager FSM, BotAI, NetworkManager, SoundManager, PlatformConfig, BuildInfo)
+│   └── services/          # 10 serviços puros RefCounted (Economy, Property, Auction, Trade, Card, Mission, Puzzle, TurnFlow, Autosave, HudSnapshotBuilder)
 ├── data/                  # board_data.json (40 casas), chance_cards.json (24 cartas), version.json
 ├── entities/              # Board3D.gd (3D isométrico IBL + câmera 2D de conferência + build assíncrono)
 ├── ui/
 │   ├── SetupScreen.gd, GameHUD.gd
 │   ├── desktop/           # DesktopSetupScreen.gd, DesktopGameHUD.gd
 │   ├── android/           # AndroidSetupScreen.gd, AndroidGameHUD.gd
+│   ├── modals/            # Controladores autônomos de modais (DeedDetail, Trade, Victory)
 │   └── shared/            # IntroScreen, MatchLoadingOverlay, UIStyleTokens, PlatformProfileAdapter, helpers
 ├── assets/
 │   ├── brand/             # Brasão, ícones (.ico/.png), banner e fundo de cartas
@@ -275,9 +277,10 @@ magnata-do-pampa/
 │   ├── models/            # 19 modelos 3D (.glb) Blender: peões, dados, casas, estâncias, monumentos e companhias
 │   ├── pawns/ & tiles/    # 41 artes em 512x512 com mipmaps habilitados (6 peões + 35 espaços)
 │   └── audio/             # Pastas opcionais para trilhas sazonais (ambient/) e efeitos (sfx/)
-├── docs/                  # GDD.md, ARCHITECTURE.md e BACKLOG.json
+├── docs/                  # GDD.md, ARCHITECTURE.md, BACKLOG.json, HANDOFF_ACTIVE.md, cards/ (Reference Cards + SYMBOL_MAP.md) e archive/
 ├── tools/
 │   ├── art/               # (.gdignore) Gerador Python PIL+NumPy das 41 artes 2D em estilo brasão luxo
+│   ├── gates/             # Parse-Gate Shift-Left (verify_godot.ps1) e extrator de assinaturas (extract_symbols.ps1)
 │   ├── launcher/          # (.gdignore) Projeto Godot 4.7 standalone do Launcher Windows (960x560)
 │   ├── signaling_server/  # (.gdignore) Servidor Node.js WSS de sinalização e relay (server.mjs)
 │   ├── release/           # (.gdignore) Automação de build/exportação e publicação GitHub Releases
@@ -292,7 +295,8 @@ magnata-do-pampa/
 ## 🛠️ Desenvolvimento, Validação e Build
 
 ### Pré-requisitos
-- **Godot 4.7.x** (GDScript 2.0 com tipagem estática obrigatória e `0` avisos de `INTEGER_DIVISION`).
+- **Godot 4.7.x** (GDScript 2.0 com tipagem estática obrigatória e avisos estritos `=2` em `project.godot`: `untyped_declaration`, `integer_division`, `unused_variable`, `unused_parameter`, `unsafe_method_access`).
+- **gdtoolkit 4.x** (`gdformat`, `gdlint`, `gdparse`) para pré-checagem local no Parse-Gate.
 - **Node.js 18+** (opcional, caso deseje rodar o servidor de sinalização localmente).
 - **Android SDK + Java/keytool** (necessários apenas para exportar o `.apk`).
 - **GitHub CLI (`gh`)** autenticado (para publicação automática de releases).
@@ -305,7 +309,17 @@ magnata-do-pampa/
 # 1. Conferência rápida de regras, autoloads e .gdignore
 powershell -ExecutionPolicy Bypass -File .\.antigravity\automation\preflight_check.ps1
 
-# 2. Exportar Windows (Jogo + Launcher .zip) e Android (.apk) + publicar Release no GitHub
+# 2. Parse-Gate Shift-Left (gdtoolkit + import + timeout 120s + Regra dos Três Pontos)
+powershell -ExecutionPolicy Bypass -File .\tools\gates\verify_godot.ps1 -ChangedFiles "core/services/EconomyService.gd" -TestScript "res://tests/test_deed_simulation.gd"
+
+# 3. Validação dual-profile completa (Desktop + Android simulado) sem commit
+powershell -ExecutionPolicy Bypass -File .\.antigravity\automation\validate_and_commit.ps1 -TestMobile -SkipCommit -TestScript "res://tests/test_deed_simulation.gd"
+
+# 4. Atualizar Symbol Map (docs/cards/SYMBOL_MAP.md) e Bundle NotebookLM
+powershell -ExecutionPolicy Bypass -File .\tools\gates\extract_symbols.ps1
+powershell -ExecutionPolicy Bypass -File .\.antigravity\automation\export_notebooklm_bundle.ps1
+
+# 5. Exportar Windows (Jogo + Launcher .zip) e Android (.apk) + publicar Release no GitHub
 powershell -ExecutionPolicy Bypass -File .\tools\release\build_release.ps1 -Targets All -BumpPatch
 
 # (Apenas teste local sem publicar no GitHub Releases)
