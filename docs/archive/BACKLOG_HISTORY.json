@@ -1,0 +1,329 @@
+{
+  "project": "Magnata do Pampa",
+  "mode": "Estância Dinâmica, Tropeiro Express & Clássico (FFA, 2x2, 3x3, 2x2x2)",
+  "tasks": [
+    {
+      "id": "TASK-01",
+      "title": "Registrar PlatformConfig.gd como Autoload e validar compilação headless no Godot 4.7.x",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Garantir tipagem estática em core/PlatformConfig.gd e zero erros no Godot CLI."
+    },
+    {
+      "id": "TASK-02",
+      "title": "Mapear sinais de GameManager.gd, BoardView.gd e GameHUD.gd em docs/ARCHITECTURE.md",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "status": "done",
+      "notes": "Documentar interfaces e eventos existentes sem alterar regras do Modo Clássico."
+    },
+    {
+      "id": "TASK-03",
+      "title": "Criar base de UI dedicada em ui/desktop/ e ui/android/ com componentes em ui/shared/",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "status": "done",
+      "notes": "Conectar aos sinais do núcleo e respeitar PlatformConfig.is_mobile_ui_active()."
+    },
+    {
+      "id": "TASK-04",
+      "title": "Rodar validação headless, corrigir falhas de script/cena e comitar no Git",
+      "owner_agent": "04_qa_devops.md",
+      "status": "done",
+      "notes": "Executar apenas uma instância do Godot por vez no Ryzen 7 5700G com 16GB de RAM."
+    },
+    {
+      "id": "LOTE-01",
+      "title": "Regras Críticas do Modo Clássico: liquidação/falência, fiança no Xadrez e filtro de trocas",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Impedir falência enquanto houver patrimônio liquidável, avançar turno após falência real, restringir fiança antes da rolagem inicial e filtrar imóveis com construções no grupo."
+    },
+    {
+      "id": "LOTE-02",
+      "title": "Sistema de Negociação Seguro (confirmação obrigatória) e Leilões Periódicos",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Exigir aceite explícito do alvo (Local, BotAI, Rede P2P), permitir iniciar troca clicando no lote e implementar Leilão periódico a cada 3 ou 4 rodadas."
+    },
+    {
+      "id": "LOTE-03",
+      "title": "Construção estilo Carrinho de Compras, rótulo dinâmico de aluguel e animação casa-a-casa",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "status": "done",
+      "notes": "Painel carrinho por monopólio, substituição do preço pelo aluguel em tempo real no tabuleiro, cores distintas Verde/Azul e salto casa por casa."
+    },
+    {
+      "id": "LOTE-04",
+      "title": "Reset pós-partida, seleção exclusiva no P2P, prompt remoto de troca e câmera remota",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "status": "done",
+      "notes": "Limpeza total ao voltar ao Setup, desabilitar peões/cores já escolhidos em tempo real no P2P, prompt remoto de troca e acompanhamento da câmera nos clientes."
+    },
+    {
+      "id": "LOTE-05",
+      "title": "Gestão centralizada na Carta do Lote e Evento Feriadão de 20 de Setembro (Opção A)",
+      "owner_agent": "00_product_manager.md",
+      "status": "done",
+      "notes": "Remover aba separada Escrituras mantendo atalho Minhas Escrituras/Quitar Dívida -> Carteira -> Carta do Lote com hipoteca, construções, carrinho e troca; implementar Leilão Farroupilha ou Rateio de Chimarrão ao parar na casa 20."
+    },
+    {
+      "id": "LOTE-06",
+      "title": "Correção de nome P2P, liquidação/hipotecas/falência automática, leilão próprio e sair para [BOT]",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Permitir editar nome na sala online; calcular máximo liquidável para falência automática e filtros/ações de hipoteca; leilão de terreno próprio pela Carta; passar vaga para [BOT] ao sair."
+    },
+    {
+      "id": "LOTE-07",
+      "title": "Áudio procedural com controles e interatividade UI/UX avançada no tabuleiro e Carta",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "status": "done",
+      "notes": "Criar core/SoundManager.gd procedural (AudioStreamWAV) com controles nos Ajustes e barra rápida; clique nos dados 3D para rolar; chips de grupo navegáveis na Carta do Lote."
+    },
+    {
+      "id": "LOTE-08",
+      "title": "Automatização de exportação Windows (.exe/.zip) e Android (.apk) com versionamento e selo no jogo",
+      "owner_agent": "04_qa_devops.md",
+      "status": "done",
+      "notes": "Criar data/version.json, core/BuildInfo.gd, selo de versão + alerta de release no SetupScreen e script automatizado de build/manifest/SHA-256."
+    },
+    {
+      "id": "LOTE-09",
+      "title": "Launcher Inicial Godot (.exe) com verificação no GitHub Releases e update em 1 clique",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "status": "done",
+      "notes": "Criar projeto standalone em launcher/ com consulta a releases/latest (público/privado), barra de progresso, verificação SHA-256, extração ZIPReader, substituição segura do .exe e botão Jogar."
+    },
+    {
+      "id": "LOTE-10",
+      "title": "Unificação da hierarquia do ecossistema dentro de magnata-do-pampa e blindagem para GitHub",
+      "owner_agent": "04_qa_devops.md",
+      "status": "done",
+      "notes": "Mover launcher, signaling_server, scripts de release e builds para dentro do repositório principal com .gdignore nas subpastas externas, atualizar referências, blindar .gitignore e validar preflight + headless + commit."
+    },
+    {
+      "id": "LOTE-11",
+      "title": "Identidade visual própria, botão Fechar Jogo, Launcher simplificado, pacote único Windows e limpeza GitHub",
+      "owner_agent": "00_product_manager.md",
+      "status": "done",
+      "notes": "Gerar brasão/ícone e banner próprios (assets/brand/), adicionar Fechar Jogo no SetupScreen e Pausa, remover Configurar Repo e barra fixa no Launcher, unir Windows+Launcher em zip único e remover .antigravity/addons do Git."
+    },
+    {
+      "id": "LOTE-12",
+      "title": "Moeda oficial PILA, Sistema de Estações do Pampa, Estância Dinâmica e Cartas Sazonais",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Substituir R$ por P$ / Pilas em UIStyleTokens, dados, logs e HUD; implementar estações rotativas (Primavera/Verão/Outono/Inverno), Modo Estância Dinâmica (draft inicial, meta de patrimônio/rodadas) e 24 cartas sazonais."
+    },
+    {
+      "id": "LOTE-13",
+      "title": "Áudio Temático Gaúcho multi-harmônico em SoundManager.gd",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Substituir tons simples por acordes de acordeon/fandango, violão dedilhado, trote de casco, dados na madeira, moedas de Pilas e alertas sazonais."
+    },
+    {
+      "id": "LOTE-14",
+      "title": "Câmera Pan + Zoom, foco bem próximo no peão e Popups Arrastáveis",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "status": "done",
+      "notes": "Adicionar pan e zoom na câmera 3D/2D em Board3D.gd, zoom aproximado durante salto do peão e cabeçalho arrastável com clamp nos modais de GameHUD.gd."
+    },
+    {
+      "id": "LOTE-15",
+      "title": "Branding no centro do tabuleiro, 40 artes dos lotes e fundo da carta Sorte ou Azar",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "status": "done",
+      "notes": "Gerar fundo temático de carta, renovar centro do tabuleiro 3D com brasão oficial e atualizar as 40 ilustrações dos lotes em tools/generate_tile_art.gd."
+    },
+    {
+      "id": "LOTE-16",
+      "title": "Assets 3D autorais (.glb) via Blender 5.3 headless (peões, construções, dados e enfeites)",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "status": "done",
+      "notes": "Gerar modelos modulares .glb via Blender headless em assets/models/ e integrar no Board3D.gd com fallback seguro."
+    },
+    {
+      "id": "LOTE-17",
+      "title": "Polimento final, bateria completa de testes e exportação v0.9.0",
+      "owner_agent": "04_qa_devops.md",
+      "status": "done",
+      "notes": "Validar todos os scripts, mobile smoke, auditoria estática, incrementar versão e gerar pacote final Windows+Launcher e Android APK."
+    },
+    {
+      "id": "LOTE-18",
+      "title": "Ambientação externa ao tabuleiro na Vista 3D + efeitos visuais sazonais",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "status": "done",
+      "notes": "Criar cenário de galpão/mesa campeira e paisagem externa visível apenas na Vista 3D Isométrica, além de iluminação e feltro sazonais reativos às estações."
+    },
+    {
+      "id": "LOTE-19",
+      "title": "Modo de Times (FFA, 2x2 e 3x3) com caixa e escrituras compartilhadas (Maragatos vs Chimangos)",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Suporte completo a equipes 2x2 e 3x3 no SetupScreen, GameManager, BotAI, GameHUD e multiplayer snapshot com movimentos individuais e economia compartilhada."
+    },
+    {
+      "id": "LOTE-20",
+      "title": "Contratos de Parceria / Arrendamento Temporário (isenção de aluguel por 3 rodadas em trocas)",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Adicionar pacto opcional de isenção mútua de aluguel por 3 rodadas nas trocas de GameManager, BotAI e GameHUD."
+    },
+    {
+      "id": "LOTE-21",
+      "title": "Missões Secretas na Estância Dinâmica + Troféus de Carreira persistentes",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Objetivos ocultos com recompensa única (+600 Pilas) e conquistas persistidas em user://achievements.cfg com modal de Troféus."
+    },
+    {
+      "id": "LOTE-22",
+      "title": "Trilha Ambiente Dinâmica por Estação em SoundManager + controle em Ajustes",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Síntese de trilha ambiente em loop suave por estação em SoundManager.gd com toggle e volume próprios no GameHUD."
+    },
+    {
+      "id": "LOTE-23",
+      "title": "Integração final QA, auditoria estática e exportação v0.10.0",
+      "owner_agent": "04_qa_devops.md",
+      "status": "done",
+      "notes": "Executar bateria completa headless desktop + mobile, validar zero erros e exportar Windows+Launcher e Android APK v0.10.0."
+    },
+    {
+      "id": "LOTE-24",
+      "title": "Repaginação Vertical Android, Ícones Exclusivos, Tutorial Pulável e Render Cloud WSS",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "status": "done",
+      "notes": "Layout vertical exclusivo para Android (tabuleiro no topo, dock no polegar), ícones procedurais em MobileIconFactory, tutorial de primeiro uso pulável/desativável, permissões internet Android e URL padrão wss://magnata-do-pampa-signaling.onrender.com."
+    },
+    {
+      "id": "LOTE-25",
+      "title": "Correção do Áudio de Fundo (Loop Acústico 8s) & Pente-Fino Geral de Mecânicas",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Substitui zumbido/ruído branco do loop ambiente por dedilhado acústico pampeano 8s com crossfade de borda sem clique e pausa automática em background; corrige avanço/fim de turno na falência após escapar do Xadrez com dupla, consciência de monopólio aliado no BotAI (desipotecar/liquidar), separação entre toque e arrasto/pinça no Board3D, quebra de linha da barra rápida mobile no GameHUD e parada do áudio ambiente ao fim da partida (v0.11.1)."
+    },
+    {
+      "id": "LOTE-26",
+      "title": "Correção da Conexão Multiplayer Web (WebSocket Room Relay WSS no Render + NetworkManager)",
+      "owner_agent": "02_engenheiro_core.md",
+      "status": "done",
+      "notes": "Resolve travamento silencioso em 'Entrando na sala...' causado pela ausência da extensão webrtc-native no Desktop/Android; adiciona WebSocket Room Relay em estrela com heartbeat 25s e suporte a frames fragmentados em tools/signaling_server/server.mjs e transporte WebSocket Relay nativo com serialização binária fiel em core/NetworkManager.gd (v0.11.2)."
+    },
+    {
+      "id": "LOTE-27",
+      "title": "Overhaul Completo UX/UI Windows, Fluxo em 3 Etapas, Câmera 360°, Times, Leilão & Launcher",
+      "owner_agent": "00_product_manager.md",
+      "status": "done",
+      "notes": "Auto-fechamento do Launcher após iniciar o jogo; Setup em 3 etapas (Modo -> Config & Sala -> Estanceiros) ocultando ajustes do HOST para convidados e permitindo reordenar jogadores; cores distintas e cor exclusiva de equipe em modos 2x2/3x3; peões 3D virados de perfil (-56°), órbita livre 360° e botões de rotação; Label3D nítido com mipmaps anisotrópicos; correção do +20/+50/+100 nos leilões e bloqueio de lances entre aliados; Carrinho de Obras e Manutenção integrados ao grupo no modo times; lista de estanceiros agrupada por equipe com contagem e badges de monopólio; menu Gráficos/Janela/Resolução; botões rápidos no Desktop HUD e suporte a áudio externo em assets/audio/ (v0.12.0)."
+    },
+    {
+      "id": "LOTE-28",
+      "title": "Destaques 3D de Equipe, Atalhos Q/W/X de Câmera, Filtro no Diário, Aviso de Leilão e Gerador Lyria",
+      "owner_agent": "00_product_manager.md",
+      "status": "done",
+      "notes": "Monopólios divididos entre aliados passam a exibir borda dourada no tabuleiro 3D e aro dourado nos peões de equipe; atalhos de teclado Q/←, W/→ e X/Home para girar e centralizar câmera 3D a qualquer momento; filtros Tudo/Negócios/Leilões/Cartas na aba Diário; aviso claro de equipe líder dispensando aliados no Leilão; gerador Python oficial Lyria 3.5 em tools/audio/generate_gemini_audio.py."
+    },
+    {
+      "id": "LOTE-29",
+      "title": "UI/UX Mobile-First Dedicada para Android (Escala 540x960 Retrato + Telas Nativas)",
+      "owner_agent": "00_product_manager.md",
+      "status": "done",
+      "notes": "Corrige distorção de escala 1920x4266 no Android retrato aplicando content_scale_size 540x960 (EXPAND) exclusivamente no perfil mobile sem alterar o Desktop; reescreve AndroidSetupScreen.gd em tela cheia nativa com cartões verticais grandes e cartões de jogador em 2 linhas táteis; reescreve AndroidGameHUD.gd em 3 faixas ergonômicas sem vácuos pretos, barra dupla de ícones, micro-ticker no Hero, lista de estanceiros 100% expansiva, dock de polegar com Negociar/Obras/Escrituras e ajuste de largura proporcional para todos os modais."
+    },
+    {
+      "id": "LOTE-31",
+      "title": "Blindagem Core, Economia, Equilíbrio & Suíte QA Headless",
+      "owner_agent": "02_engenheiro_core.md",
+      "priority": "P0",
+      "status": "done",
+      "notes": "Corrigir crash disconnect_all(), hiperinflação na falência, desconto de Outono -20% em Carrinho/Carta/BotAI/NetWorth, demolição no negativo, venda equilibrada de hotel, exploit de troca pendente, deadlock de bots, troféus online, gatilhos/equilíbrio de Missões Secretas, cartas sazonais no Clássico, limpeza de BoardView.gd e criar tools/qa/run_sim_tests.gd."
+    },
+    {
+      "id": "LOTE-32",
+      "title": "Revolução Multiplayer Online, server.mjs & Resiliência de Rede",
+      "owner_agent": "06_engenheiro_multiplayer.md",
+      "priority": "P0",
+      "status": "done",
+      "notes": "Corrigir _ws=null em STATE_CLOSED, endurecer server.mjs (Pong timeout, close real, cap fragmentos, anti-NaN, setNoDelay, lock_room, reconnect_room, ping_rtt), destravar peer_left em Leilão/Troca/MOVING, preservar ordem ↑/↓ e swap de peões com [BOT] no Lobby, flush antes de sair, lock RTT contra duplo-clique, limpar WebRTC morto, feedback real de cold start e wake_lock Android."
+    },
+    {
+      "id": "LOTE-33",
+      "title": "Modo 2x2x2 (3 Times de 2), Tropeiro Express, Regras da Casa, Auto-Save, Reações & Destaques",
+      "owner_agent": "02_engenheiro_core.md",
+      "priority": "P1",
+      "status": "done",
+      "notes": "Suporte completo a 2v2v2 em GameManager, BotAI, NetworkManager, SetupScreen (3 colunas Desktop + grid Android) e GameHUD (pódio 1º/2º/3º, filtro de aliados na troca, chips de equipe); adicionar Tropeiro Express, Regras da Casa, Auto-Save Local, Reações Gaúchas Online e Destaques do Galpão."
+    },
+    {
+      "id": "LOTE-34",
+      "title": "Introdução Inicial, Tela de Loading Real & Otimização 3D",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "priority": "P1",
+      "status": "done",
+      "notes": "Splash nativo em project.godot, IntroScreen pulável, MatchLoadingOverlay real com build lazy/assíncrono do Board3D, pausar SubViewport no Setup (UPDATE_DISABLED), diff incremental em update_ownership/update_buildings e cache de grupos."
+    },
+    {
+      "id": "LOTE-35",
+      "title": "Renovação Visual 3D (Blender .glb) & 41 Artes 2D Harmônicas",
+      "owner_agent": "05_especialista_3d_audio.md",
+      "priority": "P1",
+      "status": "done",
+      "notes": "Recriar .glb no Blender 5.3 corrigindo telhados cisalhados, frentes +Z, bandeira diagonal do RS animada, Expresso Minuano/companhias/Xadrez, pedestal único e join de meshes; adicionar IBL/Sky e mipmaps=true; recriar 35 tiles + 6 peões em 512x512 estilo luxo coerente com brand/trophies e seta Galpão corrigida para esquerda."
+    },
+    {
+      "id": "LOTE-36",
+      "title": "Revolução Sonora (SoundManager.gd + Lyria 3.5)",
+      "owner_agent": "05_especialista_3d_audio.md",
+      "priority": "P1",
+      "status": "done",
+      "notes": "Corrigir _app_paused em play_sfx, pool 8 vozes, crossfade sazonal, fim do aliasing/ruído branco e geração sem travar main thread; adicionar SFX faltantes; atualizar generate_gemini_audio.py para lyria-3.5 com pós-processamento .ogg gapless."
+    },
+    {
+      "id": "LOTE-37",
+      "title": "Overhaul UI/UX (Launcher Windows + Menus + Gameplay Desktop & Android)",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "priority": "P1",
+      "status": "done",
+      "notes": "Launcher 960x560 modernizado em 2 colunas com badge de estado, notas em BBCode e atalhos rápidos; opção persistente Introdução Inicial (Exibir/Pular) em Ajustes e --skip-intro; Guia Completo in-game, README.md e BACKLOG.json sincronizados."
+    },
+    {
+      "id": "POLISH-13",
+      "title": "Polish v1.3 (Lobby Etapa 3, Ajuda ⓘ, HUD Desduplicado, Painel Estratégico, Escrituras, Toasts, Dados 3D e Revisão Leilão/20 de Setembro)",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "priority": "P0",
+      "status": "done",
+      "notes": "T1..T11 + caça a bugs concluídos: RulesHelpData.gd + ⓘ no Lobby, jogadores/formatos movidos para Etapa 3 com 6 slots Ativo/Inativo e seletor de equipe, Painel de Status da Mesa (T7) + Painel Estratégico (T6), desduplicação HUD (T5), Carta/Carteira repaginadas com filtros Equipe/Livres e confirmação (T8), Toasts hero/compactos e dedupe em times/rede (T9), dado_pampa.glb + Board3D Tween único determinístico (T4), Leilão Periódico em Regras da Casa (T1/T11) e 20 de Setembro revisado (T10)."
+    },
+    {
+      "id": "INFRA-OPT-01",
+      "title": "Enxugamento de Regras (<85 linhas), Template Calibrado com Circuit Breaker e Fatiamento do Backlog",
+      "owner_agent": "01_arquiteto_hibrido.md",
+      "priority": "P0",
+      "status": "done",
+      "notes": "Substituído .antigravity/rules.md por versão imutável enxuta (37 linhas) sincronizada com GEMINI.md e .agents/rules/magnata-do-pampa.md, atualizado docs/TASK_BRIEF_TEMPLATE.md com testes [READ-ONLY] e Circuit Breaker, e fatiado CORE-MOD-02/UI-MOD-02 em 13 sub-tickets atômicos."
+    },
+    {
+      "id": "INFRA-OPT-02",
+      "title": "Blindar verify_godot.ps1 (multi-sinal + guarda estática) e extract_symbols.ps1 (sem truncamento + linhas)",
+      "owner_agent": "04_qa_devops.md",
+      "priority": "P0",
+      "status": "done",
+      "whitelist": [
+        "tools/gates/extract_symbols.ps1",
+        "tools/gates/verify_godot.ps1",
+        ".antigravity/automation/export_notebooklm_bundle.ps1"
+      ],
+      "reference_cards": [
+        "docs/cards/SYMBOL_MAP.md",
+        "docs/cards/MONOLITH_SLICES.md"
+      ],
+      "validation_tests": [
+        "res://tests/test_puzzle_mode.gd"
+      ],
+      "notes": "Eliminado truncamento '...' em SYMBOL_MAP.md, gerado docs/cards/MONOLITH_SLICES.md empacotado em 05_SYMBOL_MAP_E_TESTES.md, e blindado verify_godot.ps1 com guarda de instância única, guarda estática pré-Godot, warmup --import sob demanda, validação multi-sinal, compressor de 5 falhas raiz e JSON final na última linha de stdout."
+    }
+  ]
+}
