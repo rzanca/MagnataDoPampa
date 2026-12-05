@@ -4,17 +4,17 @@
 - **Versão oficial atual:** `v1.3.0` (build `25`)
 - **Referência histórica:** [`docs/archive/HANDOFF_HISTORY.md`](archive/HANDOFF_HISTORY.md)
 
-## Último Marco Entregue (`POLISH-13` — Polish & Modularização v1.3.0)
+## Último Marco Entregue (`INFRA-OPT-01` & `INFRA-OPT-02` — Governança KV-Cache & Parse-Gate Multi-Sinal v1.3.0)
 
-O marco `POLISH-13` consolidou a versão `v1.3.0` (build `25`) com desduplicação total da HUD (Painel de Status da Mesa e Painel Estratégico expansível sem vazar missão rival), overhaul determinístico dos dados 3D (`dado_pampa.glb` + `Tween` único com 3 quiques em `Board3D.gd`), Lobby Etapa 3 com 6 slots `Ativo/Inativo` e seletor de equipe, resumos de regras com popups `ⓘ` (`RulesHelpData.gd`), Carta do Lote e Carteira repaginadas, Toasts Hero/compactos com deduplicação por `event_id`, revisão do Leilão Periódico e Feriadão de 20 de Setembro, além da introdução da infraestrutura Shift-Left (`project.godot` estrito + `verify_godot.ps1`) e dos Reference Cards em `docs/cards/`.
+Concluídos os tickets `TOOL-GATE-01`, `DOCS-CARDS-01`, `CORE-MOD-01`, `UI-MOD-01`, `QA-SUITE-01`, `INFRA-OPT-01` e `INFRA-OPT-02` sobre a v1.3.0 (`POLISH-13`): `.antigravity/rules.md` enxuto (`37` linhas) estabilizado para KV-Cache, `docs/TASK_BRIEF_TEMPLATE.md` com testes `[READ-ONLY]` e Circuit Breaker, backlog fatiado em sub-tickets atômicos (`CORE-MOD-02a..j` e `UI-MOD-02a..c`), `SYMBOL_MAP.md` 100% íntegro sem truncamento `...`, índice de fatias `MONOLITH_SLICES.md` para `GameManager.gd` e `GameHUD.gd`, e `verify_godot.ps1` blindado com guarda de instância única, guarda arquitetural estática pré-Godot, validação multi-sinal, compressor de falhas raiz e resumo JSON na última linha de `stdout`.
 
 ## Próximos 3 Tickets Prioritários do Backlog
 
 | Ordem | Ticket | Foco Principal | Agente |
 |---|---|---|---|
-| 1 | `CORE-MOD-01` | Extrair os 10 serviços puros de `GameManager.gd` para `res://core/services/` com conformidade total às regras estritas (`=2`) de `project.godot` | `/core` |
-| 2 | `UI-MOD-01` | Extrair controladores de modais (`ui/modals/`) e adequar `main.gd`, `DesktopGameHUD.gd` e `tests/*.gd` às regras estritas (`unsafe_method_access=2`, `unused_parameter=2`) | `/ui` |
-| 3 | `QA-SUITE-01` | Executar suíte completa de testes headless (`tests/test_*.gd`) via `verify_godot.ps1` e `validate_and_commit.ps1 -TestMobile` após conformidade estrita | `/qa` |
+| 1 | `CORE-MOD-02a` | Delegar persistência local de `GameManager.gd` para `AutosaveService.gd` | `/core` |
+| 2 | `CORE-MOD-02b` | Delegar baralho regional e rateio 20 de Setembro para `CardService.gd` | `/core` |
+| 3 | `CORE-MOD-02c` | Delegar verificação de Missões Secretas e elegibilidade de troféus para `MissionService.gd` | `/core` |
 
 ## Comandos Rápidos de Validação Local (PowerShell)
 
