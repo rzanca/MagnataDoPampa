@@ -10,7 +10,7 @@ var _last_hud: Dictionary = {}
 var _received_pings: Array[Dictionary] = []
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerTacticalPingsQA"
 	root.add_child(gm)
 	await process_frame
@@ -101,7 +101,7 @@ func _team_configs(team_ids: Array[int], all_humans: bool = true, peer_ids: Arra
 		})
 	return out
 
-func _run(gm: Node) -> void:
+func _run(gm: GameManagerScript) -> void:
 	# (a) Bloqueio FFA
 	_received_pings.clear()
 	gm.setup_match(_ffa_configs(3))
@@ -171,7 +171,7 @@ func _run(gm: Node) -> void:
 	gm.network.set_process(true)
 
 	# (d) Heuristica de Bot aliado e sigilo [BOT]
-	var bot_ai: RefCounted = BotAIScript.new()
+	var bot_ai: BotAIScript = BotAIScript.new()
 	var sim_tiles: Array[Dictionary] = [
 		{"type": "START", "name": "Galpao"},
 		{"type": "PROPERTY", "name": "Estancia A", "group": "pampa", "price": 200},
@@ -225,7 +225,7 @@ func _run(gm: Node) -> void:
 		_check(hud_json.find(prof_name) == -1, "d: hud_state_synced nao expoe perfil interno %s" % prof_name)
 
 	# (e) Spawn e desalocacao em Board3D sem vazamento de nos
-	var board: Node2D = Board3DScript.new()
+	var board: Board3DScript = Board3DScript.new()
 	board.name = "Board3DTacticalPingsQA"
 	root.add_child(board)
 	await process_frame

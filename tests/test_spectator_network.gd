@@ -8,7 +8,7 @@ var _last_hud: Dictionary = {}
 var _received_pings: Array[Dictionary] = []
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerSpectatorNetworkQA"
 	root.add_child(gm)
 	await process_frame
@@ -98,7 +98,7 @@ func _team_configs(team_ids: Array[int], bot_mask: Array[bool] = [], peer_ids: A
 		})
 	return out
 
-func _give_property(gm: Node, pid: int, tile_idx: int, building_level: int = 0) -> void:
+func _give_property(gm: GameManagerScript, pid: int, tile_idx: int, building_level: int = 0) -> void:
 	var p: Dictionary = gm._get_player_by_id(pid)
 	gm.property_owners[tile_idx] = pid
 	var props: Array = p["properties"] as Array
@@ -111,7 +111,7 @@ func _give_property(gm: Node, pid: int, tile_idx: int, building_level: int = 0) 
 		gm.property_buildings[tile_idx] = building_level
 		gm.bank_houses_left = maxi(0, int(gm.bank_houses_left) - building_level)
 
-func _run(gm: Node) -> void:
+func _run(gm: GameManagerScript) -> void:
 	# (a) Transicao para espectador mantendo soma zero e aliado vivo em 2x2, 3x3, 2x2x2 e FFA
 	# 2x2
 	gm.setup_match(_team_configs([0, 0, 1, 1], [false, false, false, false], [1, 2, 3, 4]))

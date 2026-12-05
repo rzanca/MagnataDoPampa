@@ -7,7 +7,7 @@ var _failures: Array[String] = []
 var _logged_events: Array[String] = []
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerTradeParityQA"
 	root.add_child(gm)
 	await process_frame
@@ -58,7 +58,7 @@ func _configs(count: int, teams: bool) -> Array[Dictionary]:
 		})
 	return out
 
-func _find_property_tiles_by_price(gm: Node) -> Array[int]:
+func _find_property_tiles_by_price(gm: GameManagerScript) -> Array[int]:
 	var indices: Array[int] = []
 	for i: int in range(gm.tiles.size()):
 		if str(gm.tiles[i].get("type", "")) == "PROPERTY":
@@ -68,7 +68,7 @@ func _find_property_tiles_by_price(gm: Node) -> Array[int]:
 	)
 	return indices
 
-func _assign_tile_owner(gm: Node, tile_idx: int, owner_id: int) -> void:
+func _assign_tile_owner(gm: GameManagerScript, tile_idx: int, owner_id: int) -> void:
 	for p: Dictionary in gm.players:
 		(p["properties"] as Array).erase(tile_idx)
 	var owner_p: Dictionary = gm._get_player_by_id(owner_id)
@@ -149,7 +149,7 @@ func _test_helper_parity_tiers() -> void:
 	_check(bool(TradeAndAuctionHelper.evaluate_trade_counterpart(-1, 2, 0, true)["valid"]), "aliado permite pedido unilateral de escritura")
 	_check(not bool(TradeAndAuctionHelper.evaluate_trade_counterpart(-1, -1, 100, true)["valid"]), "aliado bloqueia troca sem escrituras")
 
-func _test_authoritative_rival_red_block(gm: Node) -> void:
+func _test_authoritative_rival_red_block(gm: GameManagerScript) -> void:
 	gm.set_rules_mode("classic")
 	gm.setup_match(_configs(3, false))
 	gm.current_player_index = 0
@@ -197,7 +197,7 @@ func _test_authoritative_rival_red_block(gm: Node) -> void:
 	)
 	_check(not bot_accepts_red_gift, "BotAI rival rejeita categoricamente oferta tier red")
 
-func _test_authoritative_allied_team_trade(gm: Node) -> void:
+func _test_authoritative_allied_team_trade(gm: GameManagerScript) -> void:
 	gm.set_rules_mode("classic")
 	var cfgs: Array[Dictionary] = _configs(4, true)
 	gm.setup_match(cfgs)
@@ -247,7 +247,7 @@ func _test_authoritative_allied_team_trade(gm: Node) -> void:
 	_check(ok_pending and gm._pending_trade_offer.has("parity"), "_pending_trade_offer inclui dicionário parity")
 	gm._pending_trade_offer.clear()
 
-func _test_multi_lot_trade_parity(gm: Node) -> void:
+func _test_multi_lot_trade_parity(gm: GameManagerScript) -> void:
 	# a) Helper multi-lotes soma escrituras + Pilas corretamente
 	var mock_tiles: Array = [
 		{"type": "GO", "price": 0},

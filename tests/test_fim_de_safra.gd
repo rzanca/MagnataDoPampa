@@ -6,7 +6,7 @@ var _failures: Array[String] = []
 var _last_hud: Dictionary = {}
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerFimDeSafraQA"
 	root.add_child(gm)
 	await process_frame
@@ -47,13 +47,13 @@ func _configs(count: int) -> Array[Dictionary]:
 		})
 	return out
 
-func _first_property(gm: Node) -> int:
+func _first_property(gm: GameManagerScript) -> int:
 	for i: int in range(gm.tiles.size()):
 		if str(gm.tiles[i].get("type", "")) == "PROPERTY":
 			return i
 	return -1
 
-func _run(gm: Node) -> void:
+func _run(gm: GameManagerScript) -> void:
 	# 1) Bloqueio absoluto no Clássico
 	gm.set_rules_mode("classic")
 	gm.set_house_rules({"fim_de_safra": true})

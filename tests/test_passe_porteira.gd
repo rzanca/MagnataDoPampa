@@ -10,7 +10,7 @@ var _logged_events: Array[String] = []
 var _trade_events: Array[Dictionary] = []
 
 func _initialize() -> void:
-	var gm: Node = GameManagerScript.new()
+	var gm: GameManagerScript = GameManagerScript.new()
 	gm.name = "GameManagerPassePorteiraQA"
 	root.add_child(gm)
 	await process_frame
@@ -85,7 +85,7 @@ func _configs(count: int, all_humans: bool = true) -> Array[Dictionary]:
 		})
 	return out
 
-func _find_property_tiles(gm: Node) -> Array[int]:
+func _find_property_tiles(gm: GameManagerScript) -> Array[int]:
 	var out: Array[int] = []
 	for i: int in range(gm.tiles.size()):
 		if str(gm.tiles[i].get("type", "")) == "PROPERTY":
@@ -95,7 +95,7 @@ func _find_property_tiles(gm: Node) -> Array[int]:
 	)
 	return out
 
-func _assign_tile_owner(gm: Node, tile_idx: int, owner_id: int) -> void:
+func _assign_tile_owner(gm: GameManagerScript, tile_idx: int, owner_id: int) -> void:
 	for p: Dictionary in gm.players:
 		(p["properties"] as Array).erase(tile_idx)
 	var owner_p: Dictionary = gm._get_player_by_id(owner_id)
@@ -107,7 +107,7 @@ func _assign_tile_owner(gm: Node, tile_idx: int, owner_id: int) -> void:
 	gm.property_buildings.erase(tile_idx)
 	gm.mortgaged_tiles.erase(tile_idx)
 
-func _run(gm: Node) -> void:
+func _run(gm: GameManagerScript) -> void:
 	# (a) Concessao na Parceria Campeira (Estancia Dinamica)
 	gm.set_rules_mode("dynamic")
 	gm.setup_match(_configs(3, true))
@@ -258,7 +258,7 @@ func _run(gm: Node) -> void:
 	_check(str(parity_e.get("tier", "")) == "green" and float(parity_e.get("disparity_pct", -1.0)) <= 0.01, "e: disparidade calculada apos somar passes")
 
 	# (f) Heuristica BotAI e sigilo [BOT]
-	var bot_ai: RefCounted = BotAIScript.new()
+	var bot_ai: BotAIScript = BotAIScript.new()
 	_check(bool(bot_ai.should_use_passe_porteira({"passes_porteira": 1, "money": 500}, 100)), "f: Bot usa passe com rent_due >= 100")
 	_check(bool(bot_ai.should_use_passe_porteira({"passes_porteira": 1, "money": 50}, 80)), "f: Bot usa passe com rent_due > money")
 	_check(not bool(bot_ai.should_use_passe_porteira({"passes_porteira": 1, "money": 500}, 80)), "f: Bot nao usa passe com rent_due < 100 e caixa folgado")
