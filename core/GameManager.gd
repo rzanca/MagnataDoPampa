@@ -5556,21 +5556,6 @@ func _validate_trade_proposal_multi(
 	if not _match_active or _is_animating or _is_auction_active() or current_state == TurnState.GAME_OVER or current_state == TurnState.MOVING:
 		return { "ok": false, "reason": "Negociação indisponível neste momento." }
 
-	var sender: Dictionary = _get_player_by_id(sender_id)
-	var target: Dictionary = _get_player_by_id(target_id)
-	if sender.is_empty() or target.is_empty() or sender_id == target_id:
-		return { "ok": false, "reason": "Troca negada: participante inválido." }
-	if bool(sender.get("bankrupt", false)) or bool(target.get("bankrupt", false)):
-		return { "ok": false, "reason": "Troca negada: participante falido." }
-	if offer_passes < 0 or request_passes < 0:
-		return { "ok": false, "reason": "Quantidade de Passes de Porteira inválida." }
-	if (offer_passes > 0 or request_passes > 0) and not is_passe_porteira_enabled():
-		return { "ok": false, "reason": "Passes de Porteira só existem no modo Estância Dinâmica." }
-	if int(sender.get("passes_porteira", 0)) < offer_passes:
-		return { "ok": false, "reason": "Você não possui %d Passe(s) de Porteira." % offer_passes }
-	if int(target.get("passes_porteira", 0)) < request_passes:
-		return { "ok": false, "reason": "%s não possui %d Passe(s) de Porteira." % [str(target["name"]), request_passes] }
-
 	var norm_offer: Array[int] = TradeAndAuctionHelper.normalize_tile_list(offer_tiles)
 	var norm_req: Array[int] = TradeAndAuctionHelper.normalize_tile_list(request_tiles)
 	var is_allied: bool = is_team_mode() and are_allied_players(sender_id, target_id)
@@ -5586,30 +5571,72 @@ func _validate_trade_proposal_multi(
 	if not bool(counterpart.get("valid", false)):
 		return { "ok": false, "reason": str(counterpart.get("reason", "Troca negada: selecione escrituras válidas.")) }
 
-	for offer_tile: int in norm_offer:
-		if offer_tile >= tiles.size() or not _is_owned_by_player_or_team(offer_tile, sender_id):
-			return { "ok": false, "reason": "Troca negada: você não é dono dessa escritura." }
-		if is_allied and int(property_owners.get(offer_tile, -1)) == target_id:
-			return { "ok": false, "reason": "Troca negada: essa escritura já pertence a esse parceiro de equipe." }
-		if _group_has_buildings(offer_tile):
-			return { "ok": false, "reason": "Troca negada: remova as construções do grupo antes de trocar." }
+	if is_allied:
+		var sender: Dictionary = _get_player_by_id(sender_id)
+		var target: Dictionary = _get_player_by_id(target_id)
+		if sender.is_empty() or target.is_empty() or sender_id == target_id:
+			return { "ok": false, "reason": "Troca negada: participante inválido." }
+		if bool(sender.get("bankrupt", false)) or bool(target.get("bankrupt", false)):
+			return { "ok": false, "reason": "Troca negada: participante falido." }
+		if offer_passes < 0 or request_passes < 0:
+			return { "ok": false, "reason": "Quantidade de Passes de Porteira inválida." }
+		if (offer_passes > 0 or request_passes > 0) and not is_passe_porteira_enabled():
+			return { "ok": false, "reason": "Passes de Porteira só existem no modo Estância Dinâmica." }
+		if int(sender.get("passes_porteira", 0)) < offer_passes:
+			return { "ok": false, "reason": "Você não possui %d Passe(s) de Porteira." % offer_passes }
+		if int(target.get("passes_porteira", 0)) < request_passes:
+			return { "ok": false, "reason": "%s não possui %d Passe(s) de Porteira." % [str(target["name"]), request_passes] }
 
-	for request_tile: int in norm_req:
-		if request_tile >= tiles.size() or not _is_owned_by_player_or_team(request_tile, target_id):
-			return { "ok": false, "reason": "Troca negada: o outro jogador não possui essa escritura." }
-		if is_allied and int(property_owners.get(request_tile, -1)) == sender_id:
-			return { "ok": false, "reason": "Troca negada: essa escritura já pertence a você." }
-		if _group_has_buildings(request_tile):
-			return { "ok": false, "reason": "Troca negada: propriedade em grupo com construção não pode ser trocada." }
+		for offer_tile: int in norm_offer:
+			if offer_tile < 0 or offer_tile >= tiles.size() or not _is_owned_by_player_or_team(offer_tile, sender_id):
+				return { "ok": false, "reason": "Troca negada: você não é dono dessa escritura." }
+			var actual_owner: int = int(property_owners.get(offer_tile, -1))
+			if actual_owner == target_id:
+				return { "ok": false, "reason": "Troca negada: essa escritura já pertence a esse parceiro de equipe." }
+			if not _trade_service.can_trade_tile(offer_tile, actual_owner, property_owners, property_buildings, tiles, _group_tile_cache):
+				return { "ok": false, "reason": "Troca negada: remova as construções do grupo antes de trocar." }
 
-	if not is_allied:
-		if cash_delta > 0 and int(sender["money"]) < cash_delta:
-			return { "ok": false, "reason": "Troca negada: saldo insuficiente para dar %d Pilas." % cash_delta }
-		var abs_cash: int = absi(cash_delta)
-		if cash_delta < 0 and int(target["money"]) < abs_cash:
-			return { "ok": false, "reason": "Troca negada: %s não tem %d Pilas em caixa." % [str(target["name"]), abs_cash] }
+		for request_tile: int in norm_req:
+			if request_tile < 0 or request_tile >= tiles.size() or not _is_owned_by_player_or_team(request_tile, target_id):
+				return { "ok": false, "reason": "Troca negada: o outro jogador não possui essa escritura." }
+			var req_owner: int = int(property_owners.get(request_tile, -1))
+			if req_owner == sender_id:
+				return { "ok": false, "reason": "Troca negada: essa escritura já pertence a você." }
+			if not _trade_service.can_trade_tile(request_tile, req_owner, property_owners, property_buildings, tiles, _group_tile_cache):
+				return { "ok": false, "reason": "Troca negada: propriedade em grupo com construção não pode ser trocada." }
+	else:
+		var rules_mode_str: String = "dynamic" if is_passe_porteira_enabled() else "classic"
+		var board_state: Dictionary = {
+			"players": players,
+			"property_owners": property_owners,
+			"property_buildings": property_buildings,
+			"tiles": tiles,
+			"group_tile_cache": _group_tile_cache,
+			"mortgaged_tiles": mortgaged_tiles,
+			"passe_porteira_enabled": is_passe_porteira_enabled(),
+		}
+		var service_check: Dictionary = _trade_service.validate_multi_trade(
+			sender_id,
+			target_id,
+			norm_offer,
+			norm_req,
+			cash_delta,
+			offer_passes,
+			request_passes,
+			board_state,
+			rules_mode_str
+		)
+		if not bool(service_check.get("ok", false)):
+			return { "ok": false, "reason": str(service_check.get("reason", "Troca inválida.")) }
 
 	var effective_cash: int = 0 if is_allied else cash_delta
+	var offer_side_val: int = _trade_service.compute_side_valuation(
+		norm_offer, maxi(0, effective_cash), offer_passes, tiles, mortgaged_tiles
+	)
+	var req_side_val: int = _trade_service.compute_side_valuation(
+		norm_req, maxi(0, -effective_cash), request_passes, tiles, mortgaged_tiles
+	)
+	var _service_parity: Dictionary = _trade_service.evaluate_parity(offer_side_val, req_side_val)
 	var parity: Dictionary = TradeAndAuctionHelper.evaluate_trade_parity_multi(
 		norm_offer,
 		norm_req,
