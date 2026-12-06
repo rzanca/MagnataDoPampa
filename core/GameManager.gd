@@ -1040,9 +1040,9 @@ func get_next_periodic_auction_round() -> int:
 		return 0
 	if _pending_periodic_auction:
 		return current_round
-	var rem: int = current_round % interval
-	if rem == 0 and _auction_round_flag != current_round and current_round >= interval:
+	if _auction_service.should_trigger_periodic_auction(_game_rules_mode, interval, current_round) and _auction_round_flag != current_round:
 		return current_round
+	var rem: int = current_round % interval
 	return current_round + (interval - rem)
 
 func _serialize_mortgage_rounds() -> Dictionary:
@@ -6054,7 +6054,7 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 	var tile: Dictionary = tiles[tile_idx]
 	var t_type: String = str(tile.get("type", ""))
 	var base_price: int = int(tile.get("price", 100))
-	var min_bid: int = maxi(1, floori(float(base_price) * 0.5))
+	var min_bid: int = _auction_service.compute_starting_bid(base_price)
 	var eligible: Array[int] = []
 	var total_p: int = players.size()
 	for offset: int in range(total_p):
@@ -6072,8 +6072,9 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 
 	_player_auctioned_this_turn = true
 	_auction_bot_token += 1
+	var base_state: Dictionary = _auction_service.create_auction_state(tile_idx, min_bid, eligible, false)
 	_auction_state = {
-		"active": true,
+		"active": bool(base_state.get("active", true)),
 		"tile_index": tile_idx,
 		"tile_name": str(tile.get("name", "Terreno")),
 		"tile_type": t_type,
@@ -6081,8 +6082,8 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 		"color_hex": color_hex,
 		"tile_price": base_price,
 		"min_bid": min_bid,
-		"current_bid": 0,
-		"highest_bidder_id": -1,
+		"current_bid": int(base_state.get("highest_bid", 0)),
+		"highest_bidder_id": int(base_state.get("highest_bidder", -1)),
 		"highest_bidder_name": "",
 		"seller_id": seller_id,
 		"seller_name": str(seller.get("name", "Estanceiro")),
@@ -6090,7 +6091,7 @@ func start_owned_property_auction(tile_idx: int) -> bool:
 		"passed_ids": [],
 		"turn_bidder_index": 0,
 		"property_id": tile_idx,
-		"time_remaining_seconds": AUCTION_CLOCK_SECONDS,
+		"time_remaining_seconds": float(base_state.get("time_left", AUCTION_CLOCK_SECONDS)),
 		"is_allied_winning": false
 	}
 
@@ -6114,7 +6115,7 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 		return false
 
 	var base_price: int = int(tile.get("price", 100))
-	var min_bid: int = maxi(1, floori(float(base_price) * 0.5))
+	var min_bid: int = _auction_service.compute_starting_bid(base_price)
 	var eligible: Array[int] = []
 	var total_p: int = players.size()
 	var start_idx: int = clampi(current_player_index, 0, maxi(0, total_p - 1))
@@ -6138,8 +6139,9 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 		color_hex = "#2D5248"
 
 	_auction_bot_token += 1
+	var base_state: Dictionary = _auction_service.create_auction_state(tile_idx, min_bid, eligible, false)
 	_auction_state = {
-		"active": true,
+		"active": bool(base_state.get("active", true)),
 		"tile_index": tile_idx,
 		"tile_name": str(tile.get("name", "Terreno")),
 		"tile_type": t_type,
@@ -6147,14 +6149,14 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 		"color_hex": color_hex,
 		"tile_price": base_price,
 		"min_bid": min_bid,
-		"current_bid": 0,
-		"highest_bidder_id": -1,
+		"current_bid": int(base_state.get("highest_bid", 0)),
+		"highest_bidder_id": int(base_state.get("highest_bidder", -1)),
 		"highest_bidder_name": "",
 		"eligible_ids": eligible,
 		"passed_ids": [],
 		"turn_bidder_index": 0,
 		"property_id": tile_idx,
-		"time_remaining_seconds": AUCTION_CLOCK_SECONDS,
+		"time_remaining_seconds": float(base_state.get("time_left", AUCTION_CLOCK_SECONDS)),
 		"is_allied_winning": false
 	}
 
@@ -6173,13 +6175,7 @@ func start_periodic_land_auction(forced_tile_idx: int = -1, custom_title: String
 func _remove_from_active_auction(player_id: int) -> void:
 	if not _is_auction_active():
 		return
-	var elig: Array = _auction_state.get("eligible_ids", [])
-	var passed: Array = _auction_state.get("passed_ids", [])
-	elig.erase(player_id)
-	if not (player_id in passed):
-		passed.append(player_id)
-	_auction_state["eligible_ids"] = elig
-	_auction_state["passed_ids"] = passed
+	_auction_state = _auction_service.apply_pass(_auction_state, player_id)
 	_advance_auction_turn(-1)
 
 func _get_auction_current_bidder_id() -> int:
@@ -6192,9 +6188,7 @@ func _get_auction_current_bidder_id() -> int:
 	return int(elig[idx])
 
 func _get_auction_min_next_bid() -> int:
-	var cur: int = int(_auction_state.get("current_bid", 0))
-	var min_open: int = int(_auction_state.get("min_bid", 20))
-	return min_open if cur <= 0 else (cur + 10)
+	return _auction_service.compute_min_next_bid(_auction_state, 10)
 
 func _is_auction_bidder_eligible(bidder_id: int) -> bool:
 	if bidder_id < 0:
@@ -6225,14 +6219,13 @@ func submit_auction_bid(bidder_id: int, bid_amount: int) -> void:
 		# Proteção de Equipe: quem lidera (ou seu aliado) não cobre o próprio lance.
 		return
 
-	var min_next: int = _get_auction_min_next_bid()
 	var bidder_money: int = int(bidder.get("money", 0))
-	if bid_amount < min_next or bid_amount > bidder_money:
+	var validation: Dictionary = _auction_service.validate_bid(_auction_state, bidder_id, bid_amount, bidder_money, 10)
+	if not bool(validation.get("ok", false)):
 		_log_both("Lance inválido de %s (%d Pilas)." % [str(bidder["name"]), bid_amount])
 		return
 
-	_auction_state["current_bid"] = bid_amount
-	_auction_state["highest_bidder_id"] = bidder_id
+	_auction_state = _auction_service.apply_bid(_auction_state, bidder_id, bid_amount)
 	_auction_state["highest_bidder_name"] = "%s [BOT]" % str(bidder["name"]) if bool(bidder.get("is_bot", false)) else str(bidder["name"])
 
 	# Anti-snipe: cada lance válido reinicia o relógio e invalida decisões de bot pendentes.
@@ -6253,13 +6246,7 @@ func pass_auction_turn(bidder_id: int) -> void:
 	var b_name: String = str(bidder.get("name", "Estanceiro"))
 	if bool(bidder.get("is_bot", false)):
 		b_name += " [BOT]"
-	var elig: Array = _auction_state.get("eligible_ids", [])
-	var passed: Array = _auction_state.get("passed_ids", [])
-	if not (bidder_id in passed):
-		passed.append(bidder_id)
-	elig.erase(bidder_id)
-	_auction_state["eligible_ids"] = elig
-	_auction_state["passed_ids"] = passed
+	_auction_state = _auction_service.apply_pass(_auction_state, bidder_id)
 
 	_log_both("Leilão: %s desistiu da disputa." % b_name)
 	_advance_auction_turn(-1)
@@ -6450,8 +6437,8 @@ func _sync_auction_ui_and_network() -> void:
 func _process(delta: float) -> void:
 	if not _match_active or current_state == TurnState.GAME_OVER or not _is_auction_active():
 		return
-	var remaining: float = maxf(0.0, float(_auction_state.get("time_remaining_seconds", AUCTION_CLOCK_SECONDS)) - delta)
-	_auction_state["time_remaining_seconds"] = remaining
+	_auction_state = _auction_service.tick_clock(_auction_state, delta)
+	var remaining: float = float(_auction_state.get("time_remaining_seconds", 0.0))
 	if remaining <= 0.0 and not _is_network_client():
 		_finalize_auction()
 		return
