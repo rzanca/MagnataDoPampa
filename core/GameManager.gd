@@ -3455,7 +3455,7 @@ func _drain_foreclosure_queue() -> void:
 func _build_hud_players_snapshot() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for p: Dictionary in players:
-		out.append({
+		out.append(_hud_snapshot_builder.sanitize_player_entry({
 			"id": int(p.get("id", -1)),
 			"name": str(p.get("name", "Estanceiro")),
 			"money": int(p.get("money", 0)),
@@ -3463,7 +3463,7 @@ func _build_hud_players_snapshot() -> Array[Dictionary]:
 			"passes_porteira": int(p.get("passes_porteira", 0)),
 			"team_id": int(p.get("team_id", -1)),
 			"bankrupt": bool(p.get("bankrupt", false))
-		})
+		}))
 	return out
 
 func _build_spectator_hud_extras() -> Dictionary:
@@ -3507,6 +3507,9 @@ func _build_hud_strategic_extras() -> Dictionary:
 	var free_lots: int = _count_unowned_buyables()
 	var max_houses: int = int(board_config.get("max_houses_bank", 32))
 	var max_hotels: int = int(board_config.get("max_hotels_bank", 12))
+	var stock_info: Dictionary = _hud_snapshot_builder.build_bank_stock_info(
+		bank_houses_left, bank_hotels_left, max_houses, max_hotels
+	)
 	var redeem_rate: float = float(board_config.get("unmortgage_interest_rate", 0.1))
 	var auc_interval: int = int(_house_rules.get("auction_interval_rounds", get_default_auction_interval_for_mode(_game_rules_mode)))
 	var next_auc_round: int = get_next_periodic_auction_round()
@@ -3583,10 +3586,10 @@ func _build_hud_strategic_extras() -> Dictionary:
 			"completed": bool(local_mission.get("completed", false))
 		})
 
-	return {
+	var strategic: Dictionary = {
 		"free_lots": free_lots,
-		"max_houses_bank": max_houses,
-		"max_hotels_bank": max_hotels,
+		"max_houses_bank": int(stock_info.get("max_houses_bank", max_houses)),
+		"max_hotels_bank": int(stock_info.get("max_hotels_bank", max_hotels)),
 		"unmortgage_interest_rate": redeem_rate,
 		"auction_interval_rounds": auc_interval,
 		"next_auction_round": next_auc_round,
@@ -3601,34 +3604,39 @@ func _build_hud_strategic_extras() -> Dictionary:
 		"total_mortgaged_lots": mortgaged_tiles.size(),
 		"active_objectives": objectives
 	}
+	strategic.merge(stock_info, false)
+	return strategic
+
+func _build_hud_sync_payload(active_player_id: int) -> Dictionary:
+	var payload: Dictionary = _hud_snapshot_builder.build_base_snapshot({
+		"state": int(current_state),
+		"state_label": _state_label(),
+		"current_player_index": current_player_index,
+		"current_player_id": active_player_id,
+		"current_round": current_round,
+		"bank_houses_left": bank_houses_left,
+		"bank_hotels_left": bank_hotels_left,
+		"match_active": _match_active,
+		"is_team_mode": is_team_mode(),
+		"team_mode": _team_mode,
+		"fim_de_safra": get_fim_de_safra_snapshot(),
+		"players": _build_hud_players_snapshot(),
+		"can_use_passe_porteira": can_use_passe_porteira(),
+		"pending_rent": _pending_rent_charge.duplicate(true),
+		"game_rules_mode": _game_rules_mode,
+		"is_dynamic_mode": is_passe_porteira_enabled(),
+		"puzzle": get_puzzle_snapshot()
+	})
+	payload.merge(_build_spectator_hud_extras(), true)
+	payload.merge(_build_hud_strategic_extras(), true)
+	return payload
 
 func _sync_hud(broadcast_net: bool = true) -> void:
 	if hud == null:
 		var headless_pid: int = -1
 		if current_player_index >= 0 and current_player_index < players.size():
 			headless_pid = int(players[current_player_index].get("id", -1))
-		var headless_payload: Dictionary = {
-			"state": int(current_state),
-			"state_label": _state_label(),
-			"current_player_index": current_player_index,
-			"current_player_id": headless_pid,
-			"current_round": current_round,
-			"bank_houses_left": bank_houses_left,
-			"bank_hotels_left": bank_hotels_left,
-			"match_active": _match_active,
-			"is_team_mode": is_team_mode(),
-			"team_mode": _team_mode,
-			"fim_de_safra": get_fim_de_safra_snapshot(),
-			"players": _build_hud_players_snapshot(),
-			"can_use_passe_porteira": can_use_passe_porteira(),
-			"pending_rent": _pending_rent_charge.duplicate(true),
-			"game_rules_mode": _game_rules_mode,
-			"is_dynamic_mode": is_passe_porteira_enabled(),
-			"puzzle": get_puzzle_snapshot()
-		}
-		headless_payload.merge(_build_spectator_hud_extras(), true)
-		headless_payload.merge(_build_hud_strategic_extras(), true)
-		hud_state_synced.emit(headless_payload)
+		hud_state_synced.emit(_build_hud_sync_payload(headless_pid))
 		return
 	hud.set_round_info(current_round, is_market_push_round(), get_current_season_info())
 	hud.set_secret_mission(get_local_secret_mission())
@@ -3788,28 +3796,7 @@ func _sync_hud(broadcast_net: bool = true) -> void:
 	)
 	var active_player_id: int = int(player.get("id", -1))
 	turn_state_changed.emit(int(current_state), active_player_id, current_round)
-	var hud_payload: Dictionary = {
-		"state": int(current_state),
-		"state_label": _state_label(),
-		"current_player_index": current_player_index,
-		"current_player_id": active_player_id,
-		"current_round": current_round,
-		"bank_houses_left": bank_houses_left,
-		"bank_hotels_left": bank_hotels_left,
-		"match_active": _match_active,
-		"is_team_mode": is_team_mode(),
-		"team_mode": _team_mode,
-		"fim_de_safra": get_fim_de_safra_snapshot(),
-		"players": _build_hud_players_snapshot(),
-		"can_use_passe_porteira": can_use_passe_porteira(),
-		"pending_rent": _pending_rent_charge.duplicate(true),
-		"game_rules_mode": _game_rules_mode,
-		"is_dynamic_mode": is_passe_porteira_enabled(),
-		"puzzle": get_puzzle_snapshot()
-	}
-	hud_payload.merge(_build_spectator_hud_extras(), true)
-	hud_payload.merge(_build_hud_strategic_extras(), true)
-	hud_state_synced.emit(hud_payload)
+	hud_state_synced.emit(_build_hud_sync_payload(active_player_id))
 	if _match_active and not players.is_empty():
 		if hud.has_method("get_open_deed_tile_index"):
 			var open_deed_idx: int = int(hud.call("get_open_deed_tile_index"))
