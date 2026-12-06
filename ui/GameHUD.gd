@@ -4323,866 +4323,102 @@ func _add_deed_ownership_rows(info: Dictionary) -> void:
 
 # 2. Modal Dedicado da Feira de Negócios com Balança Campeira (Desktop 1920x1080 & Android 540x960)
 func _layout_trade_modal() -> void:
-	if _trade_card == null:
+	if _trade_modal_ctrl == null:
 		return
-	var is_mobile: bool = _is_mobile_auction_ui()
-	var vp_size: Vector2 = _get_effective_viewport_size()
-	var safe_vp_x: float = maxf(360.0, vp_size.x)
-	var safe_vp_y: float = maxf(640.0, vp_size.y)
+	_trade_modal_ctrl.layout_modal({
+		"is_mobile": _is_mobile_auction_ui(),
+		"vp_size": _get_effective_viewport_size(),
+		"card": _trade_card,
+		"shell_margin": _trade_shell_margin,
+		"card_style": _trade_card_style,
+		"drag_pill_row": _trade_drag_pill_row,
+		"close_top_btn": _trade_close_top_btn,
+		"shortcut_hint_label": _trade_shortcut_hint_label,
+		"offer_step_grid": _trade_offer_step_grid,
+		"request_step_grid": _trade_request_step_grid,
+	})
 
-	if _trade_shell_margin != null:
-		if is_mobile:
-			_trade_shell_margin.add_theme_constant_override("margin_left", 0)
-			_trade_shell_margin.add_theme_constant_override("margin_right", 0)
-			_trade_shell_margin.add_theme_constant_override("margin_top", roundi(safe_vp_y * 0.16))
-			_trade_shell_margin.add_theme_constant_override("margin_bottom", 0)
-		else:
-			_trade_shell_margin.add_theme_constant_override("margin_left", 24)
-			_trade_shell_margin.add_theme_constant_override("margin_right", 24)
-			_trade_shell_margin.add_theme_constant_override("margin_top", 20)
-			_trade_shell_margin.add_theme_constant_override("margin_bottom", 20)
-
-	if _trade_card_style != null:
-		if is_mobile:
-			_trade_card_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-			_trade_card_style.border_color = Color(UIStyleTokens.DS_PRIMARY)
-			_trade_card_style.border_width_top = 2
-			_trade_card_style.border_width_left = 1
-			_trade_card_style.border_width_right = 1
-			_trade_card_style.border_width_bottom = 0
-			_trade_card_style.corner_radius_top_left = 16
-			_trade_card_style.corner_radius_top_right = 16
-			_trade_card_style.corner_radius_bottom_left = 0
-			_trade_card_style.corner_radius_bottom_right = 0
-			_trade_card_style.shadow_size = 0
-		else:
-			_trade_card_style.bg_color = Color(UIStyleTokens.DS_SURFACE_LOW)
-			_trade_card_style.border_color = Color(UIStyleTokens.DS_PRIMARY)
-			_trade_card_style.set_border_width_all(2)
-			_trade_card_style.set_corner_radius_all(10)
-			_trade_card_style.shadow_size = 20
-			_trade_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
-
-	if _trade_drag_pill_row != null:
-		_trade_drag_pill_row.visible = is_mobile
-	if _trade_close_top_btn != null:
-		_trade_close_top_btn.visible = not is_mobile
-	if _trade_shortcut_hint_label != null:
-		_trade_shortcut_hint_label.visible = not is_mobile
-	if _trade_offer_step_grid != null:
-		_trade_offer_step_grid.columns = 3 if is_mobile else 5
-	if _trade_request_step_grid != null:
-		_trade_request_step_grid.columns = 3 if is_mobile else 5
-
-	if is_mobile:
-		_trade_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_trade_card.size_flags_vertical = Control.SIZE_SHRINK_END
-		var drawer_h: float = clampf(roundf(safe_vp_y * 0.82), 540.0, safe_vp_y - 48.0)
-		_trade_card.custom_minimum_size = Vector2(safe_vp_x, drawer_h)
-	else:
-		_trade_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_trade_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var desk_w: float = minf(920.0, maxf(620.0, safe_vp_x - 48.0))
-		var desk_h: float = minf(620.0, maxf(520.0, safe_vp_y - 48.0))
-		_trade_card.custom_minimum_size = Vector2(desk_w, desk_h)
-
-func _build_trade_cash_ladder_box(is_offer_side: bool, is_mobile: bool) -> VBoxContainer:
-	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-
-	var sep: ColorRect = ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 1.0)
-	sep.color = Color(UIStyleTokens.DS_OUTLINE)
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(sep)
-
-	var top_row: HBoxContainer = HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 6)
-	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(top_row)
-
-	var lbl_title: Label = Label.new()
-	lbl_title.text = "Pilas:" if is_mobile else "Ajuste em Pilas:"
-	lbl_title.add_theme_font_size_override("font_size", _fs(11.5 if is_mobile else 12.5))
-	lbl_title.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	top_row.add_child(lbl_title)
-
-	var prefix_lbl: Label = Label.new()
-	prefix_lbl.text = "P$"
-	if _bold_font != null:
-		prefix_lbl.add_theme_font_override("font", _bold_font)
-	prefix_lbl.add_theme_font_size_override("font_size", _fs(13.0 if is_mobile else 14.0))
-	prefix_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	top_row.add_child(prefix_lbl)
-
-	var input_h: float = 48.0 if is_mobile else 38.0
-	var cash_edit: LineEdit = LineEdit.new()
-	cash_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cash_edit.custom_minimum_size = Vector2(72.0, input_h)
-	cash_edit.placeholder_text = "0"
-	cash_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	cash_edit.max_length = 6
-	cash_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-	if _bold_font != null:
-		cash_edit.add_theme_font_override("font", _bold_font)
-	cash_edit.add_theme_font_size_override("font_size", _fs(14.0 if is_mobile else 15.0))
-	cash_edit.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	cash_edit.add_theme_color_override("font_placeholder_color", Color(UIStyleTokens.DS_OUTLINE_VARIANT))
-	var edit_norm: StyleBoxFlat = _make_panel_style("#0D1611", UIStyleTokens.DS_OUTLINE, 6, 1)
-	edit_norm.content_margin_left = 8.0
-	edit_norm.content_margin_right = 8.0
-	var edit_focus: StyleBoxFlat = _make_panel_style("#101D16", UIStyleTokens.DS_PRIMARY, 6, 2)
-	edit_focus.content_margin_left = 8.0
-	edit_focus.content_margin_right = 8.0
-	cash_edit.add_theme_stylebox_override("normal", edit_norm)
-	cash_edit.add_theme_stylebox_override("focus", edit_focus)
-	var edit_offer_flag: bool = is_offer_side
-	cash_edit.text_changed.connect(func(new_txt: String) -> void: _on_trade_cash_text_changed(edit_offer_flag, new_txt))
-	cash_edit.text_submitted.connect(func(_new_txt: String) -> void: cash_edit.release_focus())
-	top_row.add_child(cash_edit)
-
-	var val_lbl: Label = Label.new()
-	val_lbl.text = "Máx P$ 0"
-	val_lbl.visible = not is_mobile
-	val_lbl.add_theme_font_size_override("font_size", _fs(11.0))
-	val_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	top_row.add_child(val_lbl)
-
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 3 if is_mobile else 5
-	grid.add_theme_constant_override("h_separation", 5)
-	grid.add_theme_constant_override("v_separation", 5)
-	box.add_child(grid)
-
-	var step_h: float = 44.0
-	var step_fs: int = _fs(11.5 if is_mobile else 12.0)
-	var step_btns: Array[Button] = []
-
-	var sub_btn: Button = Button.new()
-	sub_btn.text = "-50"
-	sub_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sub_btn.custom_minimum_size = Vector2(0.0, step_h)
-	_apply_button_theme(
-		sub_btn,
-		UIStyleTokens.DS_SURFACE_DIM,
-		"#382422",
-		"#1A1110",
-		UIStyleTokens.DS_OUTLINE,
-		Color(UIStyleTokens.DS_ON_SURFACE),
-		true,
-		step_h,
-		step_fs,
-		6.0,
-		true
-	)
-	sub_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(edit_offer_flag, -50))
-	grid.add_child(sub_btn)
-	step_btns.append(sub_btn)
-
-	for step_val: int in TradeAndAuctionHelper.TRADE_CASH_STEPS:
-		var s_btn: Button = Button.new()
-		s_btn.text = "+%d" % step_val
-		s_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		s_btn.custom_minimum_size = Vector2(0.0, step_h)
-		_apply_button_theme(
-			s_btn,
-			UIStyleTokens.DS_SURFACE_DIM,
-			UIStyleTokens.DS_SURFACE_HIGH,
-			"#120E0D",
-			UIStyleTokens.DS_OUTLINE,
-			Color(UIStyleTokens.DS_ON_SURFACE),
-			true,
-			step_h,
-			step_fs,
-			6.0,
-			true
-		)
-		var captured_step: int = step_val
-		s_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(edit_offer_flag, captured_step))
-		grid.add_child(s_btn)
-		step_btns.append(s_btn)
-
-	var clear_btn: Button = Button.new()
-	clear_btn.text = "×"
-	clear_btn.tooltip_text = "Zerar Pilas deste lado"
-	clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	clear_btn.custom_minimum_size = Vector2(0.0, step_h)
-	_apply_button_theme(
-		clear_btn,
-		UIStyleTokens.DS_SURFACE_DIM,
-		UIStyleTokens.DS_SECONDARY,
-		"#5C120D",
-		UIStyleTokens.DS_SECONDARY,
-		Color(UIStyleTokens.DS_ON_SURFACE),
-		true,
-		step_h,
-		_fs(14.0),
-		6.0,
-		true
-	)
-	clear_btn.pressed.connect(func() -> void: _on_trade_cash_step_pressed(edit_offer_flag, 0))
-	grid.add_child(clear_btn)
-	step_btns.append(clear_btn)
-
-	if is_offer_side:
-		_trade_offer_cash_label = val_lbl
-		_trade_offer_cash_input = cash_edit
-		_trade_offer_step_grid = grid
-		_trade_offer_step_btns = step_btns
-	else:
-		_trade_request_cash_label = val_lbl
-		_trade_request_cash_input = cash_edit
-		_trade_request_step_grid = grid
-		_trade_request_step_btns = step_btns
-
-	return box
-
-func _build_trade_passes_selector_box(is_offer_side: bool, is_mobile: bool) -> VBoxContainer:
-	var box: VBoxContainer = VBoxContainer.new()
-	box.visible = false
-	box.add_theme_constant_override("separation", 4)
-
-	var hdr_lbl: Label = Label.new()
-	hdr_lbl.text = "Passes de Porteira (P$ %d/un)" % TradeAndAuctionHelper.PASSE_PORTEIRA_VALUATION
-	if _bold_font != null:
-		hdr_lbl.add_theme_font_override("font", _bold_font)
-	hdr_lbl.add_theme_font_size_override("font_size", _fs(11.0 if is_mobile else 11.5))
-	hdr_lbl.add_theme_color_override("font_color", Color("#F8D568"))
-	box.add_child(hdr_lbl)
-
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(row)
-
-	var btn_sz: Vector2 = Vector2(48.0, 48.0) if is_mobile else Vector2(38.0, 34.0)
-	var btn_h: float = btn_sz.y
-	var btn_fs: int = _fs(14.0 if is_mobile else 13.0)
-	var side_flag: bool = is_offer_side
-
-	var minus_btn: Button = Button.new()
-	minus_btn.text = "-"
-	_apply_button_theme(minus_btn, UIStyleTokens.DS_SURFACE_DIM, "#382422", "#1A1110", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), true, btn_h, btn_fs, 8.0, true)
-	minus_btn.custom_minimum_size = btn_sz
-	minus_btn.pressed.connect(func() -> void: _on_trade_passes_step_pressed(side_flag, -1))
-	row.add_child(minus_btn)
-
-	var count_lbl: Label = Label.new()
-	count_lbl.text = "🎫 0 / máx 0"
-	count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if _bold_font != null:
-		count_lbl.add_theme_font_override("font", _bold_font)
-	count_lbl.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 12.5))
-	count_lbl.add_theme_color_override("font_color", Color("#FFF3C4"))
-	row.add_child(count_lbl)
-
-	var plus_btn: Button = Button.new()
-	plus_btn.text = "+"
-	_apply_button_theme(plus_btn, UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_SURFACE_HIGH, "#120E0D", UIStyleTokens.DS_PRIMARY, Color(UIStyleTokens.DS_PRIMARY), true, btn_h, btn_fs, 8.0, true)
-	plus_btn.custom_minimum_size = btn_sz
-	plus_btn.pressed.connect(func() -> void: _on_trade_passes_step_pressed(side_flag, 1))
-	row.add_child(plus_btn)
-
-	if is_offer_side:
-		_trade_offer_passes_label = count_lbl
-		_trade_offer_passes_minus_btn = minus_btn
-		_trade_offer_passes_plus_btn = plus_btn
-	else:
-		_trade_request_passes_label = count_lbl
-		_trade_request_passes_minus_btn = minus_btn
-		_trade_request_passes_plus_btn = plus_btn
-
-	return box
 
 func _build_trade_modal() -> void:
-	var is_mobile: bool = _is_mobile_auction_ui()
-	_trade_overlay = _create_modal_backdrop(hide_trade_modal)
-	_trade_overlay.resized.connect(_layout_trade_modal)
-
-	_trade_shell_margin = MarginContainer.new()
-	_trade_shell_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_trade_shell_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_trade_overlay.add_child(_trade_shell_margin)
-
-	var h_center: HBoxContainer = HBoxContainer.new()
-	h_center.alignment = BoxContainer.ALIGNMENT_CENTER
-	h_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	h_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_trade_shell_margin.add_child(h_center)
-
-	_trade_card = PanelContainer.new()
-	_trade_card_style = _make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_PRIMARY, 10, 2)
-	_trade_card.add_theme_stylebox_override("panel", _trade_card_style)
-	h_center.add_child(_trade_card)
-
-	var root_vbox: VBoxContainer = VBoxContainer.new()
-	root_vbox.add_theme_constant_override("separation", 0)
-	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_trade_card.add_child(root_vbox)
-
-	# --- CABEÇALHO + SELETOR DE PARTICIPANTE ---
-	var header_panel: PanelContainer = PanelContainer.new()
-	var hdr_sb: StyleBoxFlat = StyleBoxFlat.new()
-	hdr_sb.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-	hdr_sb.border_color = Color(UIStyleTokens.DS_OUTLINE)
-	hdr_sb.border_width_bottom = 1
-	hdr_sb.corner_radius_top_left = 14 if is_mobile else 8
-	hdr_sb.corner_radius_top_right = 14 if is_mobile else 8
-	hdr_sb.content_margin_left = 14.0 if is_mobile else 22.0
-	hdr_sb.content_margin_right = 14.0 if is_mobile else 22.0
-	hdr_sb.content_margin_top = 8.0 if is_mobile else 12.0
-	hdr_sb.content_margin_bottom = 10.0 if is_mobile else 12.0
-	header_panel.add_theme_stylebox_override("panel", hdr_sb)
-	root_vbox.add_child(header_panel)
-	if not is_mobile:
-		_enable_modal_drag(_trade_card, header_panel, _trade_overlay)
-
-	var hdr_vbox: VBoxContainer = VBoxContainer.new()
-	hdr_vbox.add_theme_constant_override("separation", 8)
-	header_panel.add_child(hdr_vbox)
-
-	_trade_drag_pill_row = HBoxContainer.new()
-	_trade_drag_pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_trade_drag_pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_trade_drag_pill_row.visible = is_mobile
-	var drag_pill: Panel = Panel.new()
-	drag_pill.custom_minimum_size = Vector2(48.0, 5.0)
-	drag_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var dp_sb: StyleBoxFlat = StyleBoxFlat.new()
-	dp_sb.bg_color = Color(UIStyleTokens.DS_OUTLINE_VARIANT)
-	dp_sb.set_corner_radius_all(99)
-	drag_pill.add_theme_stylebox_override("panel", dp_sb)
-	_trade_drag_pill_row.add_child(drag_pill)
-	hdr_vbox.add_child(_trade_drag_pill_row)
-
-	var title_row: HBoxContainer = HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 10)
-	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hdr_vbox.add_child(title_row)
-
-	var title_col: VBoxContainer = VBoxContainer.new()
-	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.add_theme_constant_override("separation", 1)
-	title_row.add_child(title_col)
-
-	var title_lbl: Label = Label.new()
-	title_lbl.text = "Feira de Negócios"
-	if _bold_font != null:
-		title_lbl.add_theme_font_override("font", _bold_font)
-	title_lbl.add_theme_font_size_override("font_size", _fs(19.0 if is_mobile else 21.0))
-	title_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	title_col.add_child(title_lbl)
-
-	if not is_mobile:
-		var sub_lbl: Label = Label.new()
-		sub_lbl.text = "Troca direta de escrituras e Pilas entre estanceiros"
-		sub_lbl.add_theme_font_size_override("font_size", _fs(12.0))
-		sub_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-		title_col.add_child(sub_lbl)
-
-	_trade_ally_header_pill = PanelContainer.new()
-	_trade_ally_header_pill.visible = false
-	_trade_ally_header_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var ally_hdr_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY, 6, 1)
-	ally_hdr_sb.content_margin_left = 8.0
-	ally_hdr_sb.content_margin_right = 8.0
-	ally_hdr_sb.content_margin_top = 3.0
-	ally_hdr_sb.content_margin_bottom = 3.0
-	_trade_ally_header_pill.add_theme_stylebox_override("panel", ally_hdr_sb)
-	var ally_hdr_lbl: Label = Label.new()
-	ally_hdr_lbl.text = "Parceria de Galpão"
-	if _bold_font != null:
-		ally_hdr_lbl.add_theme_font_override("font", _bold_font)
-	ally_hdr_lbl.add_theme_font_size_override("font_size", _fs(11.0))
-	ally_hdr_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_PRIMARY))
-	_trade_ally_header_pill.add_child(ally_hdr_lbl)
-	title_row.add_child(_trade_ally_header_pill)
-
-	_trade_close_top_btn = Button.new()
-	_trade_close_top_btn.text = "Fechar [ESC]"
-	_trade_close_top_btn.visible = not is_mobile
-	_trade_close_top_btn.custom_minimum_size = Vector2(0.0, 44.0)
-	_apply_button_theme(
-		_trade_close_top_btn,
-		UIStyleTokens.DS_SURFACE_LOW,
-		UIStyleTokens.DS_SURFACE_HIGH,
-		UIStyleTokens.DS_SURFACE_DIM,
-		UIStyleTokens.DS_OUTLINE,
-		Color(UIStyleTokens.DS_ON_SURFACE_VARIANT),
-		false,
-		44.0,
-		_fs(12.0),
-		12.0,
-		true
-	)
-	_trade_close_top_btn.pressed.connect(hide_trade_modal)
-	title_row.add_child(_trade_close_top_btn)
-
-	var target_row: HBoxContainer = HBoxContainer.new()
-	target_row.add_theme_constant_override("separation", 10)
-	target_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hdr_vbox.add_child(target_row)
-
-	var p_lbl: Label = Label.new()
-	p_lbl.text = "Participante:" if is_mobile else "Negociar com estanceiro:"
-	if _bold_font != null:
-		p_lbl.add_theme_font_override("font", _bold_font)
-	p_lbl.add_theme_font_size_override("font_size", _fs(12.5 if is_mobile else 13.0))
-	p_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	target_row.add_child(p_lbl)
-
-	var opt_h: float = 48.0 if is_mobile else 44.0
-	_trade_target_select = OptionButton.new()
-	_trade_target_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_target_select.clip_text = true
-	_trade_target_select.custom_minimum_size = Vector2(0.0, opt_h)
-	_apply_button_theme(
-		_trade_target_select,
-		UIStyleTokens.DS_SURFACE_HIGH,
-		"#293F31",
-		UIStyleTokens.DS_SURFACE_LOW,
-		UIStyleTokens.DS_PRIMARY,
-		Color(UIStyleTokens.DS_ON_SURFACE),
-		true,
-		opt_h,
-		_fs(13.0 if is_mobile else 13.5),
-		12.0,
-		true
-	)
-	_trade_target_select.item_selected.connect(func(_i: int) -> void:
-		_trade_offer_passes = 0
-		_trade_request_passes = 0
-		_refresh_trade_dropdowns()
-	)
-	target_row.add_child(_trade_target_select)
-
-	# --- CORPO CENTRAL: DUAS COLUNAS + OPÇÕES DE PARCERIA + BALANÇA CAMPEIRA ---
-	var body_margin: MarginContainer = MarginContainer.new()
-	body_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_margin.add_theme_constant_override("margin_left", 12 if is_mobile else 22)
-	body_margin.add_theme_constant_override("margin_right", 12 if is_mobile else 22)
-	body_margin.add_theme_constant_override("margin_top", 10 if is_mobile else 14)
-	body_margin.add_theme_constant_override("margin_bottom", 10 if is_mobile else 12)
-	root_vbox.add_child(body_margin)
-
-	var body_vbox: VBoxContainer = VBoxContainer.new()
-	body_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_vbox.add_theme_constant_override("separation", 8 if is_mobile else 10)
-	body_margin.add_child(body_vbox)
-
-	var cols: HBoxContainer = HBoxContainer.new()
-	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 8 if is_mobile else 16)
-	body_vbox.add_child(cols)
-
-	# Coluna Esquerda: Seu Oferecimento
-	var left_panel: PanelContainer = PanelContainer.new()
-	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var left_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
-	left_sb.content_margin_left = 10.0 if is_mobile else 14.0
-	left_sb.content_margin_right = 10.0 if is_mobile else 14.0
-	left_sb.content_margin_top = 10.0 if is_mobile else 12.0
-	left_sb.content_margin_bottom = 10.0 if is_mobile else 12.0
-	left_panel.add_theme_stylebox_override("panel", left_sb)
-	cols.add_child(left_panel)
-
-	var left_col: VBoxContainer = VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_theme_constant_override("separation", 8)
-	left_panel.add_child(left_col)
-
-	var left_hdr: HBoxContainer = HBoxContainer.new()
-	left_hdr.add_theme_constant_override("separation", 6)
-	left_col.add_child(left_hdr)
-
-	var l_lbl: Label = Label.new()
-	l_lbl.text = "Seu Oferecimento"
-	l_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l_lbl.clip_text = true
-	if _bold_font != null:
-		l_lbl.add_theme_font_override("font", _bold_font)
-	l_lbl.add_theme_font_size_override("font_size", _fs(13.5 if is_mobile else 16.0))
-	l_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	left_hdr.add_child(l_lbl)
-	_trade_offer_title_label = l_lbl
-
-	_trade_offer_total_label = Label.new()
-	_trade_offer_total_label.text = "P$ 0" if is_mobile else "Total: P$ 0"
-	if _bold_font != null:
-		_trade_offer_total_label.add_theme_font_override("font", _bold_font)
-	_trade_offer_total_label.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 13.5))
-	_trade_offer_total_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	left_hdr.add_child(_trade_offer_total_label)
-
-	var offer_scroll: ScrollContainer = ScrollContainer.new()
-	offer_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	offer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	offer_scroll.custom_minimum_size = Vector2(0.0, 96.0 if is_mobile else 132.0)
-	offer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UIStyleTokens.configure_touch_scroll(offer_scroll)
-	left_col.add_child(offer_scroll)
-
-	_trade_offer_lots_box = VBoxContainer.new()
-	_trade_offer_lots_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_offer_lots_box.add_theme_constant_override("separation", 6)
-	offer_scroll.add_child(_trade_offer_lots_box)
-
-	_trade_offer_passes_box = _build_trade_passes_selector_box(true, is_mobile)
-	left_col.add_child(_trade_offer_passes_box)
-
-	_trade_offer_cash_box = _build_trade_cash_ladder_box(true, is_mobile)
-	left_col.add_child(_trade_offer_cash_box)
-
-	# Coluna Direita: Sua Solicitação
-	var right_panel: PanelContainer = PanelContainer.new()
-	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var right_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
-	right_sb.content_margin_left = 10.0 if is_mobile else 14.0
-	right_sb.content_margin_right = 10.0 if is_mobile else 14.0
-	right_sb.content_margin_top = 10.0 if is_mobile else 12.0
-	right_sb.content_margin_bottom = 10.0 if is_mobile else 12.0
-	right_panel.add_theme_stylebox_override("panel", right_sb)
-	cols.add_child(right_panel)
-
-	var right_col: VBoxContainer = VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 8)
-	right_panel.add_child(right_col)
-
-	var right_hdr: HBoxContainer = HBoxContainer.new()
-	right_hdr.add_theme_constant_override("separation", 6)
-	right_col.add_child(right_hdr)
-
-	var r_lbl: Label = Label.new()
-	r_lbl.text = "Sua Solicitação"
-	r_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r_lbl.clip_text = true
-	if _bold_font != null:
-		r_lbl.add_theme_font_override("font", _bold_font)
-	r_lbl.add_theme_font_size_override("font_size", _fs(13.5 if is_mobile else 16.0))
-	r_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	right_hdr.add_child(r_lbl)
-	_trade_request_title_label = r_lbl
-
-	_trade_request_total_label = Label.new()
-	_trade_request_total_label.text = "P$ 0" if is_mobile else "Total: P$ 0"
-	if _bold_font != null:
-		_trade_request_total_label.add_theme_font_override("font", _bold_font)
-	_trade_request_total_label.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 13.5))
-	_trade_request_total_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	right_hdr.add_child(_trade_request_total_label)
-
-	var req_scroll: ScrollContainer = ScrollContainer.new()
-	req_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	req_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	req_scroll.custom_minimum_size = Vector2(0.0, 96.0 if is_mobile else 132.0)
-	req_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UIStyleTokens.configure_touch_scroll(req_scroll)
-	right_col.add_child(req_scroll)
-
-	_trade_request_lots_box = VBoxContainer.new()
-	_trade_request_lots_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_request_lots_box.add_theme_constant_override("separation", 6)
-	req_scroll.add_child(_trade_request_lots_box)
-
-	_trade_request_passes_box = _build_trade_passes_selector_box(false, is_mobile)
-	right_col.add_child(_trade_request_passes_box)
-
-	_trade_request_cash_box = _build_trade_cash_ladder_box(false, is_mobile)
-	right_col.add_child(_trade_request_cash_box)
-
-	# Aviso de Caixa Compartilhado quando o alvo é Aliado (Parceria de Galpão)
-	_trade_ally_wallet_panel = PanelContainer.new()
-	_trade_ally_wallet_panel.visible = false
-	var ally_note_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_HIGH, UIStyleTokens.DS_PRIMARY, 8, 1)
-	ally_note_sb.content_margin_left = 12.0
-	ally_note_sb.content_margin_right = 12.0
-	ally_note_sb.content_margin_top = 8.0
-	ally_note_sb.content_margin_bottom = 8.0
-	_trade_ally_wallet_panel.add_theme_stylebox_override("panel", ally_note_sb)
-	var ally_note_lbl: Label = Label.new()
-	ally_note_lbl.text = "Parceria de Galpão: o caixa em Pilas e a isenção de aluguel já são compartilhados pela equipe. Repasse ou troque escrituras livremente!"
-	ally_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ally_note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ally_note_lbl.add_theme_font_size_override("font_size", _fs(11.5 if is_mobile else 12.5))
-	ally_note_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	_trade_ally_wallet_panel.add_child(ally_note_lbl)
-	body_vbox.add_child(_trade_ally_wallet_panel)
-
-	# Toggle Parceria Campeira (Rival: 3 rodadas sem aluguel)
-	var waiver_h: float = 44.0
-	_trade_waiver_btn = Button.new()
-	_trade_waiver_btn.toggle_mode = true
-	_trade_waiver_btn.button_pressed = false
-	_trade_waiver_btn.custom_minimum_size = Vector2(0.0, waiver_h)
-	_trade_waiver_btn.text = "Parceria Campeira (3 rodadas sem aluguel): Desligada"
-	_apply_button_theme(
-		_trade_waiver_btn,
-		UIStyleTokens.DS_SURFACE_DIM,
-		UIStyleTokens.DS_SURFACE_HIGH,
-		"#120E0D",
-		UIStyleTokens.DS_OUTLINE,
-		Color(UIStyleTokens.DS_ON_SURFACE_VARIANT),
-		false,
-		waiver_h,
-		_fs(12.0 if is_mobile else 12.5),
-		10.0,
-		true
-	)
-	_trade_waiver_btn.toggled.connect(func(pressed: bool) -> void:
-		_trade_waiver_enabled = pressed
-		_sync_trade_waiver_btn_visual()
-		_refresh_trade_summary()
-	)
-	body_vbox.add_child(_trade_waiver_btn)
-
-	# --- COMPONENTE CENTRAL: BALANÇA CAMPEIRA ---
-	var bal_panel: PanelContainer = PanelContainer.new()
-	var bal_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_OUTLINE, 8, 1)
-	bal_sb.content_margin_left = 12.0 if is_mobile else 16.0
-	bal_sb.content_margin_right = 12.0 if is_mobile else 16.0
-	bal_sb.content_margin_top = 8.0 if is_mobile else 10.0
-	bal_sb.content_margin_bottom = 8.0 if is_mobile else 10.0
-	bal_panel.add_theme_stylebox_override("panel", bal_sb)
-	body_vbox.add_child(bal_panel)
-
-	var bal_vbox: VBoxContainer = VBoxContainer.new()
-	bal_vbox.add_theme_constant_override("separation", 6)
-	bal_panel.add_child(bal_vbox)
-
-	var bal_top: HBoxContainer = HBoxContainer.new()
-	bal_top.add_theme_constant_override("separation", 8)
-	bal_top.alignment = BoxContainer.ALIGNMENT_CENTER
-	bal_vbox.add_child(bal_top)
-
-	var bal_title_lbl: Label = Label.new()
-	bal_title_lbl.text = "⚖ Balança Campeira"
-	if _bold_font != null:
-		bal_title_lbl.add_theme_font_override("font", _bold_font)
-	bal_title_lbl.add_theme_font_size_override("font_size", _fs(13.0 if is_mobile else 14.5))
-	bal_title_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	bal_top.add_child(bal_title_lbl)
-
-	_trade_balance_summary_label = Label.new()
-	_trade_balance_summary_label.text = "P$ 0 vs P$ 0"
-	_trade_balance_summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_balance_summary_label.clip_text = true
-	if _bold_font != null:
-		_trade_balance_summary_label.add_theme_font_override("font", _bold_font)
-	_trade_balance_summary_label.add_theme_font_size_override("font_size", _fs(12.0 if is_mobile else 13.5))
-	_trade_balance_summary_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	bal_top.add_child(_trade_balance_summary_label)
-
-	_trade_balance_equalize_btn = Button.new()
-	_trade_balance_equalize_btn.text = "Equilibrar" if is_mobile else "⚖ Equilibrar"
-	var eq_h: float = 44.0 if is_mobile else 34.0
-	_trade_balance_equalize_btn.custom_minimum_size = Vector2(0.0, eq_h)
-	_apply_button_theme(
-		_trade_balance_equalize_btn,
-		UIStyleTokens.DS_SURFACE_LOW,
-		UIStyleTokens.DS_SURFACE_HIGH,
-		"#101A14",
-		UIStyleTokens.DS_PRIMARY,
-		Color(UIStyleTokens.DS_PRIMARY),
-		true,
-		eq_h,
-		_fs(11.0 if is_mobile else 12.0),
-		8.0,
-		true
-	)
-	_trade_balance_equalize_btn.pressed.connect(_on_trade_equalize_pressed)
-	bal_top.add_child(_trade_balance_equalize_btn)
-
-	_trade_balance_pill = PanelContainer.new()
-	_trade_balance_pill_style = _make_panel_style(UIStyleTokens.BALANCE_FAIR, UIStyleTokens.BALANCE_FAIR, 6, 1)
-	_trade_balance_pill_style.content_margin_left = 10.0
-	_trade_balance_pill_style.content_margin_right = 10.0
-	_trade_balance_pill_style.content_margin_top = 3.0
-	_trade_balance_pill_style.content_margin_bottom = 3.0
-	_trade_balance_pill.add_theme_stylebox_override("panel", _trade_balance_pill_style)
-	_trade_balance_pill_label = Label.new()
-	_trade_balance_pill_label.text = "Acordo Justo"
-	if _bold_font != null:
-		_trade_balance_pill_label.add_theme_font_override("font", _bold_font)
-	_trade_balance_pill_label.add_theme_font_size_override("font_size", _fs(11.5 if is_mobile else 12.5))
-	_trade_balance_pill_label.add_theme_color_override("font_color", Color.WHITE)
-	_trade_balance_pill.add_child(_trade_balance_pill_label)
-	bal_top.add_child(_trade_balance_pill)
-
-	# Barra horizontal simétrica de equilíbrio + agulha calibrada
-	var gauge_wrap: Control = Control.new()
-	gauge_wrap.custom_minimum_size = Vector2(0.0, 18.0)
-	gauge_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bal_vbox.add_child(gauge_wrap)
-
-	var track_frame: PanelContainer = PanelContainer.new()
-	track_frame.clip_contents = true
-	track_frame.anchor_left = 0.0
-	track_frame.anchor_right = 1.0
-	track_frame.anchor_top = 0.0
-	track_frame.anchor_bottom = 0.0
-	track_frame.offset_top = 3.0
-	track_frame.offset_bottom = 15.0
-	track_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tf_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 6, 1)
-	tf_sb.content_margin_left = 0.0
-	tf_sb.content_margin_right = 0.0
-	tf_sb.content_margin_top = 0.0
-	tf_sb.content_margin_bottom = 0.0
-	track_frame.add_theme_stylebox_override("panel", tf_sb)
-	gauge_wrap.add_child(track_frame)
-
-	var zones_hb: HBoxContainer = HBoxContainer.new()
-	zones_hb.add_theme_constant_override("separation", 0)
-	zones_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	zones_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	zones_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	track_frame.add_child(zones_hb)
-
-	var zone_specs: Array[Array] = [
-		[UIStyleTokens.BALANCE_BLOCKED, 0.22, false],
-		[UIStyleTokens.BALANCE_WARN, 0.16, false],
-		[UIStyleTokens.BALANCE_FAIR, 0.24, true],
-		[UIStyleTokens.BALANCE_WARN, 0.16, false],
-		[UIStyleTokens.BALANCE_BLOCKED, 0.22, false]
-	]
-	for z_spec: Array in zone_specs:
-		var z_panel: Panel = Panel.new()
-		z_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		z_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		z_panel.size_flags_stretch_ratio = float(z_spec[1])
-		z_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var z_sb: StyleBoxFlat = StyleBoxFlat.new()
-		var base_c: Color = Color(str(z_spec[0]))
-		z_sb.bg_color = Color(base_c.r, base_c.g, base_c.b, 0.90 if bool(z_spec[2]) else 0.72)
-		z_panel.add_theme_stylebox_override("panel", z_sb)
-		if bool(z_spec[2]):
-			_trade_balance_center_zone_style = z_sb
-		zones_hb.add_child(z_panel)
-
-	_trade_balance_needle = Panel.new()
-	_trade_balance_needle.anchor_left = 0.5
-	_trade_balance_needle.anchor_right = 0.5
-	_trade_balance_needle.anchor_top = 0.0
-	_trade_balance_needle.anchor_bottom = 0.0
-	_trade_balance_needle.offset_left = -5.0
-	_trade_balance_needle.offset_right = 5.0
-	_trade_balance_needle.offset_top = 0.0
-	_trade_balance_needle.offset_bottom = 18.0
-	_trade_balance_needle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var nd_sb: StyleBoxFlat = StyleBoxFlat.new()
-	nd_sb.bg_color = Color(UIStyleTokens.DS_ON_SURFACE)
-	nd_sb.border_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-	nd_sb.set_border_width_all(2)
-	nd_sb.set_corner_radius_all(3)
-	_trade_balance_needle.add_theme_stylebox_override("panel", nd_sb)
-	gauge_wrap.add_child(_trade_balance_needle)
-
-	var bal_meta_row: HBoxContainer = HBoxContainer.new()
-	bal_meta_row.add_theme_constant_override("separation", 8)
-	bal_vbox.add_child(bal_meta_row)
-
-	_trade_summary_label = Label.new()
-	_trade_summary_label.text = ""
-	_trade_summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_trade_summary_label.add_theme_font_size_override("font_size", _fs(11.2 if is_mobile else 12.0))
-	_trade_summary_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	bal_meta_row.add_child(_trade_summary_label)
-
-	_trade_balance_diff_label = Label.new()
-	_trade_balance_diff_label.text = "Diferença: 0%"
-	if _bold_font != null:
-		_trade_balance_diff_label.add_theme_font_override("font", _bold_font)
-	_trade_balance_diff_label.add_theme_font_size_override("font_size", _fs(11.2 if is_mobile else 12.0))
-	_trade_balance_diff_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	bal_meta_row.add_child(_trade_balance_diff_label)
-
-	# --- BARRA INFERIOR DE AÇÃO (30% Cancelar / 70% Enviar Oferta de Negócio) ---
-	var footer_panel: PanelContainer = PanelContainer.new()
-	var ftr_sb: StyleBoxFlat = StyleBoxFlat.new()
-	ftr_sb.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-	ftr_sb.border_color = Color(UIStyleTokens.DS_OUTLINE)
-	ftr_sb.border_width_top = 1
-	ftr_sb.corner_radius_bottom_left = 0 if is_mobile else 8
-	ftr_sb.corner_radius_bottom_right = 0 if is_mobile else 8
-	ftr_sb.content_margin_left = 14.0 if is_mobile else 22.0
-	ftr_sb.content_margin_right = 14.0 if is_mobile else 22.0
-	ftr_sb.content_margin_top = 8.0 if is_mobile else 10.0
-	ftr_sb.content_margin_bottom = 10.0 if is_mobile else 10.0
-	footer_panel.add_theme_stylebox_override("panel", ftr_sb)
-	root_vbox.add_child(footer_panel)
-
-	var footer_vbox: VBoxContainer = VBoxContainer.new()
-	footer_vbox.add_theme_constant_override("separation", 4)
-	footer_panel.add_child(footer_vbox)
-
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10 if is_mobile else 14)
-	footer_vbox.add_child(btn_row)
-
-	var cta_h: float = 48.0
-	_trade_cancel_btn = Button.new()
-	_trade_cancel_btn.text = "Cancelar Troca"
-	_trade_cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_cancel_btn.size_flags_stretch_ratio = 0.30
-	_trade_cancel_btn.custom_minimum_size = Vector2(0.0, cta_h)
-	_apply_button_theme(
-		_trade_cancel_btn,
-		UIStyleTokens.DS_SECONDARY,
-		"#A3241B",
-		"#69140E",
-		UIStyleTokens.DS_SECONDARY,
-		Color(UIStyleTokens.DS_ON_SURFACE),
-		true,
-		cta_h,
-		_fs(12.5 if is_mobile else 13.5),
-		8.0,
-		true
-	)
-	_trade_cancel_btn.pressed.connect(hide_trade_modal)
-	btn_row.add_child(_trade_cancel_btn)
-
-	_trade_confirm_btn = Button.new()
-	_trade_confirm_btn.text = "Enviar Oferta de Negócio"
-	_trade_confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_trade_confirm_btn.size_flags_stretch_ratio = 0.70
-	_trade_confirm_btn.custom_minimum_size = Vector2(0.0, cta_h)
-	_apply_button_theme(
-		_trade_confirm_btn,
-		UIStyleTokens.DS_PRIMARY,
-		UIStyleTokens.DS_PRIMARY_HOVER,
-		"#B38610",
-		UIStyleTokens.DS_PRIMARY,
-		Color(UIStyleTokens.DS_ON_PRIMARY),
-		true,
-		cta_h,
-		_fs(13.5 if is_mobile else 14.5),
-		12.0,
-		true
-	)
-	_trade_confirm_btn.pressed.connect(_emit_trade)
-	btn_row.add_child(_trade_confirm_btn)
-
-	_trade_shortcut_hint_label = Label.new()
-	_trade_shortcut_hint_label.text = "[ESC: Cancelar | Espaço: Confirmar]"
-	_trade_shortcut_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_trade_shortcut_hint_label.visible = not is_mobile
-	_trade_shortcut_hint_label.add_theme_font_size_override("font_size", _fs(11.0))
-	_trade_shortcut_hint_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	footer_vbox.add_child(_trade_shortcut_hint_label)
-
-	_layout_trade_modal()
+	if _trade_modal_ctrl == null:
+		_trade_modal_ctrl = TradeModalControllerClass.new()
+	var refs: Dictionary = _trade_modal_ctrl.build_modal({
+		"is_mobile": _is_mobile_auction_ui(),
+		"vp_size": _get_effective_viewport_size(),
+		"bold_font": _bold_font,
+		"create_backdrop": Callable(self, "_create_modal_backdrop"),
+		"make_panel_style": Callable(self, "_make_panel_style"),
+		"apply_button_theme": Callable(self, "_apply_button_theme"),
+		"fs": Callable(self, "_fs"),
+		"enable_modal_drag": Callable(self, "_enable_modal_drag"),
+		"on_hide": Callable(self, "hide_trade_modal"),
+		"on_resized": Callable(self, "_layout_trade_modal"),
+		"on_target_selected": func(_i: int) -> void:
+			_trade_offer_passes = 0
+			_trade_request_passes = 0
+			_refresh_trade_dropdowns(),
+		"on_cash_text_changed": Callable(self, "_on_trade_cash_text_changed"),
+		"on_cash_step_pressed": Callable(self, "_on_trade_cash_step_pressed"),
+		"on_passes_step_pressed": Callable(self, "_on_trade_passes_step_pressed"),
+		"on_waiver_toggled": func(pressed: bool) -> void:
+			_trade_waiver_enabled = pressed
+			_sync_trade_waiver_btn_visual()
+			_refresh_trade_summary(),
+		"on_equalize_pressed": Callable(self, "_on_trade_equalize_pressed"),
+		"on_confirm_pressed": Callable(self, "_emit_trade"),
+	})
+	_trade_overlay = refs.get("overlay", null) as Control
+	_trade_shell_margin = refs.get("shell_margin", null) as MarginContainer
+	_trade_card = refs.get("card", null) as PanelContainer
+	_trade_card_style = refs.get("card_style", null) as StyleBoxFlat
+	_trade_drag_pill_row = refs.get("drag_pill_row", null) as HBoxContainer
+	_trade_ally_header_pill = refs.get("ally_header_pill", null) as PanelContainer
+	_trade_close_top_btn = refs.get("close_top_btn", null) as Button
+	_trade_target_select = refs.get("target_select", null) as OptionButton
+	_trade_offer_title_label = refs.get("offer_title_label", null) as Label
+	_trade_offer_total_label = refs.get("offer_total_label", null) as Label
+	_trade_offer_lots_box = refs.get("offer_lots_box", null) as VBoxContainer
+	_trade_offer_passes_box = refs.get("offer_passes_box", null) as VBoxContainer
+	_trade_offer_passes_label = refs.get("offer_passes_label", null) as Label
+	_trade_offer_passes_minus_btn = refs.get("offer_passes_minus_btn", null) as Button
+	_trade_offer_passes_plus_btn = refs.get("offer_passes_plus_btn", null) as Button
+	_trade_offer_cash_box = refs.get("offer_cash_box", null) as VBoxContainer
+	_trade_offer_cash_label = refs.get("offer_cash_label", null) as Label
+	_trade_offer_cash_input = refs.get("offer_cash_input", null) as LineEdit
+	_trade_offer_step_grid = refs.get("offer_step_grid", null) as GridContainer
+	_trade_offer_step_btns.clear()
+	for btn_var: Variant in (refs.get("offer_step_btns", []) as Array):
+		if btn_var is Button:
+			_trade_offer_step_btns.append(btn_var as Button)
+	_trade_request_title_label = refs.get("request_title_label", null) as Label
+	_trade_request_total_label = refs.get("request_total_label", null) as Label
+	_trade_request_lots_box = refs.get("request_lots_box", null) as VBoxContainer
+	_trade_request_passes_box = refs.get("request_passes_box", null) as VBoxContainer
+	_trade_request_passes_label = refs.get("request_passes_label", null) as Label
+	_trade_request_passes_minus_btn = refs.get("request_passes_minus_btn", null) as Button
+	_trade_request_passes_plus_btn = refs.get("request_passes_plus_btn", null) as Button
+	_trade_request_cash_box = refs.get("request_cash_box", null) as VBoxContainer
+	_trade_request_cash_label = refs.get("request_cash_label", null) as Label
+	_trade_request_cash_input = refs.get("request_cash_input", null) as LineEdit
+	_trade_request_step_grid = refs.get("request_step_grid", null) as GridContainer
+	_trade_request_step_btns.clear()
+	for btn_var: Variant in (refs.get("request_step_btns", []) as Array):
+		if btn_var is Button:
+			_trade_request_step_btns.append(btn_var as Button)
+	_trade_ally_wallet_panel = refs.get("ally_wallet_panel", null) as PanelContainer
+	_trade_waiver_btn = refs.get("waiver_btn", null) as Button
+	_trade_balance_summary_label = refs.get("balance_summary_label", null) as Label
+	_trade_balance_equalize_btn = refs.get("balance_equalize_btn", null) as Button
+	_trade_balance_pill = refs.get("balance_pill", null) as PanelContainer
+	_trade_balance_pill_style = refs.get("balance_pill_style", null) as StyleBoxFlat
+	_trade_balance_pill_label = refs.get("balance_pill_label", null) as Label
+	_trade_balance_center_zone_style = refs.get("balance_center_zone_style", null) as StyleBoxFlat
+	_trade_balance_needle = refs.get("balance_needle", null) as Panel
+	_trade_summary_label = refs.get("summary_label", null) as Label
+	_trade_balance_diff_label = refs.get("balance_diff_label", null) as Label
+	_trade_cancel_btn = refs.get("cancel_btn", null) as Button
+	_trade_confirm_btn = refs.get("confirm_btn", null) as Button
+	_trade_shortcut_hint_label = refs.get("shortcut_hint_label", null) as Label
 
 func show_trade_modal(pre_target_id: int = -1, pre_request_tile: int = -1, pre_offer_tile: int = -1) -> void:
 	if _trade_overlay == null:
