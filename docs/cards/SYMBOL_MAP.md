@@ -49,13 +49,17 @@ const FIM_DE_SAFRA_MORTGAGE_LIMIT_ROUNDS: int = 5
 const PASSE_PORTEIRA_VALUATION: int = 150
 func is_fim_de_safra_active(rules_mode: String, fim_de_safra_enabled: bool, current_round: int) -> bool
 func get_fim_de_safra_tax_percent(rules_mode: String, fim_de_safra_enabled: bool, current_round: int) -> int
-func get_fim_de_safra_snapshot(rules_mode: String, fim_de_safra_enabled: bool, current_round: int) -> Dictionary
+func get_fim_de_safra_snapshot(rules_mode: String, fim_de_safra_enabled: bool, current_round: int, mortgaged_tiles: Dictionary[int, bool] = {}, property_owners: Dictionary[int, int] = {}, mortgaged_properties_rounds: Dictionary[int, int] = {},) -> Dictionary
 func compute_mortgage_value(tile_price: int) -> int
+func compute_unmortgage_cost_from_mortgage(mortgage_val: int, interest_rate: float = 0.10) -> int
 func compute_unmortgage_cost(tile_price: int, interest_rate: float = 0.10) -> int
 func compute_building_sell_value(house_cost: int) -> int
 func compute_properties_liquidation_value(player_id: int, tiles: Array[Dictionary], property_owners: Dictionary[int, int], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
 func compute_liquidation_max(player_money: int, player_id: int, tiles: Array[Dictionary], property_owners: Dictionary[int, int], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
+func compute_properties_liquidation_value_for_props(prop_ids: Array[int], tiles: Array[Dictionary], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
+func compute_max_liquidatable_cash_for_props(prop_ids: Array[int], tiles: Array[Dictionary], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
 func compute_team_net_worth(team_id: int, players: Array[Dictionary], team_wallets: Dictionary[int, int], tiles: Array[Dictionary], property_owners: Dictionary[int, int], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
+func compute_individual_net_worth(player: Dictionary, players: Array[Dictionary], is_team: bool, team_wallets: Dictionary[int, int], tiles: Array[Dictionary], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
 func compute_player_net_worth(player_id: int, players: Array[Dictionary], team_wallets: Dictionary[int, int], tiles: Array[Dictionary], property_owners: Dictionary[int, int], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool],) -> int
 func check_passe_porteira_usable(rules_mode: String, pending_rent: Dictionary, passes_count: int) -> bool
 ```
