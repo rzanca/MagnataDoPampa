@@ -88,7 +88,8 @@ func has_mortgaged_in_group(group_name: String, group_tile_cache: Dictionary[Str
 func can_build_uniformly(tile_idx: int, target_level: int, group_tile_cache: Dictionary[String, Array], tiles: Array[Dictionary], property_buildings: Dictionary[int, int],) -> bool
 func can_sell_uniformly(tile_idx: int, target_level: int, group_tile_cache: Dictionary[String, Array], tiles: Array[Dictionary], property_buildings: Dictionary[int, int],) -> bool
 func validate_construction_cart(cart: Dictionary, player_id: int, player_money: int, bank_houses_left: int, bank_hotels_left: int, board_state: Dictionary, season_discount: float = 1.0,) -> Dictionary
-func compute_rent_for_tile(tile_idx: int, dice_sum: int, tiles: Array[Dictionary], group_tile_cache: Dictionary[String, Array], property_owners: Dictionary[int, int], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool], players: Array[Dictionary],) -> int
+func validate_target_levels_cart(raw_target_levels: Dictionary, player_id: int, player_money: int, bank_houses_left: int, bank_hotels_left: int, board_state: Dictionary, unit_buy_costs: Dictionary[int, int] = {}, unit_sell_values: Dictionary[int, int] = {}, season_discount: float = 1.0,) -> Dictionary
+func compute_rent_for_tile(tile_idx: int, dice_sum: int, tiles: Array[Dictionary], group_tile_cache: Dictionary[String, Array], property_owners: Dictionary[int, int], property_buildings: Dictionary[int, int], mortgaged_tiles: Dictionary[int, bool], players: Array[Dictionary], season_id: String = "", default_company_mult: int = 10,) -> int
 ```
 
 ### `res://core/services/PuzzleService.gd`
