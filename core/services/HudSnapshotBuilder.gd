@@ -7,6 +7,7 @@ func sanitize_player_entry(player: Dictionary) -> Dictionary:
 	# Sigilo absoluto de perfis de bots: nunca expor perfil interno na HUD/rede
 	out.erase("bot_profile")
 	out.erase("ai_profile")
+	out.erase("bot_archetype")
 	if bool(out.get("is_bot", false)):
 		var raw_name: String = str(out.get("name", "Bot"))
 		if not raw_name.begins_with("[BOT]"):
@@ -28,11 +29,12 @@ func build_bank_stock_info(
 
 
 func build_base_snapshot(state: Dictionary) -> Dictionary:
-	var raw_players: Array = state.get("players", []) as Array
+	var raw_players: Variant = state.get("players", [])
 	var clean_players: Array[Dictionary] = []
-	for p: Variant in raw_players:
-		if p is Dictionary:
-			clean_players.append(sanitize_player_entry(p as Dictionary))
+	if raw_players is Array:
+		for p: Variant in raw_players as Array:
+			if p is Dictionary:
+				clean_players.append(sanitize_player_entry(p as Dictionary))
 	var out: Dictionary = state.duplicate(true)
 	out["players"] = clean_players
 	return out
