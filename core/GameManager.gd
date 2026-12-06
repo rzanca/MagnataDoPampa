@@ -65,7 +65,7 @@ const GAUDERIO_REACTIONS: Dictionary[String, String] = {
 }
 const VALID_TACTICAL_PINGS: Array[String] = ["block", "buy", "save", "focus"]
 const TACTICAL_PING_BOT_TTL_ROUNDS: int = 2
-const SECRET_MISSION_REWARD: int = 600
+const SECRET_MISSION_REWARD: int = MissionServiceClass.SECRET_MISSION_REWARD
 const SECRET_MISSIONS: Array[Dictionary] = [
 	{"id": "CONSTRUCTOR", "title": "Mestre de Obras", "desc": "Ergue 4 construções (casas/estâncias).", "reward": 600},
 	{"id": "MAGNATE", "title": "Cofre Cheio", "desc": "Acumule P$ 4.000 ou mais em caixa vivo.", "reward": 600},
@@ -2143,8 +2143,9 @@ func _assign_secret_missions() -> void:
 		cursor += 1
 
 func get_secret_mission_for_player(player_id: int) -> Dictionary:
-	if _secret_missions.has(player_id):
-		return (_secret_missions[player_id] as Dictionary).duplicate(true)
+	var visible: Array[Dictionary] = _mission_service.filter_visible_objectives(_secret_missions, player_id, players)
+	if not visible.is_empty():
+		return visible[0]
 	return {}
 
 func get_local_secret_mission() -> Dictionary:
@@ -2174,48 +2175,16 @@ func _check_secret_mission_condition(player: Dictionary, mission_id: String) -> 
 	var pid: int = int(player.get("id", -1))
 	if pid < 0 or bool(player.get("bankrupt", false)):
 		return false
-	var owned_props: Array[int] = _get_actor_or_team_properties(pid)
-	match mission_id:
-		"CONSTRUCTOR":
-			var b_sum: int = 0
-			for tid: int in owned_props:
-				b_sum += property_buildings.get(tid, 0)
-			return b_sum >= 4
-		"MAGNATE":
-			return int(player.get("money", 0)) >= 4000
-		"BARON":
-			return owned_props.size() >= 6
-		"UTILITY_KING":
-			var comp_cnt: int = 0
-			for tid: int in owned_props:
-				if tid >= 0 and tid < tiles.size() and str(tiles[tid].get("type", "")) == "COMPANY":
-					comp_cnt += 1
-			return comp_cnt >= 2
-		"LANDLORD":
-			return _count_player_monopolies(pid) >= 1
-		"ESTANCIA_REAL":
-			for tid: int in owned_props:
-				if property_buildings.get(tid, 0) >= 5:
-					return true
-			return false
-		"TERRAS_DIVERSAS":
-			var groups_owned: Dictionary[String, bool] = {}
-			for tid: int in owned_props:
-				if tid >= 0 and tid < tiles.size():
-					var t_d: Dictionary = tiles[tid]
-					if str(t_d.get("type", "")) == "PROPERTY":
-						var g_n: String = str(t_d.get("group", ""))
-						if g_n != "":
-							groups_owned[g_n] = true
-			return groups_owned.size() >= 4
-		"SETE_ESCRITURAS":
-			if owned_props.size() < 5:
-				return false
-			for tid: int in owned_props:
-				if mortgaged_tiles.get(tid, false):
-					return false
-			return true
-	return false
+	return _mission_service.is_mission_satisfied(
+		mission_id,
+		pid,
+		players,
+		tiles,
+		property_owners,
+		property_buildings,
+		mortgaged_tiles,
+		_group_tile_cache,
+	)
 
 func _evaluate_secret_missions() -> void:
 	if _game_rules_mode == "classic" or not _dynamic_secret_missions or not _match_active or _is_network_client():
@@ -2240,7 +2209,7 @@ func _evaluate_secret_missions() -> void:
 					var ally_id: int = int(ally.get("id", -1))
 					if get_player_team_id(ally_id) == p_tid and _secret_missions.has(ally_id):
 						(_secret_missions[ally_id] as Dictionary)["completed"] = true
-			var reward: int = int(m.get("reward", SECRET_MISSION_REWARD))
+			var reward: int = int(m.get("reward", MissionServiceClass.SECRET_MISSION_REWARD))
 			_adjust_player_money(p, reward)
 			var m_title: String = str(m.get("title", "Missão Secreta"))
 			var actor_lbl: String = ("Equipe %s" % str(p.get("team_name", ""))) if is_team_mode() else str(p.get("name", "Estanceiro"))
@@ -5379,6 +5348,12 @@ func _award_trophy_to_player(player_id: int, trophy_id: String) -> void:
 			network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": trophy_id })
 
 func _award_victory_trophies_for_local(victory_info: Dictionary, winner_id: int) -> void:
+	var winner_net_worth: int = int(victory_info.get("net_worth", 0))
+	var team_mode_active: bool = is_team_mode()
+	var eligible_trophies: Array[String] = []
+	for trophy_id: String in ["primeiro_galpao", "rei_da_soja", "esquadrao_pampa", "campeao_inverno"]:
+		if _mission_service.check_career_trophy_eligibility(trophy_id, winner_net_worth, team_mode_active, _game_rules_mode):
+			eligible_trophies.append(trophy_id)
 	var local_won: bool = false
 	for pl_w: Dictionary in players:
 		var pl_wid: int = int(pl_w.get("id", -1))
@@ -5388,13 +5363,8 @@ func _award_victory_trophies_for_local(victory_info: Dictionary, winner_id: int)
 			local_won = true
 			break
 	if local_won:
-		unlock_trophy("primeiro_galpao")
-		if int(victory_info.get("net_worth", 0)) >= 10000:
-			unlock_trophy("rei_da_soja")
-		if is_team_mode():
-			unlock_trophy("esquadrao_pampa")
-		if _is_accelerated_rules_mode():
-			unlock_trophy("campeao_inverno")
+		for trophy_id: String in eligible_trophies:
+			unlock_trophy(trophy_id)
 	elif _is_network_host():
 		for pl_w: Dictionary in players:
 			var pl_wid: int = int(pl_w.get("id", -1))
@@ -5402,13 +5372,8 @@ func _award_victory_trophies_for_local(victory_info: Dictionary, winner_id: int)
 				continue
 			var peer_id: int = int(pl_w.get("peer_id", 1))
 			if peer_id > 1 and network != null:
-				network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "primeiro_galpao" })
-				if int(victory_info.get("net_worth", 0)) >= 10000:
-					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "rei_da_soja" })
-				if is_team_mode():
-					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "esquadrao_pampa" })
-				if _is_accelerated_rules_mode():
-					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": "campeao_inverno" })
+				for trophy_id: String in eligible_trophies:
+					network.send_match_event_to_peer(peer_id, _active_net_session_id, "TROPHY_UNLOCK", { "trophy_id": trophy_id })
 
 func _count_player_monopolies(player_id: int) -> int:
 	var groups_seen: Dictionary[String, bool] = {}
