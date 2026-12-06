@@ -49,8 +49,8 @@ const EXPRESS_ROUND_LIMIT: int = 18
 const EXPRESS_NET_WORTH_GOAL: int = 9000
 const EXPRESS_MONOPOLY_GOAL: int = 2
 const ALLOWED_PERIODIC_AUCTION_INTERVALS: Array[int] = [0, 3, 4, 5]
-const FERIADAO_RATEIO_PER_RIVAL: int = 20
-const FERIADAO_FALLBACK_GIFT: int = 25
+const FERIADAO_RATEIO_PER_RIVAL: int = CardServiceClass.FERIADAO_RATEIO_PER_RIVAL
+const FERIADAO_FALLBACK_GIFT: int = CardServiceClass.FERIADAO_FALLBACK_GIFT
 const SEASON_ORDER: Array[String] = ["PRIMAVERA", "VERAO", "OUTONO", "INVERNO"]
 const PREFS_FILE_PATH: String = "user://preferences.cfg"
 const ACHIEVEMENTS_FILE_PATH: String = "user://achievements.cfg"
@@ -452,14 +452,9 @@ func load_chance_cards() -> void:
 	print("Baralho 'Sorte ou Azar, Tchê!' carregado (%d cartas)." % chance_cards.size())
 
 func _reset_chance_deck() -> void:
-	chance_cards.clear()
 	_held_jail_cards.clear()
-	for card: Dictionary in _all_chance_cards:
-		var ctype: String = str(card.get("type", ""))
-		if not _seasons_enabled and (ctype == "SEASONAL_PAY" or ctype == "SEASONAL_GAIN"):
-			continue
-		chance_cards.append(card.duplicate(true))
-	chance_cards.shuffle()
+	var allowed_cards: Array[Dictionary] = _card_service.filter_allowed_cards(_all_chance_cards, _seasons_enabled)
+	chance_cards = _card_service.shuffle_deck(allowed_cards)
 
 func _is_mobile_platform_active() -> bool:
 	var tree: SceneTree = get_tree()
@@ -4887,87 +4882,59 @@ func _trigger_20_setembro_event(player: Dictionary, pos: int) -> void:
 				_last_tile_summary = "20 de Setembro! %s convocou Leilão Farroupilha por %s!" % [p_name, auc_name]
 				return
 
-	var payer_contrib: int = FERIADAO_RATEIO_PER_RIVAL
-	var collected_total: int = 0
+	var payer_contrib: int = CardServiceClass.FERIADAO_RATEIO_PER_RIVAL
 	var contributors_count: int = 0
 	for other: Dictionary in _get_rival_representatives(active_pid):
 		if int(other.get("money", 0)) >= payer_contrib:
 			_adjust_player_money(other, -payer_contrib)
-			collected_total += payer_contrib
 			contributors_count += 1
 
-	if collected_total > 0:
-		_adjust_player_money(player, collected_total)
+	var payout_amount: int = _card_service.compute_20_setembro_rateio(contributors_count)
+	if contributors_count > 0:
+		_adjust_player_money(player, payout_amount)
 		if int(player.get("money", 0)) >= 0:
 			_last_creditor_id = -1
 			player["debt_creditor_id"] = -1
-		_last_tile_summary = "20 de Setembro! Rateio de Chimarrão rendeu +%d Pilas para %s!" % [collected_total, p_name]
-		_log_both("Festa de 20 de Setembro! Rateio de Chimarrão no Galpão: %d lado(s) contribuíram com %d Pilas cada (+%d Pilas para %s)." % [contributors_count, payer_contrib, collected_total, p_name])
-		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Rateio de Chimarrão no Galpão: %s recebeu +%d Pilas!" % [p_name, collected_total], "chance")
+		_last_tile_summary = "20 de Setembro! Rateio de Chimarrão rendeu +%d Pilas para %s!" % [payout_amount, p_name]
+		_log_both("Festa de 20 de Setembro! Rateio de Chimarrão no Galpão: %d lado(s) contribuíram com %d Pilas cada (+%d Pilas para %s)." % [contributors_count, payer_contrib, payout_amount, p_name])
+		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Rateio de Chimarrão no Galpão: %s recebeu +%d Pilas!" % [p_name, payout_amount], "chance")
 		_evaluate_secret_missions()
 	else:
-		var bank_gift: int = FERIADAO_FALLBACK_GIFT
-		_adjust_player_money(player, bank_gift)
+		_adjust_player_money(player, payout_amount)
 		if int(player.get("money", 0)) >= 0:
 			_last_creditor_id = -1
 			player["debt_creditor_id"] = -1
-		_last_tile_summary = "20 de Setembro! %s recebeu bônus simbólico de +%d Pilas!" % [p_name, bank_gift]
-		_log_both("Festa de 20 de Setembro! Sem lotes para leilão nem rateio — %s recebeu bônus simbólico da Semana Farroupilha (+%d Pilas)." % [p_name, bank_gift])
-		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Semana Farroupilha: %s ganhou +%d Pilas." % [p_name, bank_gift], "chance")
+		_last_tile_summary = "20 de Setembro! %s recebeu bônus simbólico de +%d Pilas!" % [p_name, payout_amount]
+		_log_both("Festa de 20 de Setembro! Sem lotes para leilão nem rateio — %s recebeu bônus simbólico da Semana Farroupilha (+%d Pilas)." % [p_name, payout_amount])
+		_broadcast_toast_event("Feriadão de 20 de Setembro!", "Semana Farroupilha: %s ganhou +%d Pilas." % [p_name, payout_amount], "chance")
 		_evaluate_secret_missions()
 
 func _resolve_seasonal_card_amount(card: Dictionary) -> Dictionary:
-	var match_s: String = str(card.get("season_match", ""))
-	var is_match: bool = _seasons_enabled and match_s != "" and get_current_season_id() == match_s
-	var base_amt: int = int(card.get("amount", 0))
-	var eff_amt: int = int(card.get("season_amount", base_amt)) if is_match else base_amt
-	return { "amount": eff_amt, "matched": is_match, "season": match_s }
+	var season_id: String = get_current_season_id() if _seasons_enabled else ""
+	return _card_service.resolve_seasonal_card_amount(card, _seasons_enabled, season_id)
 
 func _describe_chance_card_effect(card: Dictionary) -> Dictionary:
-	var ctype: String = str(card.get("type", ""))
-	match ctype:
-		"GAIN_MONEY":
-			return { "badge": "+ RECEITA • +P$ %d" % int(card.get("amount", 0)), "tone": "positive" }
-		"SEASONAL_GAIN":
-			var s_info: Dictionary = _resolve_seasonal_card_amount(card)
-			var s_amt: int = int(s_info.get("amount", 0))
-			if bool(s_info.get("matched", false)):
-				return { "badge": "+ SAFRA SAZONAL ATIVA • +P$ %d" % s_amt, "tone": "positive" }
-			return { "badge": "+ SAZONAL • +P$ %d" % s_amt, "tone": "positive" }
-		"COLLECT_FROM_ALL":
-			return { "badge": "+ RECEITA • +P$ %d DE CADA JOGADOR" % int(card.get("amount", 0)), "tone": "positive" }
-		"PAY_MONEY":
-			return { "badge": "- DESPESA • -P$ %d" % int(card.get("amount", 0)), "tone": "negative" }
-		"SEASONAL_PAY":
-			var p_info: Dictionary = _resolve_seasonal_card_amount(card)
-			var p_amt: int = int(p_info.get("amount", 0))
-			if bool(p_info.get("matched", false)):
-				return { "badge": "- CLIMA SAZONAL ATIVO • -P$ %d" % p_amt, "tone": "negative" }
-			return { "badge": "- SAZONAL • -P$ %d" % p_amt, "tone": "negative" }
-		"REPAIR_BUILDINGS":
-			return { "badge": "- MANUTENÇÃO • P$ %d/CASA • P$ %d/HOTEL" % [int(card.get("house_cost", 25)), int(card.get("hotel_cost", 100))], "tone": "negative" }
-		"MOVE_TO_START":
-			return { "badge": "➜ MOVIMENTO • GALPÃO CENTRAL (+P$ %d)" % _get_effective_pass_go_bonus(), "tone": "move" }
-		"MOVE_STEPS":
-			var st: int = int(card.get("steps", 1))
-			var dir_txt: String = "AVANCE %d CASA(S)" % st if st > 0 else "RECUE %d CASA(S)" % absi(st)
-			return { "badge": "➜ MOVIMENTO • %s" % dir_txt, "tone": "move" }
-		"GO_TO_JAIL":
-			return { "badge": "⚖ XADREZ • VÁ DIRETO PARA A CELA", "tone": "jail" }
-		"GET_OUT_OF_JAIL_FREE":
-			return { "badge": "★ CARTA ESPECIAL • SAIR LIVRE DO XADREZ", "tone": "special" }
-		_:
-			return { "badge": "SORTE OU AZAR", "tone": "chance" }
+	var season_id: String = get_current_season_id() if _seasons_enabled else ""
+	return _card_service.describe_chance_card_effect(card, _seasons_enabled, season_id, _get_effective_pass_go_bonus())
 
 func _draw_chance_card(player: Dictionary) -> void:
-	if chance_cards.is_empty():
+	var allowed_pool: Array[Dictionary] = _card_service.filter_allowed_cards(_all_chance_cards, _seasons_enabled)
+	var card: Dictionary = {}
+	var max_draws: int = maxi(1, chance_cards.size() + allowed_pool.size())
+	for _attempt: int in range(max_draws):
+		var candidate: Dictionary = _card_service.draw_next_card(chance_cards, allowed_pool)
+		if candidate.is_empty():
+			break
+		if _card_service.is_seasonal_card_allowed(candidate, _seasons_enabled):
+			card = candidate
+			break
+	if card.is_empty():
 		_last_tile_summary = "Sorte ou Azar, Tchê! (Sem cartas no monte)"
 		current_state = TurnState.MANAGEMENT
 		return
 
 	var session_token: int = _match_session_token
 	_inc_match_stat(int(player.get("id", -1)), "chance_cards_drawn", 1)
-	var card: Dictionary = chance_cards.pop_front()
 	var card_type: String = str(card.get("type", ""))
 	if card_type != "GET_OUT_OF_JAIL_FREE":
 		chance_cards.append(card)
