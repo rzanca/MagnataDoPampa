@@ -35,6 +35,9 @@ func shuffle_deck(all_cards: Array[Dictionary]) -> Array[Dictionary]
 func draw_next_card(deck: Array[Dictionary], all_cards: Array[Dictionary]) -> Dictionary
 func compute_20_setembro_rateio(active_rivals_count: int) -> int
 func is_seasonal_card_allowed(card: Dictionary, seasons_enabled: bool) -> bool
+func filter_allowed_cards(all_cards: Array[Dictionary], seasons_enabled: bool) -> Array[Dictionary]
+func resolve_seasonal_card_amount(card: Dictionary, seasons_enabled: bool, current_season_id: String) -> Dictionary
+func describe_chance_card_effect(card: Dictionary, seasons_enabled: bool, current_season_id: String, pass_go_bonus: int) -> Dictionary
 ```
 
 ### `res://core/services/EconomyService.gd`
