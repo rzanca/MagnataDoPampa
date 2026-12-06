@@ -20,8 +20,13 @@ func evaluate_dice_roll(d1: int, d2: int, prev_doubles: int) -> Dictionary:
 
 
 func compute_next_position(current_pos: int, steps: int, board_size: int = 40) -> Dictionary:
+	if board_size <= 0:
+		return {
+			"new_position": 0,
+			"passed_go": false,
+		}
 	var raw_pos: int = current_pos + steps
-	var passed_go: bool = raw_pos >= board_size
+	var passed_go: bool = steps > 0 and raw_pos >= board_size
 	var wrapped_pos: int = posmod(raw_pos, board_size)
 	return {
 		"new_position": wrapped_pos,
@@ -30,13 +35,24 @@ func compute_next_position(current_pos: int, steps: int, board_size: int = 40) -
 
 
 func can_pay_jail_bail(
-	player_cash: int, in_jail: bool, turn_state: int, waiting_roll_state: int
+	player_cash: int,
+	in_jail: bool,
+	turn_state: int,
+	waiting_roll_state: int,
+	management_state: int = -1,
+	jail_turns: int = 1,
+	bail_cost: int = JAIL_BAIL_COST
 ) -> bool:
 	if not in_jail:
 		return false
-	if turn_state != waiting_roll_state:
+	if (
+		turn_state != waiting_roll_state
+		and (management_state < 0 or turn_state != management_state)
+	):
 		return false
-	return player_cash >= JAIL_BAIL_COST
+	if jail_turns < 1:
+		return false
+	return player_cash >= bail_cost
 
 
 func find_next_alive_player_index(players: Array[Dictionary], current_idx: int) -> int:
@@ -44,7 +60,7 @@ func find_next_alive_player_index(players: Array[Dictionary], current_idx: int) 
 	if count <= 0:
 		return 0
 	for offset: int in range(1, count + 1):
-		var candidate: int = (current_idx + offset) % count
+		var candidate: int = posmod(current_idx + offset, count)
 		if not bool(players[candidate].get("bankrupt", false)):
 			return candidate
 	return current_idx
