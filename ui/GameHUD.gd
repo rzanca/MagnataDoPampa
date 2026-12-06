@@ -626,7 +626,7 @@ func _is_mobile_deed_ui() -> bool:
 	return _deed_modal_ctrl.is_mobile_layout(get_tree()) or _is_touch_mode
 
 func _is_mobile_victory_ui() -> bool:
-	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+	return _victory_modal_ctrl.is_mobile_layout(get_tree()) or _is_touch_mode
 
 func _is_mobile_spectator_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
@@ -6388,16 +6388,60 @@ func _finish_tutorial_modal(disable_permanently: bool) -> void:
 	settings_updated.emit(_prefs_cache.duplicate(true))
 
 # 5. Modal de Vitória / Fim de Jogo (UI-STATS-01)
+func _victory_modal_ctx(is_mobile: bool) -> Dictionary:
+	return {
+		"create_backdrop": Callable(self, "_create_modal_backdrop"),
+		"on_overlay_resized": Callable(self, "_layout_victory_modal"),
+		"victory_overlay": _victory_overlay,
+		"victory_shell": _victory_shell,
+		"is_mobile": is_mobile,
+		"bold_font": _bold_font,
+		"net_is_online": _net_is_online,
+		"net_is_host": _net_is_host,
+		"tree": get_tree(),
+		"vp_size": _get_effective_viewport_size(),
+		"apply_button_theme": Callable(self, "_apply_button_theme"),
+		"on_export_pressed": func() -> void: _export_victory_poster_png(),
+		"on_replay_pressed": func() -> void:
+			hide_victory_modal()
+			restart_match_requested.emit(),
+		"on_menu_pressed": func() -> void:
+			hide_victory_modal()
+			menu_requested.emit(),
+	}
+
+func _apply_victory_modal_refs(refs: Dictionary) -> void:
+	if refs.is_empty():
+		return
+	if refs.has("victory_overlay"):
+		_victory_overlay = refs["victory_overlay"]
+	if refs.has("victory_shell"):
+		_victory_shell = refs["victory_shell"] as Control
+	_victory_built_mobile = bool(refs.get("victory_built_mobile", _victory_built_mobile))
+	_victory_scroll = refs.get("victory_scroll", null) as ScrollContainer
+	_victory_stats_box = refs.get("victory_stats_box", null) as VBoxContainer
+	_victory_table_rows_box = refs.get("victory_table_rows_box", null) as VBoxContainer
+	_victory_card = refs.get("victory_card", null) as PanelContainer
+	_victory_card_style = refs.get("victory_card_style", null) as StyleBoxFlat
+	_victory_graph = refs.get("victory_graph", null) as NetWorthGraphClass
+	_victory_causos_grid = refs.get("victory_causos_grid", null) as GridContainer
+	_victory_awards_box = refs.get("victory_awards_box", null) as VBoxContainer
+	_victory_export_btn = refs.get("victory_export_btn", null) as Button
+	_victory_replay_btn = refs.get("victory_replay_btn", null) as Button
+	_victory_menu_btn = refs.get("victory_menu_btn", null) as Button
+	_victory_banner = refs.get("victory_banner", null) as PanelContainer
+	_victory_pawn_frame = refs.get("victory_pawn_frame", null) as PanelContainer
+	_victory_pawn_tex = refs.get("victory_pawn_tex", null) as TextureRect
+	_victory_subtitle_label = refs.get("victory_subtitle_label", null) as Label
+	_victory_title_label = refs.get("victory_title_label", null) as Label
+	_victory_net_worth_label = refs.get("victory_net_worth_label", null) as Label
+	_victory_pawn_name_label = refs.get("victory_pawn_name_label", null) as Label
+	_victory_podium_grid = refs.get("victory_podium_grid", null) as GridContainer
+	_victory_roles_box = refs.get("victory_roles_box", null) as VBoxContainer
+
 func _build_victory_modal() -> void:
-	_victory_overlay = _create_modal_backdrop(Callable())
-	_victory_overlay.resized.connect(_layout_victory_modal)
-
-	_victory_shell = Control.new()
-	_victory_shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_victory_shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_victory_overlay.add_child(_victory_shell)
-
-	_rebuild_victory_card_for_profile(_is_mobile_victory_ui())
+	var refs: Dictionary = _victory_modal_ctrl.build_modal(_victory_modal_ctx(_is_mobile_victory_ui()))
+	_apply_victory_modal_refs(refs)
 	_ensure_victory_toast()
 
 func _ensure_victory_toast() -> void:
@@ -6464,534 +6508,35 @@ func _clear_control_children(ctrl: Control) -> void:
 		child.queue_free()
 
 func _rebuild_victory_card_for_profile(is_mobile: bool) -> void:
-	if _victory_shell == null:
-		return
-	_clear_control_children(_victory_shell)
-	_victory_built_mobile = is_mobile
-	_victory_scroll = null
-	_victory_stats_box = null
-	_victory_table_rows_box = null
-
-	_victory_card = PanelContainer.new()
-	_victory_card_style = UIStyleTokens.make_panel_style(
-		UIStyleTokens.DS_SURFACE if is_mobile else UIStyleTokens.DS_SURFACE_DIM,
-		UIStyleTokens.DS_PRIMARY,
-		0 if is_mobile else 10,
-		0 if is_mobile else 2
-	)
-	if not is_mobile:
-		_victory_card_style.shadow_size = 26
-		_victory_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
-	_victory_card.add_theme_stylebox_override("panel", _victory_card_style)
-	_victory_shell.add_child(_victory_card)
-
-	if is_mobile:
-		_build_victory_mobile_contents()
-	else:
-		_build_victory_desktop_contents()
-
-	if _victory_replay_btn != null:
-		_victory_replay_btn.visible = (not _net_is_online) or _net_is_host
-		_victory_replay_btn.disabled = _net_is_online and not _net_is_host
-	_layout_victory_modal()
-
-func _build_victory_mobile_contents() -> void:
-	var root_vbox: VBoxContainer = VBoxContainer.new()
-	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vbox.add_theme_constant_override("separation", 0)
-	_victory_card.add_child(root_vbox)
-
-	_victory_scroll = ScrollContainer.new()
-	_victory_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_victory_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_victory_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	root_vbox.add_child(_victory_scroll)
-
-	var scroll_margin: MarginContainer = MarginContainer.new()
-	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_margin.add_theme_constant_override("margin_left", 16)
-	scroll_margin.add_theme_constant_override("margin_right", 16)
-	scroll_margin.add_theme_constant_override("margin_top", 16)
-	scroll_margin.add_theme_constant_override("margin_bottom", 16)
-	_victory_scroll.add_child(scroll_margin)
-
-	var flow_vbox: VBoxContainer = VBoxContainer.new()
-	flow_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	flow_vbox.add_theme_constant_override("separation", 16)
-	scroll_margin.add_child(flow_vbox)
-
-	# 1. Pódio de Vencedores
-	_build_victory_podium_section(flow_vbox, true)
-
-	# 2. Gráfico de Evolução Patrimonial (NetWorthGraph)
-	var graph_panel: PanelContainer = PanelContainer.new()
-	var graph_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 10, 1)
-	graph_style.content_margin_left = 12.0
-	graph_style.content_margin_right = 12.0
-	graph_style.content_margin_top = 12.0
-	graph_style.content_margin_bottom = 12.0
-	graph_panel.add_theme_stylebox_override("panel", graph_style)
-	flow_vbox.add_child(graph_panel)
-
-	var graph_vbox: VBoxContainer = VBoxContainer.new()
-	graph_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	graph_vbox.add_theme_constant_override("separation", 8)
-	graph_panel.add_child(graph_vbox)
-
-	var graph_hdr: Label = Label.new()
-	graph_hdr.text = "Evolução Patrimonial"
-	if _bold_font != null:
-		graph_hdr.add_theme_font_override("font", _bold_font)
-	graph_hdr.add_theme_font_size_override("font_size", 17)
-	graph_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	graph_vbox.add_child(graph_hdr)
-
-	_victory_graph = NetWorthGraphClass.new()
-	_victory_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_graph.custom_minimum_size = Vector2(0.0, 320.0)
-	graph_vbox.add_child(_victory_graph)
-
-	# 3. Causos da Partida + Destaques
-	var causos_wrap: VBoxContainer = VBoxContainer.new()
-	causos_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	causos_wrap.add_theme_constant_override("separation", 8)
-	flow_vbox.add_child(causos_wrap)
-
-	var causos_hdr: Label = Label.new()
-	causos_hdr.text = "Causos da Partida"
-	if _bold_font != null:
-		causos_hdr.add_theme_font_override("font", _bold_font)
-	causos_hdr.add_theme_font_size_override("font_size", 18)
-	causos_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	causos_wrap.add_child(causos_hdr)
-
-	_victory_causos_grid = GridContainer.new()
-	_victory_causos_grid.columns = 2
-	_victory_causos_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_causos_grid.add_theme_constant_override("h_separation", 10)
-	_victory_causos_grid.add_theme_constant_override("v_separation", 10)
-	causos_wrap.add_child(_victory_causos_grid)
-
-	_victory_awards_box = VBoxContainer.new()
-	_victory_awards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_awards_box.add_theme_constant_override("separation", 6)
-	causos_wrap.add_child(_victory_awards_box)
-
-	_victory_stats_box = VBoxContainer.new()
-	_victory_stats_box.visible = false
-	causos_wrap.add_child(_victory_stats_box)
-
-	UIStyleTokens.configure_touch_scroll(_victory_scroll)
-
-	# 4. Barra de Ações Fixa na Zona do Polegar (fora do scroll, >= 72px, sep >= 12px, ZERO atalhos)
-	var footer_panel: PanelContainer = PanelContainer.new()
-	var footer_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_OUTLINE, 0, 0)
-	footer_style.border_width_top = 1
-	footer_style.content_margin_left = 14.0
-	footer_style.content_margin_right = 14.0
-	footer_style.content_margin_top = 12.0
-	footer_style.content_margin_bottom = 14.0
-	footer_panel.add_theme_stylebox_override("panel", footer_style)
-	root_vbox.add_child(footer_panel)
-
-	var footer_vbox: VBoxContainer = VBoxContainer.new()
-	footer_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer_vbox.add_theme_constant_override("separation", 12)
-	footer_panel.add_child(footer_vbox)
-
-	_victory_export_btn = Button.new()
-	_victory_export_btn.text = "Compartilhar Resumo (PNG)"
-	_victory_export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_victory_export_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, 72.0, 15, 12.0, true)
-	_victory_export_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	_victory_export_btn.pressed.connect(func() -> void: _export_victory_poster_png())
-	footer_vbox.add_child(_victory_export_btn)
-
-	var bottom_row: HBoxContainer = HBoxContainer.new()
-	bottom_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_row.add_theme_constant_override("separation", 12)
-	footer_vbox.add_child(bottom_row)
-
-	_victory_replay_btn = Button.new()
-	_victory_replay_btn.text = "Jogar de Novo"
-	_victory_replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_victory_replay_btn, "#2D6A4F", "#398261", "#1F4B37", "#D4A017", Color("#EAEAEA"), true, 72.0, 15, 10.0, true)
-	_victory_replay_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	_victory_replay_btn.pressed.connect(func() -> void:
-		hide_victory_modal()
-		restart_match_requested.emit()
-	)
-	bottom_row.add_child(_victory_replay_btn)
-
-	_victory_menu_btn = Button.new()
-	_victory_menu_btn.text = "Menu / Lobby"
-	_victory_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_victory_menu_btn, "#8A1C14", "#A4241B", "#6B140E", "#D4A017", Color("#EAEAEA"), true, 72.0, 15, 10.0, true)
-	_victory_menu_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	_victory_menu_btn.pressed.connect(func() -> void:
-		hide_victory_modal()
-		menu_requested.emit()
-	)
-	bottom_row.add_child(_victory_menu_btn)
-
-func _build_victory_desktop_contents() -> void:
-	var outer_margin: MarginContainer = MarginContainer.new()
-	outer_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	outer_margin.add_theme_constant_override("margin_left", 20)
-	outer_margin.add_theme_constant_override("margin_right", 20)
-	outer_margin.add_theme_constant_override("margin_top", 20)
-	outer_margin.add_theme_constant_override("margin_bottom", 20)
-	_victory_card.add_child(outer_margin)
-
-	var cols_hbox: HBoxContainer = HBoxContainer.new()
-	cols_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols_hbox.add_theme_constant_override("separation", 20)
-	outer_margin.add_child(cols_hbox)
-
-	# Coluna Esquerda (~42% largura): Pódio Nobre + Causos 2x2 + Barra de Ações
-	var left_col: VBoxContainer = VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 0.42
-	left_col.add_theme_constant_override("separation", 12)
-	cols_hbox.add_child(left_col)
-
-	_build_victory_podium_section(left_col, false)
-
-	var causos_panel: PanelContainer = PanelContainer.new()
-	causos_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var causos_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 10, 1)
-	causos_style.content_margin_left = 14.0
-	causos_style.content_margin_right = 14.0
-	causos_style.content_margin_top = 12.0
-	causos_style.content_margin_bottom = 12.0
-	causos_panel.add_theme_stylebox_override("panel", causos_style)
-	left_col.add_child(causos_panel)
-
-	var causos_inner_vb: VBoxContainer = VBoxContainer.new()
-	causos_inner_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	causos_inner_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	causos_inner_vb.add_theme_constant_override("separation", 8)
-	causos_panel.add_child(causos_inner_vb)
-
-	var causos_hdr: Label = Label.new()
-	causos_hdr.text = "Causos da Partida"
-	if _bold_font != null:
-		causos_hdr.add_theme_font_override("font", _bold_font)
-	causos_hdr.add_theme_font_size_override("font_size", 18)
-	causos_hdr.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	causos_inner_vb.add_child(causos_hdr)
-
-	var causos_scroll: ScrollContainer = ScrollContainer.new()
-	causos_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	causos_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	causos_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	causos_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	causos_inner_vb.add_child(causos_scroll)
-
-	var causos_scroll_vb: VBoxContainer = VBoxContainer.new()
-	causos_scroll_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	causos_scroll_vb.add_theme_constant_override("separation", 8)
-	causos_scroll.add_child(causos_scroll_vb)
-
-	_victory_causos_grid = GridContainer.new()
-	_victory_causos_grid.columns = 2
-	_victory_causos_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_causos_grid.add_theme_constant_override("h_separation", 8)
-	_victory_causos_grid.add_theme_constant_override("v_separation", 8)
-	causos_scroll_vb.add_child(_victory_causos_grid)
-
-	_victory_awards_box = VBoxContainer.new()
-	_victory_awards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_awards_box.add_theme_constant_override("separation", 4)
-	causos_scroll_vb.add_child(_victory_awards_box)
-
-	_victory_stats_box = VBoxContainer.new()
-	_victory_stats_box.visible = false
-	causos_scroll_vb.add_child(_victory_stats_box)
-
-	var actions_vb: VBoxContainer = VBoxContainer.new()
-	actions_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions_vb.add_theme_constant_override("separation", 8)
-	left_col.add_child(actions_vb)
-
-	_victory_replay_btn = Button.new()
-	_victory_replay_btn.text = "Jogar de Novo [Espaço]"
-	_victory_replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_victory_replay_btn, "#D4A017", "#E5B32B", "#B38610", "#FFF2C6", Color("#1A1412"), true, 48.0, 15, 14.0, true)
-	_victory_replay_btn.pressed.connect(func() -> void:
-		hide_victory_modal()
-		restart_match_requested.emit()
-	)
-	actions_vb.add_child(_victory_replay_btn)
-
-	var actions_row: HBoxContainer = HBoxContainer.new()
-	actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions_row.add_theme_constant_override("separation", 10)
-	actions_vb.add_child(actions_row)
-
-	_victory_export_btn = Button.new()
-	_victory_export_btn.text = "Exportar PNG [P]"
-	_victory_export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_victory_export_btn, "#1E2D22", "#293E2F", "#152018", "#D4A017", Color("#EAEAEA"), false, 46.0, 13.5, 12.0, true)
-	_victory_export_btn.pressed.connect(func() -> void: _export_victory_poster_png())
-	actions_row.add_child(_victory_export_btn)
-
-	_victory_menu_btn = Button.new()
-	_victory_menu_btn.text = "Sair [ESC]"
-	_victory_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_victory_menu_btn, "#8A1C14", "#A4241B", "#6B140E", "#D4A017", Color("#EAEAEA"), true, 46.0, 13.5, 12.0, true)
-	_victory_menu_btn.pressed.connect(func() -> void:
-		hide_victory_modal()
-		menu_requested.emit()
-	)
-	actions_row.add_child(_victory_menu_btn)
-
-	# Coluna Direita (~58% largura): NetWorthGraph Expandido + Tabela Comparativa
-	var right_col: PanelContainer = PanelContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.size_flags_stretch_ratio = 0.58
-	var right_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 10, 1)
-	right_style.content_margin_left = 18.0
-	right_style.content_margin_right = 18.0
-	right_style.content_margin_top = 16.0
-	right_style.content_margin_bottom = 16.0
-	right_col.add_theme_stylebox_override("panel", right_style)
-	cols_hbox.add_child(right_col)
-
-	var right_vb: VBoxContainer = VBoxContainer.new()
-	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_theme_constant_override("separation", 12)
-	right_col.add_child(right_vb)
-
-	var chart_title: Label = Label.new()
-	chart_title.text = "Evolução Patrimonial"
-	if _bold_font != null:
-		chart_title.add_theme_font_override("font", _bold_font)
-	chart_title.add_theme_font_size_override("font_size", 20)
-	chart_title.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	right_vb.add_child(chart_title)
-
-	_victory_graph = NetWorthGraphClass.new()
-	_victory_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_victory_graph.custom_minimum_size = Vector2(0.0, 380.0)
-	right_vb.add_child(_victory_graph)
-
-	# Tabela Comparativa
-	var table_panel: PanelContainer = PanelContainer.new()
-	table_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var table_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
-	table_panel.add_theme_stylebox_override("panel", table_style)
-	right_vb.add_child(table_panel)
-
-	var table_vb: VBoxContainer = VBoxContainer.new()
-	table_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	table_vb.add_theme_constant_override("separation", 0)
-	table_panel.add_child(table_vb)
-
-	var tbl_hdr_panel: PanelContainer = PanelContainer.new()
-	var hdr_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_OUTLINE, 6, 0)
-	hdr_style.border_width_bottom = 1
-	hdr_style.content_margin_left = 12.0
-	hdr_style.content_margin_right = 12.0
-	hdr_style.content_margin_top = 8.0
-	hdr_style.content_margin_bottom = 8.0
-	tbl_hdr_panel.add_theme_stylebox_override("panel", hdr_style)
-	table_vb.add_child(tbl_hdr_panel)
-
-	var tbl_hdr_row: HBoxContainer = HBoxContainer.new()
-	tbl_hdr_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tbl_hdr_row.add_theme_constant_override("separation", 8)
-	tbl_hdr_panel.add_child(tbl_hdr_row)
-
-	for col_spec: Array in [
-		["Equipe / Estanceiro", 1.5, HORIZONTAL_ALIGNMENT_LEFT],
-		["Patrimônio Final", 1.1, HORIZONTAL_ALIGNMENT_RIGHT],
-		["Escrituras", 0.7, HORIZONTAL_ALIGNMENT_RIGHT],
-		["Aluguéis Recebidos", 1.1, HORIZONTAL_ALIGNMENT_RIGHT]
-	]:
-		var h_lbl: Label = Label.new()
-		h_lbl.text = str(col_spec[0])
-		h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h_lbl.size_flags_stretch_ratio = float(col_spec[1])
-		h_lbl.horizontal_alignment = int(col_spec[2]) as HorizontalAlignment
-		if _bold_font != null:
-			h_lbl.add_theme_font_override("font", _bold_font)
-		h_lbl.add_theme_font_size_override("font_size", 11)
-		h_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-		tbl_hdr_row.add_child(h_lbl)
-
-	var tbl_scroll: ScrollContainer = ScrollContainer.new()
-	tbl_scroll.custom_minimum_size = Vector2(0.0, 160.0)
-	tbl_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tbl_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tbl_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	table_vb.add_child(tbl_scroll)
-
-	_victory_table_rows_box = VBoxContainer.new()
-	_victory_table_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_table_rows_box.add_theme_constant_override("separation", 0)
-	tbl_scroll.add_child(_victory_table_rows_box)
-
-func _build_victory_podium_section(parent: VBoxContainer, is_mobile: bool) -> void:
-	_victory_banner = PanelContainer.new()
-	_victory_banner.clip_contents = true
-	var banner_style: StyleBoxFlat = UIStyleTokens.make_panel_style(
-		UIStyleTokens.DS_SURFACE_DIM if is_mobile else UIStyleTokens.DS_SURFACE_LOW,
-		UIStyleTokens.DS_PRIMARY,
-		10,
-		1 if is_mobile else 2
-	)
-	banner_style.content_margin_left = 14.0 if is_mobile else 16.0
-	banner_style.content_margin_right = 14.0 if is_mobile else 16.0
-	banner_style.content_margin_top = 14.0 if is_mobile else 16.0
-	banner_style.content_margin_bottom = 14.0 if is_mobile else 16.0
-	_victory_banner.add_theme_stylebox_override("panel", banner_style)
-	parent.add_child(_victory_banner)
-
-	var podium_vb: VBoxContainer = VBoxContainer.new()
-	podium_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	podium_vb.add_theme_constant_override("separation", 10)
-	_victory_banner.add_child(podium_vb)
-
-	var top_row: HBoxContainer = HBoxContainer.new()
-	top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_theme_constant_override("separation", 12)
-	podium_vb.add_child(top_row)
-
-	var frame_dim: float = 58.0 if is_mobile else 66.0
-	_victory_pawn_frame = PanelContainer.new()
-	_victory_pawn_frame.custom_minimum_size = Vector2(frame_dim, frame_dim)
-	var frame_style: StyleBoxFlat = UIStyleTokens.make_panel_style(UIStyleTokens.DS_SURFACE, UIStyleTokens.DS_PRIMARY, 32, 2)
-	frame_style.content_margin_left = 6.0
-	frame_style.content_margin_right = 6.0
-	frame_style.content_margin_top = 6.0
-	frame_style.content_margin_bottom = 6.0
-	_victory_pawn_frame.add_theme_stylebox_override("panel", frame_style)
-	top_row.add_child(_victory_pawn_frame)
-
-	_victory_pawn_tex = TextureRect.new()
-	_victory_pawn_tex.custom_minimum_size = Vector2(frame_dim - 14.0, frame_dim - 14.0)
-	_victory_pawn_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_victory_pawn_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_victory_pawn_frame.add_child(_victory_pawn_tex)
-
-	var hdr_vb: VBoxContainer = VBoxContainer.new()
-	hdr_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_vb.add_theme_constant_override("separation", 2)
-	top_row.add_child(hdr_vb)
-
-	_victory_subtitle_label = Label.new()
-	_victory_subtitle_label.text = "FIM DE PELEIA • 1 RODADA"
-	_victory_subtitle_label.clip_text = true
-	if _bold_font != null:
-		_victory_subtitle_label.add_theme_font_override("font", _bold_font)
-	_victory_subtitle_label.add_theme_font_size_override("font_size", 11)
-	_victory_subtitle_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	hdr_vb.add_child(_victory_subtitle_label)
-
-	_victory_title_label = Label.new()
-	_victory_title_label.text = "Campeão"
-	_victory_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _bold_font != null:
-		_victory_title_label.add_theme_font_override("font", _bold_font)
-	_victory_title_label.add_theme_font_size_override("font_size", 24 if is_mobile else 26)
-	_victory_title_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	hdr_vb.add_child(_victory_title_label)
-
-	_victory_net_worth_label = Label.new()
-	_victory_net_worth_label.text = "P$ 0"
-	if _bold_font != null:
-		_victory_net_worth_label.add_theme_font_override("font", _bold_font)
-	_victory_net_worth_label.add_theme_font_size_override("font_size", 18 if is_mobile else 19)
-	_victory_net_worth_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	hdr_vb.add_child(_victory_net_worth_label)
-
-	_victory_pawn_name_label = Label.new()
-	_victory_pawn_name_label.text = "Cuia de Chimarrão"
-	_victory_pawn_name_label.clip_text = true
-	_victory_pawn_name_label.add_theme_font_size_override("font_size", 11)
-	_victory_pawn_name_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	hdr_vb.add_child(_victory_pawn_name_label)
-
-	_victory_podium_grid = GridContainer.new()
-	_victory_podium_grid.columns = 3
-	_victory_podium_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_podium_grid.add_theme_constant_override("h_separation", 8)
-	_victory_podium_grid.add_theme_constant_override("v_separation", 8)
-	podium_vb.add_child(_victory_podium_grid)
-
-	_victory_roles_box = VBoxContainer.new()
-	_victory_roles_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_victory_roles_box.add_theme_constant_override("separation", 5)
-	podium_vb.add_child(_victory_roles_box)
+	var refs: Dictionary = _victory_modal_ctrl.rebuild_card_for_profile(_victory_modal_ctx(is_mobile))
+	_apply_victory_modal_refs(refs)
 
 func _layout_victory_modal() -> void:
-	if _victory_overlay == null or _victory_shell == null:
-		return
-	var is_mobile: bool = _is_mobile_victory_ui()
-	if is_mobile != _victory_built_mobile or _victory_card == null:
-		_rebuild_victory_card_for_profile(is_mobile)
-		if not _last_victory_info.is_empty():
-			_populate_victory_modal_data(_last_victory_info)
-		return
-	var vp_size: Vector2 = _get_effective_viewport_size()
-	if vp_size.x < 320.0 or vp_size.y < 240.0:
-		vp_size = Vector2(540.0, 960.0) if is_mobile else Vector2(1920.0, 1080.0)
-	if is_mobile:
-		_victory_card.anchor_left = 0.0
-		_victory_card.anchor_right = 1.0
-		_victory_card.anchor_top = 0.0
-		_victory_card.anchor_bottom = 1.0
-		_victory_card.offset_left = 0.0
-		_victory_card.offset_right = 0.0
-		_victory_card.offset_top = 0.0
-		_victory_card.offset_bottom = 0.0
-		_victory_card.custom_minimum_size = vp_size
-		if _victory_graph != null:
-			_victory_graph.custom_minimum_size = Vector2(0.0, 320.0)
-	else:
-		var card_w: float = minf(1380.0, maxf(680.0, vp_size.x - 48.0))
-		var card_h: float = minf(820.0, maxf(500.0, vp_size.y - 48.0))
-		_victory_card.anchor_left = 0.5
-		_victory_card.anchor_right = 0.5
-		_victory_card.anchor_top = 0.5
-		_victory_card.anchor_bottom = 0.5
-		_victory_card.offset_left = -card_w * 0.5
-		_victory_card.offset_right = card_w * 0.5
-		_victory_card.offset_top = -card_h * 0.5
-		_victory_card.offset_bottom = card_h * 0.5
-		_victory_card.custom_minimum_size = Vector2(card_w, card_h)
-		if _victory_graph != null:
-			_victory_graph.custom_minimum_size = Vector2(0.0, clampf(card_h * 0.45, 290.0, 390.0))
+	_victory_modal_ctrl.layout_modal({
+		"victory_overlay": _victory_overlay,
+		"victory_shell": _victory_shell,
+		"victory_card": _victory_card,
+		"victory_graph": _victory_graph,
+		"victory_built_mobile": _victory_built_mobile,
+		"is_mobile": _is_mobile_victory_ui(),
+		"vp_size": _get_effective_viewport_size(),
+		"on_rebuild_and_populate": func(mobile_flag: bool) -> void:
+			_rebuild_victory_card_for_profile(mobile_flag)
+			if not _last_victory_info.is_empty():
+				_populate_victory_modal_data(_last_victory_info),
+	})
 
 func _add_victory_stat_row(k_text: String, v_text: String, v_color: Color = Color("#F2F7F4"), big: bool = false) -> void:
-	if _victory_stats_box == null:
-		return
-	var row: HBoxContainer = HBoxContainer.new()
-	var k_lbl: Label = Label.new()
-	k_lbl.text = k_text
-	k_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	k_lbl.add_theme_font_size_override("font_size", _fs(13.0))
-	k_lbl.add_theme_color_override("font_color", Color("#B7C9BE"))
-	row.add_child(k_lbl)
-
-	var v_lbl: Label = Label.new()
-	v_lbl.text = v_text
-	v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if _bold_font != null and big:
-		v_lbl.add_theme_font_override("font", _bold_font)
-	v_lbl.add_theme_font_size_override("font_size", _fs(16.0 if big else 13.0))
-	v_lbl.add_theme_color_override("font_color", v_color)
-	row.add_child(v_lbl)
-	_victory_stats_box.add_child(row)
+	_victory_modal_ctrl.add_stat_row({
+		"stats_box": _victory_stats_box,
+		"k_text": k_text,
+		"v_text": v_text,
+		"v_color": v_color,
+		"big": big,
+		"bold_font": _bold_font,
+		"fs_small": _fs(13.0),
+		"fs_big": _fs(16.0),
+	})
 
 func _dict_lookup_int_or_str(dict: Dictionary, key_int: int, default_val: Variant = 0) -> Variant:
 	if dict.has(key_int):
@@ -7002,74 +6547,7 @@ func _dict_lookup_int_or_str(dict: Dictionary, key_int: int, default_val: Varian
 	return default_val
 
 func _build_victory_rankings_list(info: Dictionary, analytics: Dictionary) -> Array[Dictionary]:
-	var is_team: bool = bool(analytics.get("is_team_mode", false)) or str(info.get("team_name", "")) != ""
-	var raw_players_meta: Variant = analytics.get("players_meta", [])
-	var players_meta: Array[Dictionary] = []
-	if raw_players_meta is Array:
-		for pm_v: Variant in (raw_players_meta as Array):
-			if pm_v is Dictionary:
-				players_meta.append(pm_v as Dictionary)
-
-	var rent_by_team: Dictionary[String, int] = {}
-	for pm: Dictionary in players_meta:
-		var t_name: String = str(pm.get("team_name", "")).strip_edges()
-		if t_name != "":
-			rent_by_team[t_name] = int(rent_by_team.get(t_name, 0)) + int(pm.get("rent_collected", 0))
-
-	var rows: Array[Dictionary] = []
-	var raw_tr: Variant = info.get("team_rankings", [])
-	if is_team and raw_tr is Array and not (raw_tr as Array).is_empty():
-		for tr_v: Variant in (raw_tr as Array):
-			if not (tr_v is Dictionary):
-				continue
-			var tr: Dictionary = tr_v as Dictionary
-			var tr_name: String = str(tr.get("team_name", "Equipe"))
-			rows.append({
-				"label": tr_name,
-				"net_worth": int(tr.get("net_worth", 0)),
-				"properties_count": int(tr.get("properties_count", 0)),
-				"rent_collected": int(rent_by_team.get(tr_name, 0)),
-				"alive": bool(tr.get("alive", true)),
-				"color_hex": str(tr.get("team_color_hex", "#D4A017"))
-			})
-		return rows
-
-	if not players_meta.is_empty():
-		var sorted_pm: Array[Dictionary] = players_meta.duplicate()
-		sorted_pm.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var a_b: bool = bool(a.get("bankrupt", false))
-			var b_b: bool = bool(b.get("bankrupt", false))
-			if a_b != b_b:
-				return not a_b
-			var a_nw: int = int(a.get("net_worth", 0))
-			var b_nw: int = int(b.get("net_worth", 0))
-			if a_nw != b_nw:
-				return a_nw > b_nw
-			return int(a.get("properties_count", 0)) > int(b.get("properties_count", 0))
-		)
-		for pm: Dictionary in sorted_pm:
-			rows.append({
-				"label": str(pm.get("name", "Estanceiro")),
-				"net_worth": int(pm.get("net_worth", 0)),
-				"properties_count": int(pm.get("properties_count", 0)),
-				"rent_collected": int(pm.get("rent_collected", 0)),
-				"alive": not bool(pm.get("bankrupt", false)),
-				"color_hex": str(pm.get("color_hex", "#D4A017"))
-			})
-		return rows
-
-	var fallback_name: String = str(info.get("name", "Campeão"))
-	if bool(info.get("is_bot", false)) and not fallback_name.ends_with("[BOT]"):
-		fallback_name = "%s [BOT]" % fallback_name
-	rows.append({
-		"label": ("Equipe %s" % str(info.get("team_name", ""))) if str(info.get("team_name", "")) != "" else fallback_name,
-		"net_worth": int(info.get("net_worth", info.get("money", 0))),
-		"properties_count": int(info.get("properties_count", 0)),
-		"rent_collected": 0,
-		"alive": true,
-		"color_hex": str(info.get("color_hex", "#D4A017"))
-	})
-	return rows
+	return _victory_modal_ctrl.build_rankings_list(info, analytics)
 
 func _build_causos_cards_data(analytics: Dictionary) -> Array[Dictionary]:
 	var causos: Dictionary = analytics.get("causos", {}) as Dictionary
@@ -7203,6 +6681,7 @@ func show_victory_modal(info: Dictionary) -> void:
 	_last_victory_info = info.duplicate(true)
 	var raw_analytics: Variant = info.get("analytics", {})
 	_last_victory_analytics = (raw_analytics as Dictionary).duplicate(true) if raw_analytics is Dictionary else {}
+	_victory_modal_ctrl.open_victory(_last_victory_info)
 
 	var is_mobile: bool = _is_mobile_victory_ui()
 	if is_mobile != _victory_built_mobile or _victory_card == null:
@@ -7702,6 +7181,7 @@ func export_victory_poster_png() -> String:
 	return out_path
 
 func hide_victory_modal() -> void:
+	_victory_modal_ctrl.close_victory()
 	if _victory_overlay != null:
 		_victory_overlay.visible = false
 	if _victory_toast_panel != null:
