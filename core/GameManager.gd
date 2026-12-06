@@ -3162,17 +3162,21 @@ func _can_buy_current_tile() -> bool:
 func _can_pay_bail() -> bool:
 	if not _match_active or _is_animating or players.is_empty():
 		return false
-	if current_state != TurnState.WAITING_ROLL and current_state != TurnState.MANAGEMENT:
-		return false
 	var player: Dictionary = players[current_player_index]
-	if bool(player.get("bankrupt", false)) or not bool(player.get("in_jail", false)):
+	if bool(player.get("bankrupt", false)):
 		return false
 	# Regra clássica do Xadrez: bloqueia fiança antes da 1ª tentativa nos dados (jail_turns == 0);
 	# libera pagamento opcional após tentativa (jail_turns >= 1) e torna obrigatório após 3ª falha.
-	if int(player.get("jail_turns", 0)) < 1:
-		return false
-	var bail: int = int(board_config.get("bail_cost", 50))
-	return int(player["money"]) >= bail
+	var bail: int = int(board_config.get("bail_cost", TurnFlowServiceClass.JAIL_BAIL_COST))
+	return _turn_flow_service.can_pay_jail_bail(
+		int(player["money"]),
+		bool(player.get("in_jail", false)),
+		current_state,
+		TurnState.WAITING_ROLL,
+		TurnState.MANAGEMENT,
+		int(player.get("jail_turns", 0)),
+		bail
+	)
 
 func _can_use_jail_free_card() -> bool:
 	if not _match_active or _is_animating or players.is_empty() or current_state != TurnState.WAITING_ROLL:
@@ -4302,7 +4306,7 @@ func pay_bail() -> void:
 	if not _can_pay_bail():
 		return
 	var player: Dictionary = players[current_player_index]
-	var bail: int = int(board_config.get("bail_cost", 50))
+	var bail: int = int(board_config.get("bail_cost", TurnFlowServiceClass.JAIL_BAIL_COST))
 	_adjust_player_money(player, -bail)
 	player["in_jail"] = false
 	player["jail_turns"] = 0
@@ -4394,7 +4398,7 @@ func roll_dice() -> void:
 		else:
 			player["jail_turns"] = int(player.get("jail_turns", 0)) + 1
 			if int(player["jail_turns"]) >= 3:
-				var bail: int = int(board_config.get("bail_cost", 50))
+				var bail: int = int(board_config.get("bail_cost", TurnFlowServiceClass.JAIL_BAIL_COST))
 				_adjust_player_money(player, -bail)
 				player["in_jail"] = false
 				player["jail_turns"] = 0
@@ -4428,17 +4432,16 @@ func roll_dice() -> void:
 			call_deferred("_maybe_start_bot_turn")
 		return
 
-	if is_double:
-		doubles_count += 1
-		if doubles_count == 3:
-			_log_both("Capaz! Três duplas seguidas! %s foi pro Xadrez!" % str(player["name"]))
-			send_to_jail(player)
-			_is_animating = false
-			_sync_hud()
-			return
+	var roll_eval: Dictionary = _turn_flow_service.evaluate_dice_roll(d1, d2, doubles_count)
+	doubles_count = int(roll_eval["doubles_count"])
+	if bool(roll_eval["send_to_jail"]):
+		_log_both("Capaz! Três duplas seguidas! %s foi pro Xadrez!" % str(player["name"]))
+		send_to_jail(player)
+		_is_animating = false
+		_sync_hud()
+		return
+	if bool(roll_eval["is_double"]):
 		_has_extra_roll = true
-	else:
-		doubles_count = 0
 
 	await move_player(player, total, true, total)
 	if session_token != _match_session_token or not _match_active:
@@ -4469,7 +4472,9 @@ func move_player(player: Dictionary, steps: int, allow_pass_go: bool = true, dic
 	current_state = TurnState.MOVING
 	var old_pos: int = int(player["position"])
 	var size: int = tiles.size()
-	var new_pos: int = posmod(old_pos + steps, size)
+	var pos_result: Dictionary = _turn_flow_service.compute_next_position(old_pos, steps, size)
+	var new_pos: int = int(pos_result["new_position"])
+	var passed_go: bool = bool(pos_result["passed_go"])
 
 	player["position"] = new_pos
 	if _is_network_host():
@@ -4484,7 +4489,7 @@ func move_player(player: Dictionary, steps: int, allow_pass_go: bool = true, dic
 		if not move_ok or session_token != _match_session_token or not _match_active:
 			return
 
-	if allow_pass_go and steps > 0 and (old_pos + steps) >= size:
+	if allow_pass_go and passed_go:
 		var bonus: int = _get_effective_pass_go_bonus()
 		if bonus == 0 and is_fim_de_safra_active():
 			_log_both("Fim de Safra ativo: bônus do Galpão Central suspenso.")
@@ -5435,12 +5440,7 @@ func _advance_turn_after_bankruptcy(finished_player_id: int) -> void:
 	if _check_dynamic_victory_conditions():
 		return
 
-	var total_p: int = players.size()
-	for _step: int in range(total_p):
-		current_player_index = (current_player_index + 1) % total_p
-		var candidate: Dictionary = players[current_player_index]
-		if not bool(candidate.get("bankrupt", false)):
-			break
+	current_player_index = _turn_flow_service.find_next_alive_player_index(players, current_player_index)
 
 	var next_p: Dictionary = players[current_player_index]
 	if int(next_p.get("money", 0)) < 0 and not bool(next_p.get("bankrupt", false)):
