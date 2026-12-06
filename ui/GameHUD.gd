@@ -623,7 +623,7 @@ func _is_mobile_ping_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
 
 func _is_mobile_deed_ui() -> bool:
-	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
+	return _deed_modal_ctrl.is_mobile_layout(get_tree()) or _is_touch_mode
 
 func _is_mobile_victory_ui() -> bool:
 	return PlatformProfileAdapter.resolve_is_mobile(get_tree()) or _is_touch_mode
@@ -3580,700 +3580,125 @@ func _apply_modal_drag_offset(card: PanelContainer) -> void:
 
 # 1. Modal de Inspeção & Gestão Direta da Carta do Lote (Bottom Sheet Android / Painel Lateral Desktop)
 func _make_deed_kpi_card(title_text: String) -> Dictionary:
-	var card: PanelContainer = PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var kpi_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_CONTAINER, UIStyleTokens.DS_OUTLINE, 8, 1)
-	kpi_sb.content_margin_left = 10.0
-	kpi_sb.content_margin_right = 10.0
-	kpi_sb.content_margin_top = 8.0
-	kpi_sb.content_margin_bottom = 8.0
-	card.add_theme_stylebox_override("panel", kpi_sb)
+	return _deed_modal_ctrl.make_kpi_card(title_text, _build_deed_ctx())
 
-	var vb: VBoxContainer = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
-	card.add_child(vb)
+func _build_deed_ctx() -> Dictionary:
+	return {
+		"create_backdrop": _create_modal_backdrop,
+		"make_panel_style": _make_panel_style,
+		"apply_button_theme": _apply_button_theme,
+		"fs": _fs,
+		"bh": _bh,
+		"bold_font": _bold_font,
+		"is_touch_mode": _is_touch_mode,
+		"is_mobile": _is_mobile_deed_ui(),
+		"tree": get_tree(),
+		"vp_size": _get_effective_viewport_size(),
+		"has_sim_levels": not _deed_sim_levels.is_empty(),
+		"sim_selected_level": _deed_sim_selected_level,
+		"on_close": hide_deed_modal,
+		"on_layout": _layout_deed_modal,
+		"on_sim_selected": _select_deed_sim_level,
+		"on_sell": _on_deed_sell_pressed,
+		"on_cart": _on_deed_cart_pressed,
+		"on_auction": _on_deed_auction_pressed,
+		"on_ping": _emit_tactical_ping,
+		"on_primary": _trigger_deed_primary_action,
+		"on_mortgage": _on_deed_mortgage_pressed,
+		"on_trade": _trigger_deed_trade_action,
+		"on_refresh_ping_ui": _refresh_tactical_ping_panel_ui,
+	}
 
-	var t_lbl: Label = Label.new()
-	t_lbl.text = title_text
-	t_lbl.add_theme_font_size_override("font_size", _fs(11.0))
-	t_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	vb.add_child(t_lbl)
+func _on_deed_sell_pressed() -> void:
+	if _deed_open_tile_idx < 0:
+		return
+	var orig_lbl: String = _deed_sell_btn.text
+	if orig_lbl != "Confirmar demolição?":
+		_request_deed_confirm_action("sell", _deed_sell_btn, "Confirmar demolição?")
+		return
+	_deed_pending_confirm_action = ""
+	sell_building_pressed.emit(_deed_open_tile_idx)
 
-	var v_lbl: Label = Label.new()
-	v_lbl.text = "—"
-	if _bold_font != null:
-		v_lbl.add_theme_font_override("font", _bold_font)
-	v_lbl.add_theme_font_size_override("font_size", _fs(15.0))
-	v_lbl.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	vb.add_child(v_lbl)
+func _on_deed_cart_pressed() -> void:
+	var fg: String = _deed_cart_group
+	hide_deed_modal()
+	show_construction_cart_modal(fg)
 
-	return { "card": card, "title": t_lbl, "value": v_lbl }
+func _on_deed_auction_pressed() -> void:
+	var auc_idx: int = _deed_open_tile_idx
+	if auc_idx < 0:
+		return
+	if _deed_auction_btn.text != "Confirmar leilão?":
+		_request_deed_confirm_action("auction", _deed_auction_btn, "Confirmar leilão?")
+		return
+	_deed_pending_confirm_action = ""
+	auction_owned_requested.emit(auc_idx)
+
+func _on_deed_mortgage_pressed() -> void:
+	if _deed_open_tile_idx < 0:
+		return
+	if not _deed_sim_is_mortgaged and _deed_mortgage_btn.text != "Confirmar hipoteca?":
+		_request_deed_confirm_action("mortgage", _deed_mortgage_btn, "Confirmar hipoteca?")
+		return
+	_deed_pending_confirm_action = ""
+	mortgage_pressed.emit(_deed_open_tile_idx)
 
 func _build_deed_modal() -> void:
-	_deed_overlay = _create_modal_backdrop(hide_deed_modal)
-	if _deed_overlay.get_child_count() > 0 and _deed_overlay.get_child(0) is ColorRect:
-		(_deed_overlay.get_child(0) as ColorRect).color = Color(0.02, 0.04, 0.03, 0.45)
-	_deed_overlay.resized.connect(_layout_deed_modal)
-	_deed_mortgage_hatch_tex = UIStyleTokens.create_mortgage_hatch_texture(8)
-
-	_deed_card = PanelContainer.new()
-	_deed_card.clip_contents = true
-	_deed_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_deed_card_style = _make_panel_style(UIStyleTokens.DS_SURFACE_DIM, UIStyleTokens.DS_PRIMARY, 0, 2)
-	_deed_card_style.content_margin_left = 0.0
-	_deed_card_style.content_margin_right = 0.0
-	_deed_card_style.content_margin_top = 0.0
-	_deed_card_style.content_margin_bottom = 0.0
-	_deed_card.add_theme_stylebox_override("panel", _deed_card_style)
-	_deed_overlay.add_child(_deed_card)
-
-	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	card_vbox.add_theme_constant_override("separation", 0)
-	_deed_card.add_child(card_vbox)
-
-	# Alça centralizada visível apenas no Bottom Sheet mobile (56x6px)
-	_deed_drag_pill_row = HBoxContainer.new()
-	_deed_drag_pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_deed_drag_pill_row.custom_minimum_size = Vector2(0.0, 22.0)
-	_deed_drag_pill_row.visible = false
-	card_vbox.add_child(_deed_drag_pill_row)
-
-	var drag_pill: PanelContainer = PanelContainer.new()
-	drag_pill.custom_minimum_size = Vector2(56.0, 6.0)
-	drag_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	drag_pill.add_theme_stylebox_override("panel", _make_panel_style(UIStyleTokens.DS_OUTLINE_VARIANT, UIStyleTokens.DS_OUTLINE_VARIANT, 3, 0))
-	_deed_drag_pill_row.add_child(drag_pill)
-
-	# Faixa de grupo de cor + título (mobile) + botão fechar
-	_deed_banner = PanelContainer.new()
-	_deed_banner.clip_contents = true
-	_deed_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var banner_style: StyleBoxFlat = StyleBoxFlat.new()
-	banner_style.bg_color = Color("#2D6A4F")
-	banner_style.set_content_margin_all(0.0)
-	_deed_banner.add_theme_stylebox_override("panel", banner_style)
-	card_vbox.add_child(_deed_banner)
-
-	_deed_banner_hatch_rect = TextureRect.new()
-	_deed_banner_hatch_rect.texture = _deed_mortgage_hatch_tex
-	_deed_banner_hatch_rect.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	_deed_banner_hatch_rect.stretch_mode = TextureRect.STRETCH_TILE
-	_deed_banner_hatch_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_deed_banner_hatch_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_deed_banner_hatch_rect.visible = false
-	_deed_banner.add_child(_deed_banner_hatch_rect)
-
-	var b_margin: MarginContainer = MarginContainer.new()
-	b_margin.add_theme_constant_override("margin_left", 16)
-	b_margin.add_theme_constant_override("margin_right", 16)
-	b_margin.add_theme_constant_override("margin_top", 6)
-	b_margin.add_theme_constant_override("margin_bottom", 6)
-	_deed_banner.add_child(b_margin)
-
-	var b_hbox: HBoxContainer = HBoxContainer.new()
-	b_hbox.add_theme_constant_override("separation", 10)
-	b_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	b_margin.add_child(b_hbox)
-
-	var b_left_vbox: VBoxContainer = VBoxContainer.new()
-	b_left_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_left_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b_left_vbox.add_theme_constant_override("separation", 2)
-	b_hbox.add_child(b_left_vbox)
-
-	_deed_group_label = Label.new()
-	_deed_group_label.text = "ESCRITURA"
-	_deed_group_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _bold_font != null:
-		_deed_group_label.add_theme_font_override("font", _bold_font)
-	_deed_group_label.add_theme_font_size_override("font_size", _fs(11.5))
-	b_left_vbox.add_child(_deed_group_label)
-
-	_deed_banner_title_label = Label.new()
-	_deed_banner_title_label.text = "Propriedade"
-	_deed_banner_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _bold_font != null:
-		_deed_banner_title_label.add_theme_font_override("font", _bold_font)
-	_deed_banner_title_label.add_theme_font_size_override("font_size", _fs(18.0))
-	b_left_vbox.add_child(_deed_banner_title_label)
-
-	_deed_close_top_btn = Button.new()
-	_deed_close_top_btn.text = "Voltar" if _is_touch_mode else "[ESC]"
-	_deed_close_top_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_deed_close_top_btn.pressed.connect(hide_deed_modal)
-	b_hbox.add_child(_deed_close_top_btn)
-
-	# Faixa diagonal hachurada de Hipoteca (visível quando hipotecada)
-	_deed_mortgage_banner = PanelContainer.new()
-	_deed_mortgage_banner.visible = false
-	_deed_mortgage_banner.clip_contents = true
-	_deed_mortgage_banner.custom_minimum_size = Vector2(0.0, 30.0)
-	var mb_style: StyleBoxFlat = StyleBoxFlat.new()
-	mb_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-	mb_style.set_content_margin_all(0.0)
-	_deed_mortgage_banner.add_theme_stylebox_override("panel", mb_style)
-	card_vbox.add_child(_deed_mortgage_banner)
-
-	_deed_mortgage_hatch_rect = TextureRect.new()
-	_deed_mortgage_hatch_rect.texture = _deed_mortgage_hatch_tex
-	_deed_mortgage_hatch_rect.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	_deed_mortgage_hatch_rect.stretch_mode = TextureRect.STRETCH_TILE
-	_deed_mortgage_hatch_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_deed_mortgage_hatch_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_deed_mortgage_banner.add_child(_deed_mortgage_hatch_rect)
-
-	var mb_center: CenterContainer = CenterContainer.new()
-	mb_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_deed_mortgage_banner.add_child(mb_center)
-
-	_deed_mortgage_banner_label = Label.new()
-	_deed_mortgage_banner_label.text = "HIPOTECADA • SEM ALUGUEL"
-	_deed_mortgage_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if _bold_font != null:
-		_deed_mortgage_banner_label.add_theme_font_override("font", _bold_font)
-	_deed_mortgage_banner_label.add_theme_font_size_override("font_size", _fs(12.0))
-	_deed_mortgage_banner_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	_deed_mortgage_banner_label.add_theme_color_override("font_outline_color", Color(UIStyleTokens.DS_SURFACE_DIM))
-	_deed_mortgage_banner_label.add_theme_constant_override("outline_size", 4)
-	mb_center.add_child(_deed_mortgage_banner_label)
-
-	# Cabeçalho Desktop: título + proprietário + arte do lote à direita
-	var hdr_info_margin: MarginContainer = MarginContainer.new()
-	hdr_info_margin.add_theme_constant_override("margin_left", 20)
-	hdr_info_margin.add_theme_constant_override("margin_right", 20)
-	hdr_info_margin.add_theme_constant_override("margin_top", 12)
-	hdr_info_margin.add_theme_constant_override("margin_bottom", 10)
-	card_vbox.add_child(hdr_info_margin)
-
-	_deed_header_info_row = HBoxContainer.new()
-	_deed_header_info_row.add_theme_constant_override("separation", 12)
-	hdr_info_margin.add_child(_deed_header_info_row)
-	hdr_info_margin.set_meta("is_deed_header_info_wrap", true)
-
-	var hdr_left: VBoxContainer = VBoxContainer.new()
-	hdr_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hdr_left.add_theme_constant_override("separation", 3)
-	_deed_header_info_row.add_child(hdr_left)
-
-	_deed_title_label = Label.new()
-	_deed_title_label.text = "Propriedade"
-	_deed_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _bold_font != null:
-		_deed_title_label.add_theme_font_override("font", _bold_font)
-	_deed_title_label.add_theme_font_size_override("font_size", _fs(22.0))
-	_deed_title_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	hdr_left.add_child(_deed_title_label)
-
-	_deed_owner_header_label = Label.new()
-	_deed_owner_header_label.text = "Disponível (Banco)"
-	_deed_owner_header_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_deed_owner_header_label.add_theme_font_size_override("font_size", _fs(12.5))
-	_deed_owner_header_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	hdr_left.add_child(_deed_owner_header_label)
-
-	_deed_readonly_badge = PanelContainer.new()
-	_deed_readonly_badge.visible = false
-	_deed_readonly_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var ro_style: StyleBoxFlat = _make_panel_style("#162A42", "#D4A017", 6, 1)
-	ro_style.content_margin_left = 8.0
-	ro_style.content_margin_right = 8.0
-	ro_style.content_margin_top = 2.0
-	ro_style.content_margin_bottom = 2.0
-	_deed_readonly_badge.add_theme_stylebox_override("panel", ro_style)
-	hdr_left.add_child(_deed_readonly_badge)
-
-	var ro_lbl: Label = Label.new()
-	ro_lbl.text = "Somente Leitura • Consulta"
-	if _bold_font != null:
-		ro_lbl.add_theme_font_override("font", _bold_font)
-	ro_lbl.add_theme_font_size_override("font_size", _fs(11.0))
-	ro_lbl.add_theme_color_override("font_color", Color("#F5D06F"))
-	_deed_readonly_badge.add_child(ro_lbl)
-
-	_deed_header_art_frame = PanelContainer.new()
-	_deed_header_art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_deed_header_art_frame.add_theme_stylebox_override("panel", _make_panel_style("#101814", UIStyleTokens.DS_PRIMARY, 8, 1))
-	_deed_header_info_row.add_child(_deed_header_art_frame)
-
-	_deed_header_art = TextureRect.new()
-	_deed_header_art.custom_minimum_size = Vector2(54.0, 54.0)
-	_deed_header_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_deed_header_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_deed_header_art_frame.add_child(_deed_header_art)
-
-	# Barra fixa de 3 KPIs (sem rolagem)
-	var kpi_margin: MarginContainer = MarginContainer.new()
-	kpi_margin.add_theme_constant_override("margin_left", 16)
-	kpi_margin.add_theme_constant_override("margin_right", 16)
-	kpi_margin.add_theme_constant_override("margin_top", 8)
-	kpi_margin.add_theme_constant_override("margin_bottom", 8)
-	card_vbox.add_child(kpi_margin)
-
-	_deed_kpi_row = HBoxContainer.new()
-	_deed_kpi_row.add_theme_constant_override("separation", 8)
-	_deed_kpi_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	kpi_margin.add_child(_deed_kpi_row)
-
-	var kpi_price: Dictionary = _make_deed_kpi_card("Preço Base")
-	_deed_kpi_price_val = kpi_price["value"] as Label
-	_deed_kpi_row.add_child(kpi_price["card"] as PanelContainer)
-
-	var kpi_rent: Dictionary = _make_deed_kpi_card("Aluguel")
-	_deed_kpi_rent_title = kpi_rent["title"] as Label
-	_deed_kpi_rent_val = kpi_rent["value"] as Label
-	_deed_kpi_rent_val.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	_deed_kpi_row.add_child(kpi_rent["card"] as PanelContainer)
-
-	var kpi_group: Dictionary = _make_deed_kpi_card("Grupo")
-	_deed_kpi_group_val = kpi_group["value"] as Label
-	_deed_kpi_row.add_child(kpi_group["card"] as PanelContainer)
-
-	# Simulador de Rentabilidade de 6 degraus (PROPERTY)
-	var sim_margin: MarginContainer = MarginContainer.new()
-	sim_margin.add_theme_constant_override("margin_left", 16)
-	sim_margin.add_theme_constant_override("margin_right", 16)
-	sim_margin.add_theme_constant_override("margin_top", 2)
-	sim_margin.add_theme_constant_override("margin_bottom", 8)
-	card_vbox.add_child(sim_margin)
-
-	_deed_sim_container = VBoxContainer.new()
-	_deed_sim_container.add_theme_constant_override("separation", 8)
-	_deed_sim_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sim_margin.add_child(_deed_sim_container)
-
-	_deed_sim_header_row = HBoxContainer.new()
-	_deed_sim_header_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_sim_container.add_child(_deed_sim_header_row)
-
-	var sim_title: Label = Label.new()
-	sim_title.text = "Simulador de Rentabilidade"
-	sim_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if _bold_font != null:
-		sim_title.add_theme_font_override("font", _bold_font)
-	sim_title.add_theme_font_size_override("font_size", _fs(16.0))
-	sim_title.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	_deed_sim_header_row.add_child(sim_title)
-
-	var sim_badge: Label = Label.new()
-	sim_badge.text = "6 Níveis"
-	if _bold_font != null:
-		sim_badge.add_theme_font_override("font", _bold_font)
-	sim_badge.add_theme_font_size_override("font_size", _fs(12.0))
-	sim_badge.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	_deed_sim_header_row.add_child(sim_badge)
-
-	_deed_sim_grid = GridContainer.new()
-	_deed_sim_grid.columns = 6
-	_deed_sim_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_sim_grid.add_theme_constant_override("h_separation", 8)
-	_deed_sim_grid.add_theme_constant_override("v_separation", 6)
-	_deed_sim_container.add_child(_deed_sim_grid)
-
-	_deed_sim_buttons.clear()
-	var tier_labels: Array[String] = ["Base", "1", "2", "3", "4", "Estância"]
-	for tier_idx: int in range(tier_labels.size()):
-		var tier_btn: Button = Button.new()
-		tier_btn.text = tier_labels[tier_idx]
-		tier_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tier_btn.clip_text = false
-		var captured_lvl: int = tier_idx
-		tier_btn.pressed.connect(func() -> void: _select_deed_sim_level(captured_lvl))
-		_deed_sim_grid.add_child(tier_btn)
-		_deed_sim_buttons.append(tier_btn)
-
-	_deed_sim_info_box = PanelContainer.new()
-	_deed_sim_info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sim_box_sb: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE_LOW, UIStyleTokens.DS_OUTLINE, 8, 1)
-	sim_box_sb.content_margin_left = 12.0
-	sim_box_sb.content_margin_right = 12.0
-	sim_box_sb.content_margin_top = 8.0
-	sim_box_sb.content_margin_bottom = 8.0
-	_deed_sim_info_box.add_theme_stylebox_override("panel", sim_box_sb)
-	_deed_sim_container.add_child(_deed_sim_info_box)
-
-	var sim_info_vb: VBoxContainer = VBoxContainer.new()
-	sim_info_vb.add_theme_constant_override("separation", 4)
-	_deed_sim_info_box.add_child(sim_info_vb)
-
-	_deed_sim_rent_label = Label.new()
-	_deed_sim_rent_label.text = "Aluguel Simulado: P$ 0 (+P$ 0)"
-	_deed_sim_rent_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _bold_font != null:
-		_deed_sim_rent_label.add_theme_font_override("font", _bold_font)
-	_deed_sim_rent_label.add_theme_font_size_override("font_size", _fs(14.5))
-	_deed_sim_rent_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_PRIMARY))
-	sim_info_vb.add_child(_deed_sim_rent_label)
-
-	var sim_sub_row: HBoxContainer = HBoxContainer.new()
-	sim_sub_row.add_theme_constant_override("separation", 8)
-	sim_sub_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sim_info_vb.add_child(sim_sub_row)
-
-	_deed_sim_cost_label = Label.new()
-	_deed_sim_cost_label.text = "Custo Estimado: P$ 0*"
-	_deed_sim_cost_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_sim_cost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_deed_sim_cost_label.add_theme_font_size_override("font_size", _fs(12.0))
-	_deed_sim_cost_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	sim_sub_row.add_child(_deed_sim_cost_label)
-
-	_deed_sim_roi_label = Label.new()
-	_deed_sim_roi_label.text = "Retorno: —"
-	_deed_sim_roi_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if _bold_font != null:
-		_deed_sim_roi_label.add_theme_font_override("font", _bold_font)
-	_deed_sim_roi_label.add_theme_font_size_override("font_size", _fs(12.0))
-	_deed_sim_roi_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE))
-	sim_sub_row.add_child(_deed_sim_roi_label)
-
-	_deed_sim_note_label = Label.new()
-	_deed_sim_note_label.text = "*Indica regra de construção uniforme no grupo."
-	_deed_sim_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_deed_sim_note_label.add_theme_font_size_override("font_size", _fs(11.0))
-	_deed_sim_note_label.add_theme_color_override("font_color", Color(UIStyleTokens.DS_ON_SURFACE_VARIANT))
-	sim_info_vb.add_child(_deed_sim_note_label)
-
-	# Área rolável para arte, detalhes, Fim de Safra, lotes irmãos, ações secundárias e Pings Táticos
-	_deed_scroll = ScrollContainer.new()
-	_deed_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_deed_scroll.custom_minimum_size = Vector2(0.0, 72.0)
-	_deed_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_deed_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	UIStyleTokens.configure_touch_scroll(_deed_scroll)
-	card_vbox.add_child(_deed_scroll)
-
-	var scroll_margin: MarginContainer = MarginContainer.new()
-	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_margin.add_theme_constant_override("margin_left", 16)
-	scroll_margin.add_theme_constant_override("margin_right", 16)
-	scroll_margin.add_theme_constant_override("margin_top", 6)
-	scroll_margin.add_theme_constant_override("margin_bottom", 10)
-	_deed_scroll.add_child(scroll_margin)
-
-	_deed_body_box = VBoxContainer.new()
-	_deed_body_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deeds_spacing_init(_deed_body_box, 8)
-	scroll_margin.add_child(_deed_body_box)
-
-	_deed_details_box = VBoxContainer.new()
-	_deed_details_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deeds_spacing_init(_deed_details_box, 6)
-	_deed_body_box.add_child(_deed_details_box)
-
-	var sec_act_h: float = maxf(_bh(40.0), 48.0) if _is_mobile_deed_ui() else _bh(38.0)
-	var sec_act_fs: int = _fs(12.5)
-
-	_deed_secondary_actions_grid = GridContainer.new()
-	_deed_secondary_actions_grid.columns = 2
-	_deed_secondary_actions_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_secondary_actions_grid.add_theme_constant_override("h_separation", 8)
-	_deed_secondary_actions_grid.add_theme_constant_override("v_separation", 8)
-	_deed_secondary_actions_grid.visible = false
-	_deed_body_box.add_child(_deed_secondary_actions_grid)
-
-	_deed_sell_btn = Button.new()
-	_deed_sell_btn.text = "-Casa"
-	_deed_sell_btn.visible = false
-	_deed_sell_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_sell_btn, "#3D2724", "#553631", "#2B1B19", "#C46E5F", Color.WHITE, false, sec_act_h, sec_act_fs, 8.0, true)
-	_deed_sell_btn.pressed.connect(func() -> void:
-		if _deed_open_tile_idx < 0:
-			return
-		var orig_lbl: String = _deed_sell_btn.text
-		if orig_lbl != "Confirmar demolição?":
-			_request_deed_confirm_action("sell", _deed_sell_btn, "Confirmar demolição?")
-			return
-		_deed_pending_confirm_action = ""
-		sell_building_pressed.emit(_deed_open_tile_idx)
-	)
-	_deed_secondary_actions_grid.add_child(_deed_sell_btn)
-
-	_deed_cart_btn = Button.new()
-	_deed_cart_btn.text = "Carrinho de Obras"
-	_deed_cart_btn.visible = false
-	_deed_cart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_cart_btn, "#1B3F31", "#265945", "#132E24", "#7BF1A8", Color("#E4FFF2"), true, sec_act_h, sec_act_fs, 8.0, true)
-	_deed_cart_btn.pressed.connect(func() -> void:
-		var fg: String = _deed_cart_group
-		hide_deed_modal()
-		show_construction_cart_modal(fg)
-	)
-	_deed_secondary_actions_grid.add_child(_deed_cart_btn)
-
-	_deed_auction_btn = Button.new()
-	_deed_auction_btn.text = "Leiloar Lote"
-	_deed_auction_btn.visible = false
-	_deed_auction_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_theme(_deed_auction_btn, "#3C2D16", "#543F1F", "#2B2010", "#F5CA5C", Color("#FFF3C4"), false, sec_act_h, sec_act_fs, 8.0, true)
-	_deed_auction_btn.pressed.connect(func() -> void:
-		var auc_idx: int = _deed_open_tile_idx
-		if auc_idx < 0:
-			return
-		if _deed_auction_btn.text != "Confirmar leilão?":
-			_request_deed_confirm_action("auction", _deed_auction_btn, "Confirmar leilão?")
-			return
-		_deed_pending_confirm_action = ""
-		auction_owned_requested.emit(auc_idx)
-	)
-	_deed_secondary_actions_grid.add_child(_deed_auction_btn)
-
-	_tactical_ping_panel = PanelContainer.new()
-	_tactical_ping_panel.visible = false
-	_tactical_ping_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var ping_panel_style: StyleBoxFlat = _make_panel_style(UIStyleTokens.DS_SURFACE, UIStyleTokens.DS_PRIMARY, 10, 2)
-	ping_panel_style.content_margin_left = 10.0
-	ping_panel_style.content_margin_right = 10.0
-	ping_panel_style.content_margin_top = 8.0
-	ping_panel_style.content_margin_bottom = 8.0
-	_tactical_ping_panel.add_theme_stylebox_override("panel", ping_panel_style)
-	_deed_body_box.add_child(_tactical_ping_panel)
-
-	var ping_vbox: VBoxContainer = VBoxContainer.new()
-	ping_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ping_vbox.add_theme_constant_override("separation", 6)
-	_tactical_ping_panel.add_child(ping_vbox)
-
-	_tactical_ping_title_label = Label.new()
-	_tactical_ping_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tactical_ping_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if _bold_font != null:
-		_tactical_ping_title_label.add_theme_font_override("font", _bold_font)
-	_tactical_ping_title_label.add_theme_font_size_override("font_size", _fs(11.5))
-	_tactical_ping_title_label.add_theme_color_override("font_color", Color("#F3C969"))
-	ping_vbox.add_child(_tactical_ping_title_label)
-
-	var ping_grid: GridContainer = GridContainer.new()
-	ping_grid.columns = 2
-	ping_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ping_grid.add_theme_constant_override("h_separation", 8)
-	ping_grid.add_theme_constant_override("v_separation", 8)
-	ping_vbox.add_child(ping_grid)
-
-	_tactical_ping_buttons.clear()
-	var ping_specs: Array[Dictionary] = [
-		{"id": "block", "bg": "#8A1C14", "hover": "#A6261C", "pressed": "#6E150F", "border": "#D4A017", "fg": Color("#FFF5F2"), "primary": true},
-		{"id": "buy", "bg": "#1B3B2A", "hover": "#255039", "pressed": "#142B1F", "border": "#D4A017", "fg": Color("#FFEAA3"), "primary": false},
-		{"id": "save", "bg": "#1A1412", "hover": "#2B211E", "pressed": "#120E0D", "border": "#52B788", "fg": Color("#D8FFE8"), "primary": false},
-		{"id": "focus", "bg": "#241E14", "hover": "#362D1E", "pressed": "#1A160F", "border": "#D4A017", "fg": Color("#FFF3C4"), "primary": false}
-	]
-	for spec: Dictionary in ping_specs:
-		var p_id: String = str(spec["id"])
-		var p_btn: Button = Button.new()
-		p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		p_btn.set_meta("ping_spec", spec)
-		p_btn.pressed.connect(func() -> void: _emit_tactical_ping(p_id))
-		ping_grid.add_child(p_btn)
-		_tactical_ping_buttons[p_id] = p_btn
-
-	# Barra de Ação Fixa (Zona do Polegar no Mobile / Dock Inferior com Atalhos no Desktop)
-	_deed_footer_panel = PanelContainer.new()
-	_deed_footer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var footer_sb: StyleBoxFlat = StyleBoxFlat.new()
-	footer_sb.bg_color = Color(UIStyleTokens.DS_SURFACE_CONTAINER)
-	footer_sb.border_color = Color(UIStyleTokens.DS_OUTLINE)
-	footer_sb.border_width_top = 1
-	footer_sb.content_margin_left = 16.0
-	footer_sb.content_margin_right = 16.0
-	footer_sb.content_margin_top = 12.0
-	footer_sb.content_margin_bottom = 12.0
-	_deed_footer_panel.add_theme_stylebox_override("panel", footer_sb)
-	card_vbox.add_child(_deed_footer_panel)
-
-	_deed_footer_vbox = VBoxContainer.new()
-	_deed_footer_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_footer_vbox.add_theme_constant_override("separation", 12)
-	_deed_footer_panel.add_child(_deed_footer_vbox)
-
-	_deed_footer_top_row = HBoxContainer.new()
-	_deed_footer_top_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_footer_top_row.add_theme_constant_override("separation", 12)
-	_deed_footer_vbox.add_child(_deed_footer_top_row)
-
-	_deed_footer_sub_row = HBoxContainer.new()
-	_deed_footer_sub_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_footer_sub_row.add_theme_constant_override("separation", 12)
-	_deed_footer_vbox.add_child(_deed_footer_sub_row)
-
-	_deed_primary_btn = Button.new()
-	_deed_primary_btn.text = "Construir"
-	_deed_primary_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_primary_btn.pressed.connect(_trigger_deed_primary_action)
-	_deed_footer_top_row.add_child(_deed_primary_btn)
-
-	_deed_mortgage_btn = Button.new()
-	_deed_mortgage_btn.text = "Hipotecar"
-	_deed_mortgage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_mortgage_btn.pressed.connect(func() -> void:
-		if _deed_open_tile_idx < 0:
-			return
-		if not _deed_sim_is_mortgaged and _deed_mortgage_btn.text != "Confirmar hipoteca?":
-			_request_deed_confirm_action("mortgage", _deed_mortgage_btn, "Confirmar hipoteca?")
-			return
-		_deed_pending_confirm_action = ""
-		mortgage_pressed.emit(_deed_open_tile_idx)
-	)
-	_deed_footer_sub_row.add_child(_deed_mortgage_btn)
-
-	_deed_trade_action_btn = Button.new()
-	_deed_trade_action_btn.text = "Trocar"
-	_deed_trade_action_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deed_trade_action_btn.pressed.connect(_trigger_deed_trade_action)
-	_deed_footer_sub_row.add_child(_deed_trade_action_btn)
-
-	_refresh_tactical_ping_panel_ui()
-	_layout_deed_modal()
+	var refs: Dictionary = _deed_modal_ctrl.build_modal(_build_deed_ctx())
+	_deed_overlay = refs["overlay"] as Control
+	_deed_mortgage_hatch_tex = refs["mortgage_hatch_tex"] as ImageTexture
+	_deed_card = refs["card"] as PanelContainer
+	_deed_card_style = refs["card_style"] as StyleBoxFlat
+	_deed_drag_pill_row = refs["drag_pill_row"] as HBoxContainer
+	_deed_banner = refs["banner"] as PanelContainer
+	_deed_banner_hatch_rect = refs["banner_hatch_rect"] as TextureRect
+	_deed_group_label = refs["group_label"] as Label
+	_deed_banner_title_label = refs["banner_title_label"] as Label
+	_deed_close_top_btn = refs["close_top_btn"] as Button
+	_deed_mortgage_banner = refs["mortgage_banner"] as PanelContainer
+	_deed_mortgage_hatch_rect = refs["mortgage_hatch_rect"] as TextureRect
+	_deed_mortgage_banner_label = refs["mortgage_banner_label"] as Label
+	_deed_header_info_row = refs["header_info_row"] as HBoxContainer
+	_deed_title_label = refs["title_label"] as Label
+	_deed_owner_header_label = refs["owner_header_label"] as Label
+	_deed_readonly_badge = refs["readonly_badge"] as PanelContainer
+	_deed_header_art_frame = refs["header_art_frame"] as PanelContainer
+	_deed_header_art = refs["header_art"] as TextureRect
+	_deed_kpi_row = refs["kpi_row"] as HBoxContainer
+	_deed_kpi_price_val = refs["kpi_price_val"] as Label
+	_deed_kpi_rent_title = refs["kpi_rent_title"] as Label
+	_deed_kpi_rent_val = refs["kpi_rent_val"] as Label
+	_deed_kpi_group_val = refs["kpi_group_val"] as Label
+	_deed_sim_container = refs["sim_container"] as VBoxContainer
+	_deed_sim_header_row = refs["sim_header_row"] as HBoxContainer
+	_deed_sim_grid = refs["sim_grid"] as GridContainer
+	_deed_sim_buttons = refs["sim_buttons"] as Array[Button]
+	_deed_sim_info_box = refs["sim_info_box"] as PanelContainer
+	_deed_sim_rent_label = refs["sim_rent_label"] as Label
+	_deed_sim_cost_label = refs["sim_cost_label"] as Label
+	_deed_sim_roi_label = refs["sim_roi_label"] as Label
+	_deed_sim_note_label = refs["sim_note_label"] as Label
+	_deed_scroll = refs["scroll"] as ScrollContainer
+	_deed_body_box = refs["body_box"] as VBoxContainer
+	_deed_details_box = refs["details_box"] as VBoxContainer
+	_deed_secondary_actions_grid = refs["secondary_actions_grid"] as GridContainer
+	_deed_sell_btn = refs["sell_btn"] as Button
+	_deed_cart_btn = refs["cart_btn"] as Button
+	_deed_auction_btn = refs["auction_btn"] as Button
+	_tactical_ping_panel = refs["tactical_ping_panel"] as PanelContainer
+	_tactical_ping_title_label = refs["tactical_ping_title_label"] as Label
+	_tactical_ping_buttons = refs["tactical_ping_buttons"] as Dictionary[String, Button]
+	_deed_footer_panel = refs["footer_panel"] as PanelContainer
+	_deed_footer_vbox = refs["footer_vbox"] as VBoxContainer
+	_deed_footer_top_row = refs["footer_top_row"] as HBoxContainer
+	_deed_footer_sub_row = refs["footer_sub_row"] as HBoxContainer
+	_deed_primary_btn = refs["primary_btn"] as Button
+	_deed_mortgage_btn = refs["mortgage_btn"] as Button
+	_deed_trade_action_btn = refs["trade_action_btn"] as Button
 	_layout_victory_modal()
 
 func _layout_deed_modal() -> void:
-	if _deed_card == null:
-		return
-	var is_mobile: bool = _is_mobile_deed_ui()
-	var vp_size: Vector2 = _get_effective_viewport_size()
-	var safe_vp_x: float = vp_size.x if vp_size.x >= 320.0 else (540.0 if is_mobile else 1920.0)
-	var safe_vp_y: float = vp_size.y if vp_size.y >= 240.0 else (960.0 if is_mobile else 1080.0)
-
-	if is_mobile:
-		var sheet_h: float = clampf(UIStyleTokens.DEED_SHEET_HEIGHT_MOBILE, 420.0, maxf(420.0, safe_vp_y - 120.0))
-		_deed_card.anchor_left = 0.0
-		_deed_card.anchor_right = 1.0
-		_deed_card.anchor_top = 1.0
-		_deed_card.anchor_bottom = 1.0
-		_deed_card.offset_left = 0.0
-		_deed_card.offset_right = 0.0
-		_deed_card.offset_top = -sheet_h
-		_deed_card.offset_bottom = 0.0
-		_deed_card.custom_minimum_size = Vector2(safe_vp_x, sheet_h)
-		if _deed_card_style != null:
-			_deed_card_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-			_deed_card_style.border_color = Color(UIStyleTokens.DS_PRIMARY)
-			_deed_card_style.corner_radius_top_left = 28
-			_deed_card_style.corner_radius_top_right = 28
-			_deed_card_style.corner_radius_bottom_left = 0
-			_deed_card_style.corner_radius_bottom_right = 0
-			_deed_card_style.border_width_top = 2
-			_deed_card_style.border_width_left = 1
-			_deed_card_style.border_width_right = 1
-			_deed_card_style.border_width_bottom = 0
-			_deed_card_style.shadow_size = 18
-			_deed_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.50)
-	else:
-		var panel_w: float = minf(UIStyleTokens.DEED_PANEL_WIDTH_DESKTOP, maxf(360.0, safe_vp_x * 0.42))
-		_deed_card.anchor_left = 1.0
-		_deed_card.anchor_right = 1.0
-		_deed_card.anchor_top = 0.0
-		_deed_card.anchor_bottom = 1.0
-		_deed_card.offset_left = -panel_w
-		_deed_card.offset_right = 0.0
-		_deed_card.offset_top = 0.0
-		_deed_card.offset_bottom = 0.0
-		_deed_card.custom_minimum_size = Vector2(panel_w, safe_vp_y)
-		if _deed_card_style != null:
-			_deed_card_style.bg_color = Color(UIStyleTokens.DS_SURFACE_DIM)
-			_deed_card_style.border_color = Color(UIStyleTokens.DS_PRIMARY)
-			_deed_card_style.set_corner_radius_all(0)
-			_deed_card_style.border_width_left = 2
-			_deed_card_style.border_width_top = 0
-			_deed_card_style.border_width_right = 0
-			_deed_card_style.border_width_bottom = 0
-			_deed_card_style.shadow_size = 24
-			_deed_card_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
-
-	if _deed_drag_pill_row != null:
-		_deed_drag_pill_row.visible = is_mobile
-	if _deed_banner_title_label != null:
-		_deed_banner_title_label.visible = is_mobile
-	if _deed_header_info_row != null:
-		_deed_header_info_row.visible = not is_mobile
-		if _deed_header_info_row.get_parent() is Control:
-			(_deed_header_info_row.get_parent() as Control).visible = not is_mobile
-	if _deed_sim_header_row != null:
-		_deed_sim_header_row.visible = not is_mobile
-	if _deed_kpi_rent_title != null:
-		_deed_kpi_rent_title.text = "Aluguel" if is_mobile else "Aluguel Vigente"
-
-	if _deed_close_top_btn != null:
-		if is_mobile:
-			_deed_close_top_btn.text = "✕"
-			_apply_button_theme(_deed_close_top_btn, "#1A1412", "#2C221E", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, 64.0, _fs(20.0), 0.0, true)
-			_deed_close_top_btn.custom_minimum_size = Vector2(64.0, 64.0)
-		else:
-			_deed_close_top_btn.text = "[ESC]"
-			_apply_button_theme(_deed_close_top_btn, "#1A1412", "#2C221E", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, 36.0, _fs(11.5), 10.0, true)
-			_deed_close_top_btn.custom_minimum_size = Vector2(68.0, 36.0)
-
-	if _deed_scroll != null:
-		_deed_scroll.custom_minimum_size = Vector2(0.0, 64.0 if is_mobile else 120.0)
-		_deed_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-
-	# Organiza botões da barra fixa na base (1 linha polegar no Mobile / 2 linhas com atalhos no Desktop)
-	if _deed_footer_top_row != null and _deed_footer_sub_row != null:
-		if is_mobile:
-			_deed_footer_sub_row.visible = false
-			if _deed_primary_btn != null and _deed_primary_btn.get_parent() != _deed_footer_top_row:
-				_deed_primary_btn.reparent(_deed_footer_top_row)
-			if _deed_mortgage_btn != null and _deed_mortgage_btn.get_parent() != _deed_footer_top_row:
-				_deed_mortgage_btn.reparent(_deed_footer_top_row)
-			if _deed_trade_action_btn != null and _deed_trade_action_btn.get_parent() != _deed_footer_top_row:
-				_deed_trade_action_btn.reparent(_deed_footer_top_row)
-			if _deed_primary_btn != null:
-				_deed_footer_top_row.move_child(_deed_primary_btn, 0)
-			if _deed_mortgage_btn != null:
-				_deed_footer_top_row.move_child(_deed_mortgage_btn, mini(1, _deed_footer_top_row.get_child_count() - 1))
-			if _deed_trade_action_btn != null:
-				_deed_footer_top_row.move_child(_deed_trade_action_btn, mini(2, _deed_footer_top_row.get_child_count() - 1))
-		else:
-			_deed_footer_sub_row.visible = true
-			if _deed_primary_btn != null and _deed_primary_btn.get_parent() != _deed_footer_top_row:
-				_deed_primary_btn.reparent(_deed_footer_top_row)
-			if _deed_mortgage_btn != null and _deed_mortgage_btn.get_parent() != _deed_footer_sub_row:
-				_deed_mortgage_btn.reparent(_deed_footer_sub_row)
-			if _deed_trade_action_btn != null and _deed_trade_action_btn.get_parent() != _deed_footer_sub_row:
-				_deed_trade_action_btn.reparent(_deed_footer_sub_row)
-
-	var act_h_primary: float = UIStyleTokens.DEED_MOBILE_ACTION_MIN_H if is_mobile else 52.0
-	var act_h_sec: float = UIStyleTokens.DEED_MOBILE_ACTION_MIN_H if is_mobile else 46.0
-	var act_fs_primary: int = _fs(15.0 if is_mobile else 14.5)
-	var act_fs_sec: int = _fs(13.5 if is_mobile else 13.0)
-
-	if _deed_primary_btn != null:
-		_deed_primary_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_apply_button_theme(_deed_primary_btn, UIStyleTokens.DS_PRIMARY, UIStyleTokens.DS_PRIMARY_HOVER, "#B88912", "#FFF2C6", Color(UIStyleTokens.DS_ON_PRIMARY), true, act_h_primary, act_fs_primary, 12.0, true)
-		if is_mobile:
-			_deed_primary_btn.custom_minimum_size = Vector2(72.0, act_h_primary)
-		else:
-			_deed_primary_btn.custom_minimum_size = Vector2(0.0, act_h_primary)
-
-	if _deed_mortgage_btn != null:
-		_deed_mortgage_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_mobile else Control.SIZE_EXPAND_FILL
-		_apply_button_theme(_deed_mortgage_btn, UIStyleTokens.DS_SURFACE_DIM, "#2A221F", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, act_h_sec, act_fs_sec, 10.0, true)
-		if is_mobile:
-			_deed_mortgage_btn.custom_minimum_size = Vector2(102.0, act_h_sec)
-		else:
-			_deed_mortgage_btn.custom_minimum_size = Vector2(0.0, act_h_sec)
-
-	if _deed_trade_action_btn != null:
-		_deed_trade_action_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_mobile else Control.SIZE_EXPAND_FILL
-		_apply_button_theme(_deed_trade_action_btn, UIStyleTokens.DS_SURFACE_DIM, "#2A221F", "#120E0D", UIStyleTokens.DS_OUTLINE, Color(UIStyleTokens.DS_ON_SURFACE), false, act_h_sec, act_fs_sec, 10.0, true)
-		if is_mobile:
-			_deed_trade_action_btn.custom_minimum_size = Vector2(102.0, act_h_sec)
-		else:
-			_deed_trade_action_btn.custom_minimum_size = Vector2(0.0, act_h_sec)
-
-	var sec_h: float = maxf(_bh(40.0), 48.0) if is_mobile else _bh(38.0)
-	if _deed_sell_btn != null:
-		_deed_sell_btn.custom_minimum_size = Vector2(0.0, sec_h)
-	if _deed_cart_btn != null:
-		_deed_cart_btn.custom_minimum_size = Vector2(0.0, sec_h)
-	if _deed_auction_btn != null:
-		_deed_auction_btn.custom_minimum_size = Vector2(0.0, sec_h)
-
-	if not _deed_sim_levels.is_empty():
-		_select_deed_sim_level(_deed_sim_selected_level)
-	_refresh_tactical_ping_panel_ui()
+	_deed_modal_ctrl.layout_modal(_build_deed_ctx())
 
 func _select_deed_sim_level(lvl: int) -> void:
 	var is_mobile: bool = _is_mobile_deed_ui()
@@ -4297,7 +3722,9 @@ func _select_deed_sim_level(lvl: int) -> void:
 
 	if _deed_sim_selected_level < 0 or _deed_sim_selected_level >= _deed_sim_levels.size():
 		return
-	var sim: Dictionary = _deed_sim_levels[_deed_sim_selected_level]
+	var sim: Dictionary = _deed_modal_ctrl.select_simulation_tier(_deed_sim_levels, _deed_sim_selected_level)
+	if sim.is_empty():
+		return
 	var target_rent: int = int(sim.get("target_rent", 0))
 	var rent_delta: int = int(sim.get("rent_delta", 0))
 	var inc_cost: int = int(sim.get("incremental_cost", 0))
@@ -4416,6 +3843,7 @@ func _request_deed_confirm_action(action_key: String, btn: Button, confirm_label
 		btn.add_theme_color_override("font_color", Color("#FFE5E5"))
 
 func hide_deed_modal() -> void:
+	_deed_modal_ctrl.close_deed()
 	_deed_open_tile_idx = -1
 	_deed_primary_mode = ""
 	_deed_trade_action_mode = ""
@@ -4517,10 +3945,13 @@ func show_deed_modal(info: Dictionary) -> void:
 	if _deed_group_label != null:
 		_deed_group_label.add_theme_color_override("font_color", header_text_col)
 
+	var mort_state: Dictionary = _deed_modal_ctrl.build_triple_mortgage_state(is_mortgaged, int(info.get("redeem_cost", 0)))
 	if _deed_banner_hatch_rect != null:
-		_deed_banner_hatch_rect.visible = is_mortgaged
+		_deed_banner_hatch_rect.visible = bool(mort_state.get("show_hatch_banner", false))
 	if _deed_mortgage_banner != null:
-		_deed_mortgage_banner.visible = is_mortgaged
+		_deed_mortgage_banner.visible = bool(mort_state.get("show_hatch_banner", false))
+	if _deed_mortgage_banner_label != null and is_mortgaged:
+		_deed_mortgage_banner_label.text = str(mort_state.get("banner_text", "HIPOTECADA • SEM ALUGUEL"))
 
 	if _deed_owner_header_label != null:
 		if is_owned:
@@ -4555,7 +3986,7 @@ func show_deed_modal(info: Dictionary) -> void:
 			pills_flow.add_child(_make_status_pill("🏠 %d CASA(S)" % building_lvl, "#163D2C", "#52B788", Color("#B7FFD6")))
 
 	var art_tex: Texture2D = _try_load_deed_art(str(tile.get("art_id", "")))
-	var art_modulate: Color = Color(0.70, 0.70, 0.70, 0.45) if is_mortgaged else Color.WHITE
+	var art_modulate: Color = Color(0.70, 0.70, 0.70, float(mort_state.get("art_alpha", 0.45))) if is_mortgaged else Color.WHITE
 	if _deed_header_art != null and _deed_header_art_frame != null:
 		_deed_header_art.modulate = art_modulate
 		if art_tex != null:
@@ -4759,6 +4190,7 @@ func show_deed_modal(info: Dictionary) -> void:
 			target_box.add_child(desc_lbl)
 
 	_deed_open_tile_idx = int(info.get("tile_index", -1))
+	_deed_modal_ctrl.open_deed(_deed_open_tile_idx, building_lvl)
 	_deed_trade_target_id = int(info.get("owner_id", -1))
 	_deed_trade_tile_idx = _deed_open_tile_idx
 	_deed_cart_group = group_name
@@ -4787,20 +4219,23 @@ func show_deed_modal(info: Dictionary) -> void:
 
 	# Barra de Ação Fixa (Primária contextual, Hipotecar e Trocar)
 	var redeem_val: int = int(info.get("redeem_cost", 0))
+	var shortcut_c: String = "" if (is_mobile or _is_touch_mode) else "C"
+	var shortcut_h: String = "" if (is_mobile or _is_touch_mode) else "H"
+	var shortcut_n: String = "" if (is_mobile or _is_touch_mode) else "N"
 	if _deed_primary_btn != null:
 		if is_read_only_spec:
 			_deed_primary_mode = ""
 			_deed_primary_btn.visible = false
 		elif is_owner_active and is_mortgaged and (tile_type == "PROPERTY" or tile_type == "COMPANY"):
 			_deed_primary_mode = "unmortgage"
-			var unmort_lbl: String = "Desipotecar (%s)" % UIStyleTokens.format_pila(redeem_val)
-			_deed_primary_btn.text = unmort_lbl if is_mobile else ("%s [C]" % unmort_lbl)
+			var unmort_lbl: String = str(mort_state.get("primary_action_label", "Desipotecar (%s)" % UIStyleTokens.format_pila(redeem_val)))
+			_deed_primary_btn.text = _deed_modal_ctrl.format_action_label(unmort_lbl, shortcut_c, get_tree())
 			_deed_primary_btn.visible = true
 			_deed_primary_btn.disabled = not bool(info.get("can_mortgage", false))
 		elif bool(info.get("can_buy_tile", false)):
 			_deed_primary_mode = "buy"
 			var buy_lbl: String = str(info.get("buy_tile_label", "Comprar (%s)" % UIStyleTokens.format_pila(int(tile.get("price", 0)))))
-			_deed_primary_btn.text = buy_lbl if is_mobile else ("%s [C]" % buy_lbl)
+			_deed_primary_btn.text = _deed_modal_ctrl.format_action_label(buy_lbl, shortcut_c, get_tree())
 			_deed_primary_btn.visible = true
 			_deed_primary_btn.disabled = false
 		elif is_owner_active and tile_type == "PROPERTY":
@@ -4812,7 +4247,7 @@ func show_deed_modal(info: Dictionary) -> void:
 				b_label = "+Estância (%s)" % UIStyleTokens.format_pila(eff_b_cost) if building_lvl == 4 else "+Casa (%s)" % UIStyleTokens.format_pila(eff_b_cost)
 			elif building_lvl >= 5:
 				b_label = "Estância Máxima"
-			_deed_primary_btn.text = b_label if is_mobile else ("%s [C]" % b_label)
+			_deed_primary_btn.text = _deed_modal_ctrl.format_action_label(b_label, shortcut_c, get_tree())
 			_deed_primary_btn.visible = true
 			_deed_primary_btn.disabled = not can_b
 		else:
@@ -4823,7 +4258,7 @@ func show_deed_modal(info: Dictionary) -> void:
 		var show_mortgage: bool = (not is_read_only_spec) and is_owner_active and (tile_type == "PROPERTY" or tile_type == "COMPANY")
 		_deed_mortgage_btn.visible = show_mortgage
 		var mort_text: String = "Desipotecar" if is_mortgaged else "Hipotecar"
-		_deed_mortgage_btn.text = mort_text if is_mobile else ("%s [H]" % mort_text)
+		_deed_mortgage_btn.text = _deed_modal_ctrl.format_action_label(mort_text, shortcut_h, get_tree())
 		_deed_mortgage_btn.disabled = not bool(info.get("can_mortgage", false))
 
 	if _deed_trade_action_btn != null:
@@ -4833,12 +4268,12 @@ func show_deed_modal(info: Dictionary) -> void:
 			_deed_trade_action_mode = "offer"
 			_deed_trade_action_btn.visible = true
 			_deed_trade_action_btn.disabled = false
-			_deed_trade_action_btn.text = "Trocar" if is_mobile else "Ofertar [N]"
+			_deed_trade_action_btn.text = _deed_modal_ctrl.format_action_label("Trocar" if is_mobile else "Ofertar", shortcut_n, get_tree())
 		elif can_prop:
 			_deed_trade_action_mode = "request"
 			_deed_trade_action_btn.visible = true
 			_deed_trade_action_btn.disabled = false
-			_deed_trade_action_btn.text = "Trocar" if is_mobile else "Trocar [N]"
+			_deed_trade_action_btn.text = _deed_modal_ctrl.format_action_label("Trocar", shortcut_n, get_tree())
 		else:
 			_deed_trade_action_mode = ""
 			_deed_trade_action_btn.visible = false
