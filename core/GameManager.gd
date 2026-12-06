@@ -7951,12 +7951,7 @@ func save_local_autosave() -> bool:
 		"pending_rent_charge": _pending_rent_charge.duplicate(true),
 		"spectator_players": _spectator_players.duplicate()
 	}
-	var f: FileAccess = FileAccess.open(autosave_file_path, FileAccess.WRITE)
-	if f == null:
-		return false
-	f.store_string(JSON.stringify(payload))
-	f.close()
-	return true
+	return _autosave_service.save_json_dict(autosave_file_path, payload)
 
 func clear_local_autosave() -> void:
 	_autosave_service.clear_autosave(autosave_file_path)
@@ -7965,40 +7960,19 @@ func has_local_autosave() -> bool:
 	return not get_autosave_summary().is_empty()
 
 func get_autosave_summary() -> Dictionary:
-	if not FileAccess.file_exists(autosave_file_path):
-		return {}
-	var raw_txt: String = FileAccess.get_file_as_string(autosave_file_path)
-	if raw_txt.strip_edges() == "":
-		return {}
-	var parsed: Variant = JSON.parse_string(raw_txt)
-	if not (parsed is Dictionary):
-		return {}
-	var d: Dictionary = parsed
-	var raw_p: Variant = d.get("players", [])
-	if not (raw_p is Array) or (raw_p as Array).is_empty():
-		return {}
-	return {
-		"exists": true,
-		"round": maxi(1, int(d.get("current_round", 1))),
-		"players_count": (raw_p as Array).size(),
-		"rules_mode": str(d.get("game_rules_mode", "dynamic")),
-		"team_mode": str(d.get("team_mode", "ffa")),
-		"saved_at": str(d.get("saved_at", ""))
-	}
+	return _autosave_service.get_autosave_summary(autosave_file_path)
 
 func resume_local_autosave() -> bool:
-	if _is_online_match() or not FileAccess.file_exists(autosave_file_path):
+	if _is_online_match():
 		return false
-	var raw_txt: String = FileAccess.get_file_as_string(autosave_file_path)
-	var parsed: Variant = JSON.parse_string(raw_txt)
-	if not (parsed is Dictionary):
+	var data: Dictionary = _autosave_service.load_json_dict(autosave_file_path)
+	if data.is_empty():
 		return false
-	var data: Dictionary = parsed
-
-	_reset_match_state()
 	var raw_players: Variant = data.get("players", [])
 	if not (raw_players is Array) or (raw_players as Array).is_empty():
 		return false
+
+	_reset_match_state()
 	for p_item: Variant in (raw_players as Array):
 		if p_item is Dictionary:
 			var pd: Dictionary = (p_item as Dictionary).duplicate(true)

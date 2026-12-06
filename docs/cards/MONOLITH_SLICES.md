@@ -1,5 +1,5 @@
 # Monolith Function Line Slices
-## res://core/GameManager.gd (Total: 8205 linhas)
+## res://core/GameManager.gd (Total: 8179 linhas)
 - `_apply_mobile_viewport_scale`: [256..271]
 - `_ready`: [272..289]
 - `_notification`: [290..308]
@@ -302,12 +302,12 @@
 - `_dispatch_tactical_ping_authoritative`: [7768..7830]
 - `_on_network_tactical_ping_received`: [7831..7839]
 - `_get_active_team_pings_snapshot`: [7840..7864]
-- `save_local_autosave`: [7865..7960]
-- `clear_local_autosave`: [7961..7963]
-- `has_local_autosave`: [7964..7966]
-- `get_autosave_summary`: [7967..7988]
-- `resume_local_autosave`: [7989..8202]
-- `_hide_loading_overlay_deferred`: [8203..8205]
+- `save_local_autosave`: [7865..7955]
+- `clear_local_autosave`: [7956..7958]
+- `has_local_autosave`: [7959..7961]
+- `get_autosave_summary`: [7962..7964]
+- `resume_local_autosave`: [7965..8176]
+- `_hide_loading_overlay_deferred`: [8177..8179]
 ## res://ui/GameHUD.gd (Total: 12744 linhas)
 - `_is_mobile_ping_ui`: [622..624]
 - `_is_mobile_deed_ui`: [625..627]

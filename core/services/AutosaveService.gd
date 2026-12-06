@@ -38,3 +38,20 @@ func clear_autosave(file_path: String) -> void:
 func has_valid_autosave(file_path: String) -> bool:
 	var data: Dictionary = load_json_dict(file_path)
 	return not data.is_empty() and data.has("players")
+
+
+func get_autosave_summary(file_path: String) -> Dictionary:
+	var d: Dictionary = load_json_dict(file_path)
+	if d.is_empty():
+		return {}
+	var raw_p: Variant = d.get("players", [])
+	if not (raw_p is Array) or (raw_p as Array).is_empty():
+		return {}
+	return {
+		"exists": true,
+		"round": maxi(1, int(d.get("current_round", 1))),
+		"players_count": (raw_p as Array).size(),
+		"rules_mode": str(d.get("game_rules_mode", "dynamic")),
+		"team_mode": str(d.get("team_mode", "ffa")),
+		"saved_at": str(d.get("saved_at", ""))
+	}

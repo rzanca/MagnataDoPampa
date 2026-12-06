@@ -24,6 +24,7 @@ func save_json_dict(file_path: String, payload: Dictionary) -> bool
 func load_json_dict(file_path: String) -> Dictionary
 func clear_autosave(file_path: String) -> void
 func has_valid_autosave(file_path: String) -> bool
+func get_autosave_summary(file_path: String) -> Dictionary
 ```
 
 ### `res://core/services/CardService.gd`
