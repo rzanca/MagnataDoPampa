@@ -11,7 +11,8 @@ const INITIAL_BID_RATIO: float = 0.50
 const ANTI_SNIPE_MIN_SECONDS: float = 2.0
 func compute_starting_bid(tile_price: int) -> int
 func create_auction_state(tile_idx: int, starting_bid: int, eligible_bidders: Array[int], is_bank_foreclosure: bool = false,) -> Dictionary
-func validate_bid(auction_state: Dictionary, bidder_id: int, amount: int, bidder_cash: int) -> Dictionary
+func compute_min_next_bid(auction_state: Dictionary, min_increment: int = 10) -> int
+func validate_bid(auction_state: Dictionary, bidder_id: int, amount: int, bidder_cash: int, min_increment: int = 1,) -> Dictionary
 func apply_bid(auction_state: Dictionary, bidder_id: int, amount: int) -> Dictionary
 func apply_pass(auction_state: Dictionary, bidder_id: int) -> Dictionary
 func tick_clock(auction_state: Dictionary, delta: float) -> Dictionary
