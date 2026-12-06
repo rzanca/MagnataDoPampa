@@ -115,5 +115,5 @@ func check_career_trophy_eligibility(
 		"esquadrao_pampa":
 			return is_team_mode
 		"campeao_inverno":
-			return rules_mode == "dynamic"
+			return rules_mode == "dynamic" or rules_mode == "express"
 	return false
