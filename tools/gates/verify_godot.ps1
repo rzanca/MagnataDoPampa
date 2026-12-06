@@ -385,7 +385,7 @@ try {
         $monolithFiles = @()
         foreach ($relFile in $GdFiles) {
             $lc = @(Get-Content -LiteralPath ($relFile -replace '/', '\') -Encoding UTF8).Count
-            if ($lc -le 3000) {
+            if ($lc -le 1000) {
                 $modularFiles += $relFile
             } else {
                 $monolithFiles += $relFile
@@ -401,7 +401,7 @@ try {
                 $ErrorActionPreference = $prevPref
                 foreach ($fl in $fmtOut) {
                     if ($fl -match 'would reformat\s+(.+)$') {
-                        Add-RootFailure -File ($Matches[1].Trim() -replace '\\', '/') -Line 0 -Type "GDFORMAT" -Message "Arquivo fora do padrao gdformat --check (<= 3000 linhas)."
+                        Add-RootFailure -File ($Matches[1].Trim() -replace '\\', '/') -Line 0 -Type "GDFORMAT" -Message "Arquivo fora do padrao gdformat --check (<= 1000 linhas)."
                     }
                 }
                 if ($script:RootFailures.Count -eq 0) {
@@ -414,7 +414,7 @@ try {
         if ($monolithFiles.Count -gt 0) {
             $null = @(& gdformat --check @monolithFiles 2>&1)
             if ($LASTEXITCODE -ne 0) {
-                Write-Host "[AVISO] gdformat --check nao bloqueante para monolito(s) legado(s) (>3000 linhas): $($monolithFiles -join ', ')" -ForegroundColor Yellow
+                Write-Host "[AVISO] gdformat --check nao bloqueante para monolito(s) legado(s) (>1000 linhas): $($monolithFiles -join ', ')" -ForegroundColor Yellow
             }
         }
 
@@ -430,7 +430,7 @@ try {
         if ($monolithFiles.Count -gt 0) {
             $null = @(& gdlint @monolithFiles 2>&1)
             if ($LASTEXITCODE -ne 0) {
-                Write-Host "[AVISO] gdlint nao bloqueante para monolito(s) legado(s) (>3000 linhas): $($monolithFiles -join ', ')" -ForegroundColor Yellow
+                Write-Host "[AVISO] gdlint nao bloqueante para monolito(s) legado(s) (>1000 linhas): $($monolithFiles -join ', ')" -ForegroundColor Yellow
             }
         }
 
