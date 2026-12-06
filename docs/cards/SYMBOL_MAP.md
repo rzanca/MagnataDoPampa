@@ -138,6 +138,9 @@ func build_triple_mortgage_state(is_mortgaged: bool, unmortgage_cost: int) -> Di
 func select_simulation_tier(simulation_levels: Array[Dictionary], tier_index: int) -> Dictionary
 func open_deed(tile_idx: int, current_level: int = 0) -> void
 func close_deed() -> void
+func make_kpi_card(title_text: String, ctx: Dictionary) -> Dictionary
+func build_modal(ctx: Dictionary) -> Dictionary
+func layout_modal(ctx: Dictionary) -> void
 ```
 
 ### `res://ui/modals/TradeModalController.gd`
