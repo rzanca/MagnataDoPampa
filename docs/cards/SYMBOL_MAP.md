@@ -156,6 +156,8 @@ func toggle_request_tile(tile_idx: int) -> void
 func set_offer_passes(count: int, max_passes: int) -> int
 func set_request_passes(count: int, max_passes: int) -> int
 func compute_balance_summary(tiles: Array[Dictionary], mortgaged_map: Dictionary = {}) -> Dictionary
+func layout_modal(ctx: Dictionary) -> void
+func build_modal(ctx: Dictionary) -> Dictionary
 ```
 
 ### `res://ui/modals/VictoryModalController.gd`
