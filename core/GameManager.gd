@@ -3197,6 +3197,10 @@ func _get_group_tile_indices(group_name: String) -> Array[int]:
 	return list
 
 func _has_monopoly(owner_id: int, group_name: String) -> bool:
+	if _group_tile_cache.has(group_name):
+		return _property_service.has_color_monopoly(
+			owner_id, group_name, _group_tile_cache, property_owners, players
+		)
 	var group_indices: Array[int] = _get_group_tile_indices(group_name)
 	if group_indices.is_empty():
 		return false
@@ -3235,10 +3239,8 @@ func _can_build_on(player_id: int, tile_idx: int) -> bool:
 	if not _has_monopoly(player_id, group_name):
 		return false
 
-	var group_indices: Array[int] = _get_group_tile_indices(group_name)
-	for g_idx: int in group_indices:
-		if mortgaged_tiles.get(g_idx, false):
-			return false
+	if _property_service.has_mortgaged_in_group(group_name, _group_tile_cache, mortgaged_tiles):
+		return false
 
 	var current_level: int = property_buildings.get(tile_idx, 0)
 	if current_level >= 5:
@@ -3251,10 +3253,10 @@ func _can_build_on(player_id: int, tile_idx: int) -> bool:
 		if bank_houses_left <= 0:
 			return false
 
-	for g_idx: int in group_indices:
-		var g_level: int = property_buildings.get(g_idx, 0)
-		if current_level > g_level:
-			return false
+	if not _property_service.can_build_uniformly(
+		tile_idx, current_level + 1, _group_tile_cache, tiles, property_buildings
+	):
+		return false
 
 	var house_cost: int = _get_effective_house_cost(tile)
 	return int(player["money"]) >= house_cost
@@ -3277,12 +3279,10 @@ func _can_sell_building_on(player_id: int, tile_idx: int) -> bool:
 	if current_level <= 0:
 		return false
 
-	var group_name: String = str(tile.get("group", ""))
-	var group_indices: Array[int] = _get_group_tile_indices(group_name)
-	for g_idx: int in group_indices:
-		var g_level: int = property_buildings.get(g_idx, 0)
-		if current_level < g_level:
-			return false
+	if not _property_service.can_sell_uniformly(
+		tile_idx, current_level - 1, _group_tile_cache, tiles, property_buildings
+	):
+		return false
 
 	return true
 
@@ -4172,81 +4172,43 @@ func apply_construction_cart(raw_target_levels: Dictionary) -> bool:
 	if bool(player.get("bankrupt", false)):
 		return false
 
-	var target_levels: Dictionary[int, int] = {}
-	for k: Variant in raw_target_levels.keys():
-		var tid: int = int(k)
-		if tid < 0 or tid >= tiles.size():
-			return false
-		target_levels[tid] = clampi(int(raw_target_levels[k]), 0, 5)
+	var unit_buy_costs: Dictionary[int, int] = {}
+	var unit_sell_values: Dictionary[int, int] = {}
+	for tid_idx: int in range(tiles.size()):
+		var tile_item: Dictionary = tiles[tid_idx]
+		if str(tile_item.get("type", "")) == "PROPERTY":
+			unit_buy_costs[tid_idx] = _get_effective_house_cost(tile_item)
+			unit_sell_values[tid_idx] = _get_building_sell_value(tile_item)
 
-	if target_levels.is_empty():
+	var board_state: Dictionary = {
+		"tiles": tiles,
+		"group_tile_cache": _group_tile_cache,
+		"property_owners": property_owners,
+		"property_buildings": property_buildings,
+		"mortgaged_tiles": mortgaged_tiles,
+		"players": players,
+	}
+	var cart_res: Dictionary = _property_service.validate_target_levels_cart(
+		raw_target_levels,
+		pid,
+		int(player["money"]),
+		bank_houses_left,
+		bank_hotels_left,
+		board_state,
+		unit_buy_costs,
+		unit_sell_values,
+	)
+	if not bool(cart_res.get("ok", false)):
+		var fail_log: String = str(cart_res.get("log_msg", ""))
+		if fail_log != "":
+			_log_both(fail_log)
 		return false
 
-	# Agrupar por grupo de cor e validar monopólio, hipotecas, equilíbrio e estoque do Banco
-	var touched_groups: Dictionary[String, bool] = {}
-	for tid: int in target_levels.keys():
-		var tile: Dictionary = tiles[tid]
-		if str(tile.get("type", "")) != "PROPERTY":
-			return false
-		if not _is_owned_by_player_or_team(tid, pid):
-			return false
-		var g_name: String = str(tile.get("group", ""))
-		if not _has_monopoly(pid, g_name):
-			return false
-		touched_groups[g_name] = true
-
-	var net_cost: int = 0
-	var houses_delta: int = 0
-	var hotels_delta: int = 0
-	var changes_count: int = 0
-
-	for g_name: String in touched_groups.keys():
-		var g_indices: Array[int] = _get_group_tile_indices(g_name)
-		var any_mort: bool = false
-		for g_idx: int in g_indices:
-			if mortgaged_tiles.get(g_idx, false):
-				any_mort = true
-				break
-
-		var min_lvl: int = 99
-		var max_lvl: int = -1
-		for g_idx: int in g_indices:
-			var old_lvl: int = clampi(property_buildings.get(g_idx, 0), 0, 5)
-			var new_lvl: int = target_levels.get(g_idx, old_lvl)
-			if any_mort and new_lvl > old_lvl:
-				_log_both("Carrinho recusado: desipoteque todo o grupo %s antes de construir." % g_name)
-				return false
-			min_lvl = mini(min_lvl, new_lvl)
-			max_lvl = maxi(max_lvl, new_lvl)
-			if new_lvl != old_lvl:
-				changes_count += 1
-				var tile: Dictionary = tiles[g_idx]
-				var h_cost: int = _get_effective_house_cost(tile)
-				var sell_unit: int = _get_building_sell_value(tile)
-				if new_lvl > old_lvl:
-					net_cost += (new_lvl - old_lvl) * h_cost
-				else:
-					net_cost -= (old_lvl - new_lvl) * sell_unit
-
-				var old_h: int = old_lvl if old_lvl <= 4 else 0
-				var old_ht: int = 1 if old_lvl >= 5 else 0
-				var new_h: int = new_lvl if new_lvl <= 4 else 0
-				var new_ht: int = 1 if new_lvl >= 5 else 0
-				houses_delta += (new_h - old_h)
-				hotels_delta += (new_ht - old_ht)
-
-		if max_lvl - min_lvl > 1:
-			_log_both("Carrinho recusado: mantenha o equilíbrio entre os terrenos do grupo %s." % g_name)
-			return false
-
-	if changes_count == 0:
-		return false
-	if bank_houses_left - houses_delta < 0 or bank_hotels_left - hotels_delta < 0:
-		_log_both("Carrinho recusado: estoque insuficiente de casas/hotéis no Banco (32C / 12H).")
-		return false
-	if net_cost > 0 and int(player["money"]) - net_cost < 0:
-		_log_both("Carrinho recusado: saldo insuficiente para confirmar as obras.")
-		return false
+	var target_levels: Dictionary[int, int] = cart_res.get("target_levels", {}) as Dictionary[int, int]
+	var net_cost: int = int(cart_res.get("net_cost", 0))
+	var houses_delta: int = int(cart_res.get("houses_delta", 0))
+	var hotels_delta: int = int(cart_res.get("hotels_delta", 0))
+	var changes_count: int = int(cart_res.get("changes_count", 0))
 
 	# Aplicar todas as alterações em lote de forma atômica
 	bank_houses_left -= houses_delta
@@ -4592,9 +4554,23 @@ func _calculate_rent(tile: Dictionary, pos: int, owner_id: int, dice_sum: int) -
 		return 0
 
 	var season_id: String = get_current_season_id() if _seasons_enabled else ""
+	var roll_ref: int = dice_sum if dice_sum > 0 else (_last_dice_sum if _last_dice_sum > 0 else randi_range(2, 12))
+	if pos >= 0 and pos < tiles.size() and int(property_owners.get(pos, -1)) == owner_id:
+		return _property_service.compute_rent_for_tile(
+			pos,
+			roll_ref,
+			tiles,
+			_group_tile_cache,
+			property_owners,
+			property_buildings,
+			mortgaged_tiles,
+			players,
+			season_id,
+			40,
+		)
+
 	if str(tile.get("type", "")) == "COMPANY":
 		var mult: int = int(tile.get("multiplier", 40))
-		var roll_ref: int = dice_sum if dice_sum > 0 else (_last_dice_sum if _last_dice_sum > 0 else randi_range(2, 12))
 		var comp_rent: int = roll_ref * mult
 		if season_id == "PRIMAVERA":
 			comp_rent = roundi(float(comp_rent) * 1.20)
