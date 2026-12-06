@@ -18,7 +18,7 @@ Preencher na Camada 1 (0 cota IDE) e colar em um **chat novo** no Antigravity (1
 ### Whitelist Estrita de Arquivos (ler e editar EXCLUSIVAMENTE estes)
 - [EDIT] `<caminho/arquivo_1.gd>` (linhas `<inicio>-<fim>`)
 - [EDIT] `<caminho/arquivo_2.gd>` (linhas `<inicio>-<fim>`)
-- [READ-ONLY] `tests/<test_alvo>.gd` (oráculo de regressão — PROIBIDO editar)
+- [NO-READ-UNLESS-FAIL | READ-ONLY] `tests/<test_alvo>.gd` (NÃO abrir antes de rodar verify_godot.ps1; ler apenas se alguma asserção falhar; PROIBIDO editar)
 
 ### Alvos Afirmativos e Diretrizes de Edição
 1. Tipar 100% de variáveis, argumentos, lambdas e retornos respeitando os 5 erros fatais (`=2`) de `project.godot`.

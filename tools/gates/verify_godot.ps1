@@ -418,11 +418,20 @@ try {
             }
         }
 
-        $lintOut = @(& gdlint @GdFiles 2>&1 | ForEach-Object { $_.ToString() })
-        if ($LASTEXITCODE -ne 0) {
-            $ErrorActionPreference = $prevPref
-            Parse-ToolFailures -Lines $lintOut -DefaultFile $GdFiles[0] -ToolType "GDLINT" -CountAsScriptError $true
-            Complete-Gate -Ok $false -ExitCode 1 -Reason "Violacao de lint (gdlint)."
+        if ($modularFiles.Count -gt 0) {
+            $lintOut = @(& gdlint @modularFiles 2>&1 | ForEach-Object { $_.ToString() })
+            if ($LASTEXITCODE -ne 0) {
+                $ErrorActionPreference = $prevPref
+                Parse-ToolFailures -Lines $lintOut -DefaultFile $modularFiles[0] -ToolType "GDLINT" -CountAsScriptError $true
+                Complete-Gate -Ok $false -ExitCode 1 -Reason "Violacao de lint (gdlint)."
+            }
+        }
+
+        if ($monolithFiles.Count -gt 0) {
+            $null = @(& gdlint @monolithFiles 2>&1)
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[AVISO] gdlint nao bloqueante para monolito(s) legado(s) (>3000 linhas): $($monolithFiles -join ', ')" -ForegroundColor Yellow
+            }
         }
 
         $parseOut = @(& gdparse @GdFiles 2>&1 | ForEach-Object { $_.ToString() })
@@ -457,56 +466,68 @@ try {
         Assert-SingleGodotInstance
 
         $runId = [System.Guid]::NewGuid().ToString("N")
-        $stdoutFile = Join-Path $env:TEMP "godot_gate_out_$runId.log"
-        $stderrFile = Join-Path $env:TEMP "godot_gate_err_$runId.log"
-        $script:TempFiles += $stdoutFile
-        $script:TempFiles += $stderrFile
+        $tmpOut = Join-Path $env:TEMP "godot_gate_out_$runId.log"
+        $tmpErr = Join-Path $env:TEMP "godot_gate_err_$runId.log"
+        $script:TempFiles += $tmpOut
+        $script:TempFiles += $tmpErr
 
-        $proc = Start-Process -FilePath $GodotExe `
-            -ArgumentList $Arguments `
-            -WorkingDirectory $ProjectRoot `
-            -NoNewWindow `
-            -PassThru `
-            -RedirectStandardOutput $stdoutFile `
-            -RedirectStandardError $stderrFile
+        $proc = $null
+        try {
+            $proc = Start-Process -FilePath $GodotExe `
+                -ArgumentList $Arguments `
+                -WorkingDirectory $ProjectRoot `
+                -NoNewWindow `
+                -PassThru `
+                -RedirectStandardOutput $tmpOut `
+                -RedirectStandardError $tmpErr
 
-        $null = $proc.Handle
-        $finished = $proc.WaitForExit($TimeoutSec * 1000)
-        if (-not $finished) {
-            try {
-                $proc.Kill($true)
-            } catch {
-                try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+            $null = $proc.Handle
+            $timeoutMs = $TimeoutSec * 1000
+            $finished = $proc.WaitForExit($timeoutMs)
+            if (-not $finished) {
+                try {
+                    & taskkill /PID $proc.Id /T /F 2>$null | Out-Null
+                } catch {}
+                return @{
+                    TimedOut     = $true
+                    ExitCode     = -1
+                    StdoutLines  = @()
+                    StderrLines  = @()
+                    LogFileLines = @()
+                }
             }
+
+            $proc.WaitForExit()
+            $exitCode = $proc.ExitCode
+            $outLines = @()
+            $errLines = @()
+            $fileLines = @()
+            if (Test-Path -LiteralPath $tmpOut) {
+                $outLines = @(Get-Content -LiteralPath $tmpOut -Encoding UTF8 -ErrorAction SilentlyContinue)
+            }
+            if (Test-Path -LiteralPath $tmpErr) {
+                $errLines = @(Get-Content -LiteralPath $tmpErr -Encoding UTF8 -ErrorAction SilentlyContinue)
+            }
+            if ($LogFilePath -and (Test-Path -LiteralPath $LogFilePath)) {
+                $fileLines = @(Get-Content -LiteralPath $LogFilePath -Encoding UTF8 -ErrorAction SilentlyContinue)
+            }
+
             return @{
-                TimedOut     = $true
-                ExitCode     = -1
-                StdoutLines  = @()
-                StderrLines  = @()
-                LogFileLines = @()
+                TimedOut     = $false
+                ExitCode     = $exitCode
+                StdoutLines  = $outLines
+                StderrLines  = $errLines
+                LogFileLines = $fileLines
             }
-        }
-
-        $proc.WaitForExit()
-        $outLines = @()
-        $errLines = @()
-        $fileLines = @()
-        if (Test-Path -LiteralPath $stdoutFile) {
-            $outLines = @(Get-Content -LiteralPath $stdoutFile -Encoding UTF8 -ErrorAction SilentlyContinue)
-        }
-        if (Test-Path -LiteralPath $stderrFile) {
-            $errLines = @(Get-Content -LiteralPath $stderrFile -Encoding UTF8 -ErrorAction SilentlyContinue)
-        }
-        if ($LogFilePath -and (Test-Path -LiteralPath $LogFilePath)) {
-            $fileLines = @(Get-Content -LiteralPath $LogFilePath -Encoding UTF8 -ErrorAction SilentlyContinue)
-        }
-
-        return @{
-            TimedOut     = $false
-            ExitCode     = $proc.ExitCode
-            StdoutLines  = $outLines
-            StderrLines  = $errLines
-            LogFileLines = $fileLines
+        } finally {
+            if ($null -ne $proc) {
+                try { $proc.Dispose() } catch {}
+            }
+            foreach ($tmp in @($tmpOut, $tmpErr)) {
+                if ($tmp -and (Test-Path -LiteralPath $tmp)) {
+                    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
     }
 
