@@ -1703,26 +1703,7 @@ func get_puzzle_snapshot() -> Dictionary:
 	}
 
 func _normalize_puzzle_group_id(raw_group: String) -> String:
-	var upper: String = raw_group.strip_edges().to_upper()
-	match upper:
-		"GOLD", "OURO", "YELLOW":
-			return "AMARELO"
-		"BROWN":
-			return "MARROM"
-		"LIGHT_BLUE", "SKY", "LIGHTBLUE":
-			return "AZUL_CLARO"
-		"PINK":
-			return "ROSA"
-		"ORANGE":
-			return "LARANJA"
-		"RED":
-			return "VERMELHO"
-		"GREEN":
-			return "VERDE"
-		"DARK_BLUE", "BLUE", "DARKBLUE":
-			return "AZUL_ESCURO"
-		_:
-			return upper
+	return _puzzle_service.normalize_group_alias(raw_group)
 
 func _evaluate_puzzle_objectives() -> Dictionary:
 	var objectives_status: Array[Dictionary] = []
@@ -1733,61 +1714,22 @@ func _evaluate_puzzle_objectives() -> Dictionary:
 	var human_bankrupt: bool = human_p.is_empty() or bool(human_p.get("bankrupt", false))
 	var human_cash: int = int(human_p.get("money", 0)) if not human_p.is_empty() else 0
 	var human_nw: int = _compute_player_net_worth(human_p) if not human_bankrupt else 0
-	var human_props: Array[int] = _get_actor_or_team_properties(_puzzle_human_player_id) if not human_p.is_empty() else ([] as Array[int])
-	var total_buildings: int = 0
-	for tid: int in human_props:
-		total_buildings += clampi(int(property_buildings.get(tid, 0)), 0, 5)
-
-	var all_met: bool = not puz.target_objectives.is_empty()
-	for obj: Dictionary in puz.target_objectives:
-		var obj_type: String = str(obj.get("type", "")).strip_edges()
-		var label: String = str(obj.get("label", ""))
-		var met: bool = false
-		match obj_type:
-			"net_worth_above":
-				var target_nw: int = int(obj.get("amount", obj.get("target", obj.get("value", 0))))
-				met = (not human_bankrupt) and (human_nw >= target_nw)
-				if label == "":
-					label = "Patrimônio líquido >= P$ %d" % target_nw
-			"cash_above":
-				var target_cash: int = int(obj.get("amount", obj.get("target", obj.get("value", 0))))
-				met = (not human_bankrupt) and (human_cash >= target_cash)
-				if label == "":
-					label = "Caixa vivo >= P$ %d" % target_cash
-			"own_color_group":
-				var raw_grp: String = str(obj.get("group", obj.get("target", obj.get("value", ""))))
-				var norm_grp: String = _normalize_puzzle_group_id(raw_grp)
-				met = (not human_bankrupt) and _has_monopoly(_puzzle_human_player_id, norm_grp)
-				if label == "":
-					label = "Dominar grupo %s" % norm_grp
-			"own_any_in_group":
-				var raw_any_grp: String = str(obj.get("group", obj.get("target", obj.get("value", ""))))
-				var norm_any_grp: String = _normalize_puzzle_group_id(raw_any_grp)
-				if not human_bankrupt:
-					for g_tid: int in _get_group_tile_indices(norm_any_grp):
-						if _is_owned_by_player_or_team(g_tid, _puzzle_human_player_id):
-							met = true
-							break
-				if label == "":
-					label = "Possuir lote do grupo %s" % norm_any_grp
-			"min_buildings":
-				var target_b: int = int(obj.get("count", obj.get("amount", obj.get("target", obj.get("value", 0)))))
-				met = (not human_bankrupt) and (total_buildings >= target_b)
-				if label == "":
-					label = "Construções >= %d" % target_b
-			"survive_without_bankruptcy":
-				met = not human_bankrupt
-				if label == "":
-					label = "Sobreviver sem falência"
-			_:
-				met = false
-		objectives_status.append({
-			"type": obj_type,
-			"label": label,
-			"met": met
-		})
-		all_met = all_met and met
-
+	var typed_objectives: Array[Dictionary] = []
+	for raw_obj: Variant in puz.target_objectives:
+		if raw_obj is Dictionary:
+			typed_objectives.append(raw_obj as Dictionary)
+	objectives_status = _puzzle_service.evaluate_objectives(
+		typed_objectives,
+		_puzzle_human_player_id,
+		human_cash,
+		human_nw,
+		human_bankrupt,
+		tiles,
+		property_owners,
+		property_buildings,
+		_group_tile_cache,
+	)
+	var all_met: bool = _puzzle_service.are_all_objectives_met(objectives_status)
 	return {
 		"all_met": all_met,
 		"human_bankrupt": human_bankrupt,
@@ -1802,7 +1744,13 @@ func check_puzzle_conditions() -> Dictionary:
 	if _puzzle_completed_emitted:
 		return eval_res
 	var sc_id: String = puz.scenario_id
-	var all_met: bool = bool(eval_res.get("all_met", false))
+	var raw_statuses: Variant = eval_res.get("objectives_status", [])
+	var objectives_status: Array[Dictionary] = []
+	if raw_statuses is Array:
+		for item: Variant in raw_statuses as Array:
+			if item is Dictionary:
+				objectives_status.append(item as Dictionary)
+	var all_met: bool = _puzzle_service.are_all_objectives_met(objectives_status)
 	var human_bankrupt: bool = bool(eval_res.get("human_bankrupt", false))
 	var max_t: int = maxi(1, puz.max_turns)
 	if all_met and not human_bankrupt:
@@ -1811,8 +1759,7 @@ func check_puzzle_conditions() -> Dictionary:
 		_bot_turn_token += 1
 		_is_bot_thinking = false
 		_is_animating = false
-		var stars: int = 3 if (_puzzle_turns_used == 0 or _puzzle_turns_used < maxi(1, max_t - 1)) else 2
-		stars = clampi(stars, 1, 3)
+		var stars: int = clampi(_puzzle_service.compute_stars(_puzzle_turns_used, max_t), 1, 3)
 		PuzzleScenarioScript.save_scenario_progress(sc_id, stars, puzzle_progress_file_path)
 		_last_tile_summary = "Desafio concluído! %s (%d estrela(s))." % [puz.title, stars]
 		_log_both(_last_tile_summary)
