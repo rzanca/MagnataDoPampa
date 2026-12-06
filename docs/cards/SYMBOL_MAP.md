@@ -117,7 +117,7 @@ const MAX_CONSECUTIVE_DOUBLES: int = 3
 const JAIL_BAIL_COST: int = 50
 func evaluate_dice_roll(d1: int, d2: int, prev_doubles: int) -> Dictionary
 func compute_next_position(current_pos: int, steps: int, board_size: int = 40) -> Dictionary
-func can_pay_jail_bail(player_cash: int, in_jail: bool, turn_state: int, waiting_roll_state: int) -> bool
+func can_pay_jail_bail(player_cash: int, in_jail: bool, turn_state: int, waiting_roll_state: int, management_state: int = -1, jail_turns: int = 1, bail_cost: int = JAIL_BAIL_COST) -> bool
 func find_next_alive_player_index(players: Array[Dictionary], current_idx: int) -> int
 ```
 
