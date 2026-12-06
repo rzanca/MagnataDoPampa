@@ -173,6 +173,11 @@ func mask_bot_display_name(raw_name: String, is_bot: bool) -> String
 func open_victory(victory_info: Dictionary) -> void
 func close_victory() -> void
 func get_share_output_path() -> String
+func build_modal(ctx: Dictionary) -> Dictionary
+func rebuild_card_for_profile(ctx: Dictionary) -> Dictionary
+func layout_modal(ctx: Dictionary) -> void
+func add_stat_row(ctx: Dictionary) -> void
+func build_rankings_list(info: Dictionary, analytics: Dictionary) -> Array[Dictionary]
 ```
 
 ## Contratos Chave (PuzzleResource & UI Shared)

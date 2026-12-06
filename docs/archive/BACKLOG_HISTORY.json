@@ -522,6 +522,66 @@
         "res://tests/test_spectator_network.gd"
       ],
       "notes": "Delegar montagem de hud_state_synced, estoque do banco e sigilo [BOT] para HudSnapshotBuilder.gd sem alterar o payload consumido pela UI."
+    },
+    {
+      "id": "UI-MOD-02a",
+      "title": "Transferir _build_deed_modal de GameHUD.gd para DeedDetailModalController.gd",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "priority": "P0",
+      "status": "done",
+      "whitelist": [
+        "ui/modals/DeedDetailModalController.gd",
+        "ui/GameHUD.gd"
+      ],
+      "reference_cards": [
+        "docs/cards/ui/ui_contracts.md",
+        "docs/cards/SYMBOL_MAP.md"
+      ],
+      "validation_tests": [
+        "res://tests/test_toast_dedupe.gd",
+        "res://tests/test_deed_simulation.gd"
+      ],
+      "notes": "Extrair Carta do Lote (480px Desktop vs Bottom Sheet 520px + 6 degraus 72x64px Android). Obrigatório rodar validate_and_commit.ps1 -TestMobile -SkipCommit."
+    },
+    {
+      "id": "UI-MOD-02b",
+      "title": "Transferir _build_trade_modal de GameHUD.gd para TradeModalController.gd",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "priority": "P0",
+      "status": "done",
+      "whitelist": [
+        "ui/modals/TradeModalController.gd",
+        "ui/GameHUD.gd"
+      ],
+      "reference_cards": [
+        "docs/cards/ui/ui_contracts.md",
+        "docs/cards/SYMBOL_MAP.md"
+      ],
+      "validation_tests": [
+        "res://tests/test_toast_dedupe.gd",
+        "res://tests/test_trade_parity.gd"
+      ],
+      "notes": "Mover Feira de Negócios (920x620 Desktop vs gaveta inferior >=72px Android). Obrigatório rodar validate_and_commit.ps1 -TestMobile -SkipCommit."
+    },
+    {
+      "id": "UI-MOD-02c",
+      "title": "Transferir _build_victory_modal de GameHUD.gd para VictoryModalController.gd",
+      "owner_agent": "03_engenheiro_ui_hibrida.md",
+      "priority": "P0",
+      "status": "done",
+      "whitelist": [
+        "ui/modals/VictoryModalController.gd",
+        "ui/GameHUD.gd"
+      ],
+      "reference_cards": [
+        "docs/cards/ui/ui_contracts.md",
+        "docs/cards/SYMBOL_MAP.md"
+      ],
+      "validation_tests": [
+        "res://tests/test_toast_dedupe.gd",
+        "res://tests/test_net_worth_stats.gd"
+      ],
+      "notes": "Extrair tela Pós-Partida, NetWorthGraph e pódio preservando sigilo [BOT]. Obrigatório rodar validate_and_commit.ps1 -TestMobile -SkipCommit."
     }
   ]
 }
