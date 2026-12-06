@@ -1074,23 +1074,14 @@ func get_fim_de_safra_tax_percent() -> int:
 	)
 
 func get_fim_de_safra_snapshot() -> Dictionary:
-	var enabled: bool = bool(_house_rules.get("fim_de_safra", false)) and _game_rules_mode != "classic"
-	var active: bool = is_fim_de_safra_active()
-	var countdowns: Dictionary = {}
-	if active:
-		for tid: int in mortgaged_tiles.keys():
-			if not bool(mortgaged_tiles.get(tid, false)) or not property_owners.has(tid):
-				continue
-			var start_r: int = maxi(int(mortgaged_properties_rounds.get(tid, current_round)), FIM_DE_SAFRA_START_ROUND)
-			var elapsed: int = maxi(0, current_round - start_r)
-			countdowns[tid] = clampi(FIM_DE_SAFRA_MORTGAGE_LIMIT_ROUNDS - elapsed, 0, FIM_DE_SAFRA_MORTGAGE_LIMIT_ROUNDS)
-	return {
-		"enabled": enabled,
-		"is_active": active,
-		"tax_percent": get_fim_de_safra_tax_percent(),
-		"rounds_active": maxi(0, current_round - FIM_DE_SAFRA_START_ROUND + 1) if active else 0,
-		"mortgage_countdowns": countdowns
-	}
+	return _economy_service.get_fim_de_safra_snapshot(
+		_game_rules_mode,
+		bool(_house_rules.get("fim_de_safra", false)),
+		current_round,
+		mortgaged_tiles,
+		property_owners,
+		mortgaged_properties_rounds
+	)
 
 func set_rules_mode(mode_id: String) -> void:
 	var prev_mode: String = _game_rules_mode
@@ -2981,16 +2972,15 @@ func _build_bot_board_state() -> Dictionary:
 func _get_mortgage_value(tile: Dictionary) -> int:
 	if tile.has("mortgage"):
 		return int(tile["mortgage"])
-	return floori(float(tile.get("price", 0)) * 0.5)
+	return _economy_service.compute_mortgage_value(int(tile.get("price", 0)))
 
 func _get_redeem_cost(tile: Dictionary) -> int:
 	var mortgage_val: int = _get_mortgage_value(tile)
 	var interest_rate: float = float(board_config.get("unmortgage_interest_rate", 0.1))
-	return roundi(float(mortgage_val) * (1.0 + interest_rate))
+	return _economy_service.compute_unmortgage_cost_from_mortgage(mortgage_val, interest_rate)
 
 func _get_building_sell_value(tile: Dictionary) -> int:
-	var house_cost: int = int(tile.get("house_cost", 50))
-	return floori(float(house_cost) * 0.5)
+	return _economy_service.compute_building_sell_value(int(tile.get("house_cost", 50)))
 
 func _get_effective_house_cost_multiplier() -> float:
 	if _seasons_enabled and get_current_season_id() == "OUTONO":
@@ -3128,17 +3118,12 @@ func _get_max_liquidatable_cash(player_id: int) -> int:
 	var player: Dictionary = _get_player_by_id(player_id)
 	if player.is_empty() or bool(player.get("bankrupt", false)):
 		return 0
-	var total: int = 0
-	for tid: int in _get_actor_or_team_properties(player_id):
-		if tid < 0 or tid >= tiles.size():
-			continue
-		var tile: Dictionary = tiles[tid]
-		var lvl: int = property_buildings.get(tid, 0)
-		if lvl > 0:
-			total += _get_building_sell_value(tile) * lvl
-		if not mortgaged_tiles.get(tid, false):
-			total += _get_mortgage_value(tile)
-	return total
+	return _economy_service.compute_max_liquidatable_cash_for_props(
+		_get_actor_or_team_properties(player_id),
+		tiles,
+		property_buildings,
+		mortgaged_tiles
+	)
 
 func _can_end_turn() -> bool:
 	if not _match_active or _is_animating or _is_auction_active() or not _pending_trade_offer.is_empty() or not _pending_rent_charge.is_empty() or players.is_empty():
@@ -5337,56 +5322,19 @@ func _count_player_monopolies(player_id: int) -> int:
 	return count
 
 func _compute_properties_liquidation_value(prop_ids: Array[int]) -> int:
-	var total: int = 0
-	for tid: int in prop_ids:
-		if tid < 0 or tid >= tiles.size():
-			continue
-		var tile: Dictionary = tiles[tid]
-		var price: int = int(tile.get("price", 0))
-		if bool(mortgaged_tiles.get(tid, false)):
-			total += floori(float(price) * 0.5)
-		else:
-			total += price
-		var b_lvl: int = clampi(int(property_buildings.get(tid, 0)), 0, 5)
-		if b_lvl > 0:
-			total += b_lvl * floori(float(int(tile.get("house_cost", 50))) * 0.5)
-	return total
+	return _economy_service.compute_properties_liquidation_value_for_props(
+		prop_ids, tiles, property_buildings, mortgaged_tiles
+	)
 
 func _compute_team_net_worth(team_id: int) -> int:
-	if team_id < 0:
-		return 0
-	var has_alive: bool = false
-	var team_props: Array[int] = []
-	for p: Dictionary in players:
-		if int(p.get("team_id", -1)) != team_id:
-			continue
-		if not bool(p.get("bankrupt", false)):
-			has_alive = true
-		for tid_v: Variant in (p.get("properties", []) as Array):
-			var tid: int = int(tid_v)
-			if not (tid in team_props):
-				team_props.append(tid)
-	if not has_alive:
-		return 0
-	return int(_team_wallets.get(team_id, 0)) + _compute_properties_liquidation_value(team_props)
+	return _economy_service.compute_team_net_worth(
+		team_id, players, _team_wallets, tiles, property_owners, property_buildings, mortgaged_tiles
+	)
 
 func _compute_individual_net_worth(player: Dictionary) -> int:
-	if player.is_empty() or bool(player.get("bankrupt", false)):
-		return 0
-	var pid: int = int(player.get("id", -1))
-	var own_props: Array[int] = []
-	for tid_v: Variant in (player.get("properties", []) as Array):
-		own_props.append(int(tid_v))
-	var tid: int = get_player_team_id(pid)
-	if not is_team_mode() or tid < 0:
-		return int(player.get("money", 0)) + _compute_properties_liquidation_value(own_props)
-	var alive_cnt: int = 0
-	for member: Dictionary in players:
-		if int(member.get("team_id", -1)) == tid and not bool(member.get("bankrupt", false)):
-			alive_cnt += 1
-	var wallet_cash: int = int(_team_wallets.get(tid, int(player.get("money", 0))))
-	var cash_share: int = floori(float(wallet_cash) / float(maxi(1, alive_cnt)))
-	return cash_share + _compute_properties_liquidation_value(own_props)
+	return _economy_service.compute_individual_net_worth(
+		player, players, is_team_mode(), _team_wallets, tiles, property_buildings, mortgaged_tiles
+	)
 
 func _compute_player_net_worth(player: Dictionary) -> int:
 	if player.is_empty() or bool(player.get("bankrupt", false)):
