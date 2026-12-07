@@ -198,6 +198,7 @@ func _run(gm: GameManagerScript) -> void:
 
 	# (d) Transferencia atomica em execute_trade_multi e sinal trade_multi_executed
 	gm.set_rules_mode("dynamic")
+	gm._dynamic_secret_missions = false
 	gm.setup_match(_configs(3, true))
 	gm.current_player_index = 0
 	gm.current_state = gm.TurnState.MANAGEMENT
