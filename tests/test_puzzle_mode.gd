@@ -48,6 +48,8 @@ func _initialize() -> void:
 	await _test_defeat_max_turns_and_bankruptcy(gm)
 	await _test_instant_restart_and_snapshot(gm)
 	await _test_builtin_scenarios_sanity(gm)
+	await _test_tres_loading_and_independence()
+	await _test_puzzle_technical_overrides(gm)
 
 	if FileAccess.file_exists(abs_qa_path):
 		DirAccess.remove_absolute(abs_qa_path)
@@ -362,3 +364,58 @@ func _test_builtin_scenarios_sanity(gm: GameManagerScript) -> void:
 	gm.load_puzzle_scenario(builtins[3])
 	var ok_p4: bool = gm.apply_construction_cart({37: 4, 39: 4})
 	_check(ok_p4 and _puzzle_events.size() == 1 and bool(_puzzle_events[0]["success"]), "(e) Desafio #04 vencível")
+
+
+func _test_tres_loading_and_independence() -> void:
+	_check(PuzzleScenarioScript.BUILTIN_SCENARIO_PATHS.size() == 4, "(f) BUILTIN_SCENARIO_PATHS possui 4 caminhos")
+	for path: String in PuzzleScenarioScript.BUILTIN_SCENARIO_PATHS:
+		_check(ResourceLoader.exists(path), "(f) arquivo .tres existe: %s" % path)
+		var loaded_raw: Resource = ResourceLoader.load(path)
+		_check(loaded_raw != null and loaded_raw is PuzzleScenarioResource, "(f) ResourceLoader.load carregou PuzzleScenarioResource: %s" % path)
+		var copy_a: PuzzleScenarioResource = PuzzleScenarioScript.load_scenario_from_path(path)
+		var copy_b: PuzzleScenarioResource = PuzzleScenarioScript.load_scenario_from_path(path)
+		_check(copy_a != null and copy_b != null and copy_a != copy_b, "(f) load_scenario_from_path retorna instâncias distintas: %s" % path)
+		if copy_a != null and copy_b != null:
+			var orig_turns: int = copy_b.max_turns
+			copy_a.max_turns = 999
+			_check(copy_b.max_turns == orig_turns, "(f) mutação em cópia não afeta outras instâncias: %s" % path)
+
+	var builtins: Array[PuzzleScenarioResource] = PuzzleScenarioScript.build_builtin_scenarios()
+	_check(builtins.size() == 4, "(f) build_builtin_scenarios retorna 4 cenários")
+	if builtins.size() == 4:
+		_check(builtins[0].scenario_id == "puz_01_primeiro_monopolio" and builtins[0].max_turns == 2 and int(builtins[0].initial_cash.get(0, 0)) == 500 and int(builtins[0].initial_ownership.get(1, -1)) == 0, "(f) puz_01 paridade")
+		_check(builtins[1].scenario_id == "puz_02_obra_equilibrada" and builtins[1].max_turns == 2 and int(builtins[1].initial_cash.get(0, 0)) == 350 and builtins[1].initial_ownership.size() == 3, "(f) puz_02 paridade")
+		_check(builtins[2].scenario_id == "puz_03_cerco_de_bage" and builtins[2].max_turns == 2 and int(builtins[2].initial_cash.get(0, 0)) == 420 and int(builtins[2].initial_ownership.get(24, -1)) == 1, "(f) puz_03 paridade")
+		_check(builtins[3].scenario_id == "puz_04_estancia_real" and builtins[3].max_turns == 3 and int(builtins[3].initial_buildings.get(37, 0)) == 3 and int(builtins[3].initial_buildings.get(39, 0)) == 3, "(f) puz_04 paridade")
+
+
+func _test_puzzle_technical_overrides(gm: GameManagerScript) -> void:
+	var sc: PuzzleScenarioResource = PuzzleScenarioScript.new()
+	sc.scenario_id = "qa_tech_overrides"
+	sc.title = "QA Overrides"
+	sc.description = "Teste overrides técnicos"
+	sc.max_turns = 3
+	sc.rules_mode = "dynamic"
+	sc.seasons_enabled = true
+	sc.starting_round = 25
+	sc.fim_de_safra_enabled = true
+	sc.auction_on_decline = true
+	sc.initial_cash = {0: 500, 1: 1000}
+	sc.initial_ownership = {1: 0}
+	sc.initial_mortgages = {1: true}
+	sc.initial_positions = {0: 0, 1: 10}
+	sc.initial_passes = {0: 2}
+	sc.initial_mortgage_rounds = {1: 25}
+	sc.deterministic_dice_queue = [Vector2i(1, 2)]
+	sc.target_objectives = [
+		{"type": "cash_above", "amount": 9999, "label": "Meta alta"}
+	]
+
+	gm.load_puzzle_scenario(sc)
+	_check(gm.is_fim_de_safra_active(), "(g) is_fim_de_safra_active() == true")
+	_check(gm.is_passe_porteira_enabled(), "(g) is_passe_porteira_enabled() == true")
+	_check(gm.current_round == 25, "(g) current_round == 25")
+	_check(int(gm.players[0].get("passes_porteira", 0)) == 2, "(g) players[0]['passes_porteira'] == 2")
+	_check(gm._seasons_enabled == true, "(g) _seasons_enabled == true")
+	_check(bool(gm._house_rules.get("auction_on_decline", false)) == true, "(g) _house_rules['auction_on_decline'] == true")
+	_check(int(gm.mortgaged_properties_rounds.get(1, 0)) == 25, "(g) mortgaged_properties_rounds[1] == 25")
