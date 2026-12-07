@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="PuzzleScenarioResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/PuzzleScenarioResource.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+scenario_id = "puz_01_primeiro_monopolio"
+title = "Desafio #01: Primeiro Monopólio"
+description = "Você já possui o Beco do Chimarrão (casa 1) e P$ 500. Role os dados (1+2), avance até a Vila da Bombacha (casa 3) e compre-a para fechar o monopólio MARROM."
+max_turns = 2
+initial_cash = Dictionary[int, int]({
+0: 500,
+1: 1200
+})
+initial_ownership = Dictionary[int, int]({
+1: 0
+})
+initial_buildings = Dictionary[int, int]({})
+initial_mortgages = Dictionary[int, bool]({})
+deterministic_dice_queue = Array[Vector2i]([Vector2i(1, 2), Vector2i(2, 3)])
+target_objectives = Array[Dictionary]([{
+"group": "MARROM",
+"label": "Dominar o monopólio MARROM",
+"type": "own_color_group"
+}, {
+"label": "Manter-se solvente sem falir",
+"type": "survive_without_bankruptcy"
+}])
+initial_positions = Dictionary[int, int]({
+0: 0,
+1: 10
+})
+player_configs = Array[Dictionary]([{
+"color_hex": "#E11D48",
+"is_bot": false,
+"name": "Estanceiro",
+"pawn_code": "CU",
+"pawn_id": "cuia",
+"pawn_name": "Cuia de Chimarrão",
+"peer_id": 1,
+"team_color_hex": "",
+"team_id": -1,
+"team_name": ""
+}, {
+"color_hex": "#10B981",
+"is_bot": true,
+"name": "Capataz",
+"pawn_code": "CH",
+"pawn_id": "chapeu",
+"pawn_name": "Chapéu Gaúcho",
+"peer_id": 0,
+"team_color_hex": "",
+"team_id": -1,
+"team_name": ""
+}])

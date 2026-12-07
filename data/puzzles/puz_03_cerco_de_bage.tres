@@ -1,0 +1,61 @@
+[gd_resource type="Resource" script_class="PuzzleScenarioResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/PuzzleScenarioResource.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+scenario_id = "puz_03_cerco_de_bage"
+title = "Desafio #03: O Cerco de Bagé"
+description = "Com P$ 420 e dois lotes do grupo AMARELO (26 e 27), evite a cobrança rival em 24 e use a gestão de hipoteca para encerrar com pelo menos P$ 500 em caixa."
+max_turns = 2
+initial_cash = Dictionary[int, int]({
+0: 420,
+1: 1000
+})
+initial_ownership = Dictionary[int, int]({
+24: 1,
+26: 0,
+27: 0
+})
+initial_buildings = Dictionary[int, int]({})
+initial_mortgages = Dictionary[int, bool]({})
+deterministic_dice_queue = Array[Vector2i]([Vector2i(3, 4), Vector2i(5, 5)])
+target_objectives = Array[Dictionary]([{
+"amount": 500,
+"label": "Atingir P$ 500 ou mais em caixa",
+"type": "cash_above"
+}, {
+"group": "AMARELO",
+"label": "Manter escritura no grupo AMARELO",
+"type": "own_any_in_group"
+}, {
+"label": "Sobreviver sem decretar falência",
+"type": "survive_without_bankruptcy"
+}])
+initial_positions = Dictionary[int, int]({
+0: 19,
+1: 10
+})
+player_configs = Array[Dictionary]([{
+"color_hex": "#E11D48",
+"is_bot": false,
+"name": "Estanceiro",
+"pawn_code": "CU",
+"pawn_id": "cuia",
+"pawn_name": "Cuia de Chimarrão",
+"peer_id": 1,
+"team_color_hex": "",
+"team_id": -1,
+"team_name": ""
+}, {
+"color_hex": "#10B981",
+"is_bot": true,
+"name": "Capataz",
+"pawn_code": "CH",
+"pawn_id": "chapeu",
+"pawn_name": "Chapéu Gaúcho",
+"peer_id": 0,
+"team_color_hex": "",
+"team_id": -1,
+"team_name": ""
+}])

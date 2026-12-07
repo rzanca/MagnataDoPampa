@@ -1,0 +1,60 @@
+[gd_resource type="Resource" script_class="PuzzleScenarioResource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/PuzzleScenarioResource.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+scenario_id = "puz_04_estancia_real"
+title = "Desafio #04: A Estância Real"
+description = "Você domina o grupo AZUL ESCURO (37 e 39) já com 3 casas em cada terreno e P$ 600. Expanda para 8 níveis de construção mantendo patrimônio mínimo de P$ 1.500."
+max_turns = 3
+initial_cash = Dictionary[int, int]({
+0: 600,
+1: 1200
+})
+initial_ownership = Dictionary[int, int]({
+37: 0,
+39: 0
+})
+initial_buildings = Dictionary[int, int]({
+37: 3,
+39: 3
+})
+initial_mortgages = Dictionary[int, bool]({})
+deterministic_dice_queue = Array[Vector2i]([Vector2i(1, 2), Vector2i(2, 3), Vector2i(1, 1)])
+target_objectives = Array[Dictionary]([{
+"count": 8,
+"label": "Alcançar 8 ou mais níveis de construção",
+"type": "min_buildings"
+}, {
+"amount": 1500,
+"label": "Manter patrimônio de P$ 1.500 ou mais",
+"type": "net_worth_above"
+}])
+initial_positions = Dictionary[int, int]({
+0: 37,
+1: 10
+})
+player_configs = Array[Dictionary]([{
+"color_hex": "#E11D48",
+"is_bot": false,
+"name": "Estanceiro",
+"pawn_code": "CU",
+"pawn_id": "cuia",
+"pawn_name": "Cuia de Chimarrão",
+"peer_id": 1,
+"team_color_hex": "",
+"team_id": -1,
+"team_name": ""
+}, {
+"color_hex": "#10B981",
+"is_bot": true,
+"name": "Capataz",
+"pawn_code": "CH",
+"pawn_id": "chapeu",
+"pawn_name": "Chapéu Gaúcho",
+"peer_id": 0,
+"team_color_hex": "",
+"team_id": -1,
+"team_name": ""
+}])

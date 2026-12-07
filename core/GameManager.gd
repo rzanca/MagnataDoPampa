@@ -1802,18 +1802,19 @@ func load_puzzle_scenario(scenario: Resource) -> void:
 	if board_view != null:
 		board_view.cancel_animations()
 
-	_game_rules_mode = "classic"
-	_seasons_enabled = false
+	_game_rules_mode = puz.rules_mode if puz.rules_mode in ["classic", "dynamic", "express"] else "classic"
+	_seasons_enabled = puz.seasons_enabled
 	_dynamic_initial_draft = false
 	_dynamic_secret_missions = false
 	_round_limit = 0
 	_net_worth_goal = 0
 	_monopoly_goal = 0
-	_house_rules["auction_on_decline"] = false
-	_house_rules["fim_de_safra"] = false
+	_house_rules["auction_on_decline"] = puz.auction_on_decline
+	_house_rules["fim_de_safra"] = puz.fim_de_safra_enabled
 	_house_rules["auction_interval_rounds"] = 0
 	_team_mode = "ffa"
 	_active_net_session_id = 0
+	current_round = maxi(1, puz.starting_round)
 
 	var default_colors: Array[String] = ["#E11D48", "#10B981", "#FACC15", "#2563EB", "#8B5CF6", "#F97316"]
 	players.clear()
@@ -1891,6 +1892,8 @@ func load_puzzle_scenario(scenario: Resource) -> void:
 		var pid: int = int(p["id"])
 		p["money"] = int(puz.initial_cash.get(pid, default_start_cash))
 		p["position"] = posmod(int(puz.initial_positions.get(pid, 0)), tile_count)
+		if puz.initial_passes.has(pid):
+			p["passes_porteira"] = maxi(0, int(puz.initial_passes[pid]))
 
 	for t_idx: int in puz.initial_ownership.keys():
 		if t_idx < 0 or t_idx >= tiles.size():
@@ -1929,6 +1932,10 @@ func load_puzzle_scenario(scenario: Resource) -> void:
 			continue
 		if bool(puz.initial_mortgages[t_idx]) and property_owners.has(t_idx):
 			mortgaged_tiles[t_idx] = true
+			if puz.initial_mortgage_rounds.has(t_idx):
+				mortgaged_properties_rounds[t_idx] = maxi(1, int(puz.initial_mortgage_rounds[t_idx]))
+			elif puz.fim_de_safra_enabled:
+				mortgaged_properties_rounds[t_idx] = current_round
 
 	_is_puzzle_mode = true
 	_current_puzzle_scenario = puz
@@ -1950,7 +1957,7 @@ func load_puzzle_scenario(scenario: Resource) -> void:
 	_match_active = true
 	current_state = TurnState.WAITING_ROLL
 	doubles_count = 0
-	current_round = 1
+	current_round = maxi(1, puz.starting_round)
 	_selected_property_tile = -1
 	_last_tile_summary = "%s — %s" % [puz.title, puz.description]
 
