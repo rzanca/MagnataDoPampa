@@ -598,6 +598,20 @@
         "res://tests/test_puzzle_mode.gd"
       ],
       "notes": "Infraestrutura .tres em data/puzzles/ (ResourceLoader.load + duplicate(true)) e overrides tecnicos em load_puzzle_scenario (rules_mode, seasons_enabled, starting_round, fim_de_safra_enabled, auction_on_decline, initial_passes, initial_mortgage_rounds) homologados. Redesenho criativo movido para CORE-PUZ-03."
+    },
+    {
+      "id": "QA-FIX-01",
+      "title": "Blindar flake de RNG de Missao Secreta no bloco (d) de tests/test_passe_porteira.gd",
+      "owner_agent": "04_qa_devops.md",
+      "priority": "P2",
+      "status": "done",
+      "reference_cards": [
+        "docs/cards/core/core_economy.md"
+      ],
+      "validation_tests": [
+        "res://tests/test_passe_porteira.gd"
+      ],
+      "notes": "Desativar _dynamic_secret_missions antes da troca atomica no bloco (d) para evitar bonus aleatorio de +P$ 600 quebrando a assercao exata de saldo."
     }
   ]
 }

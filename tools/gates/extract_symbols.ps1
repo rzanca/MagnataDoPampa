@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Push-Location $ProjectRoot
@@ -211,7 +211,11 @@ try {
     # Gera indice separado de fatias de linhas dos monolitos
     $monoliths = @(
         "core/GameManager.gd",
-        "ui/GameHUD.gd"
+        "ui/GameHUD.gd",
+        "ui/SetupScreen.gd",
+        "entities/Board3D.gd",
+        "core/BotAI.gd",
+        "core/NetworkManager.gd"
     )
     $sliceSb = New-Object System.Text.StringBuilder
     [void]$sliceSb.AppendLine("# Monolith Function Line Slices")

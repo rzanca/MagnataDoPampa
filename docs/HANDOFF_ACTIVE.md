@@ -4,19 +4,24 @@
 - **Versão oficial atual:** `v1.3.0` (build 25)
 - **Referência histórica:** [docs/archive/HANDOFF_HISTORY.md](archive/HANDOFF_HISTORY.md)
 
-## Último Marco Entregue (CORE-MOD-02 + UI-MOD-02 + CORE-PUZ-02 — Ciclo Arquitetural Concluído)
+## Último Marco Entregue (Ciclo Arquitetural & Otimização de Contexto 100% Concluído)
 
-Concluído o ciclo completo de modularização estrutural e fundação de dados sob GDScript 2.0 estrito (`=2`):
+Concluído o ciclo completo de modularização estrutural, fundação `.tres`, determinismo de QA e indexação de contexto sob GDScript 2.0 estrito (`=2`):
 - **Camada `core/` (`CORE-MOD-02a..02j`):** 10/10 serviços puros `RefCounted` delegados (`AutosaveService`, `CardService`, `MissionService`, `PuzzleService`, `EconomyService`, `PropertyService`, `AuctionService`, `TradeService`, `TurnFlowService` e `HudSnapshotBuilder`).
-- **Camada `ui/` (`UI-MOD-02a..02c`):** 3/3 controladores de modais híbridos extraídos de `ui/GameHUD.gd` (`DeedDetailModalController`, `TradeModalController` e `VictoryModalController`), todos abaixo de 1.000 linhas com `gdlint` zerado e validados em modo Dual-Profile (`Desktop` + `MAGNATA_FORCE_MOBILE=1`).
-- **Desafios do Tropeiro (`CORE-PUZ-02`):** Migração dos 4 cenários para arquivos físicos `res://data/puzzles/*.tres` carregados via `ResourceLoader.load` + `duplicate(true)` (compatível com Windows/Android) e suporte técnico a overrides de regras/estação/rodada/Passes/Fim de Safra/Leilão em `load_puzzle_scenario`.
+- **Camada `ui/` (`UI-MOD-02a..02c`):** 3/3 controladores de modais híbridos extraídos de `ui/GameHUD.gd` (`DeedDetailModalController`, `TradeModalController` e `VictoryModalController`), todos `<= 1.000` linhas com `gdlint` zerado e validados em modo Dual-Profile (`Desktop` + `MAGNATA_FORCE_MOBILE=1`).
+- **Desafios do Tropeiro (`CORE-PUZ-02`):** Migração dos 4 cenários para `res://data/puzzles/*.tres` (`ResourceLoader.load` + `duplicate(true)`, seguro para Windows/Android) e suporte técnico a overrides de regras/estação/rodada/Passes/Fim de Safra/Leilão em `load_puzzle_scenario`.
+- **QA & Otimização de Tokens (`QA-FIX-01`):** Bloco `(d)` de `tests/test_passe_porteira.gd` blindado contra flake de RNG de Missão Secreta (5/5 verdes) e `MONOLITH_SLICES.md` expandido para todos os 6 scripts `> 1.000` linhas (`GameManager`, `GameHUD`, `SetupScreen`, `Board3D`, `BotAI`, `NetworkManager`).
 
-## Próximos Tickets Prioritários do Backlog
+## Próximo Ticket do Backlog (Sob Demanda)
 
 | Ordem | Ticket | Foco Principal | Agente |
 |---|---|---|---|
-| 1 | `QA-FIX-01` | Blindar flake de RNG (Missão Secreta) no bloco `(d)` de `tests/test_passe_porteira.gd` | `/qa` |
-| 2 | `CORE-PUZ-03` | Redesenhar e expandir o catálogo criativo de desafios em `data/puzzles/*.tres` | `/core` |
+| 1 | `CORE-PUZ-03` | Redesenhar e expandir o catálogo criativo de desafios em `data/puzzles/*.tres` (quando for revisar os desafios) | `/core` |
+
+## Notas Técnicas para Próximas Alterações
+
+- `ui/modals/TradeModalController.gd` está exatamente em `1.000` linhas (`DeedDetailModalController.gd` em `948L`, `VictoryModalController.gd` em `901L`). Ao editar `TradeModalController.gd` no futuro, enxugar boilerplate antes de adicionar novas linhas para manter o `gdlint` bloqueante abaixo do teto.
+- Restante de `ui/GameHUD.gd` (Settings, Portfolio, Puzzle HUD, Auction, Construction Cart): extrair apenas sob demanda quando algum desses blocos receber nova feature.
 
 ## Comandos Rápidos de Validação Local (PowerShell)
 
