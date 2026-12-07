@@ -582,6 +582,22 @@
         "res://tests/test_net_worth_stats.gd"
       ],
       "notes": "Extrair tela Pós-Partida, NetWorthGraph e pódio preservando sigilo [BOT]. Obrigatório rodar validate_and_commit.ps1 -TestMobile -SkipCommit."
+    },
+    {
+      "id": "CORE-PUZ-02",
+      "title": "Expandir catálogo de cenários determinísticos (.tres) nos Desafios do Tropeiro e validar via verify_godot.ps1",
+      "owner_agent": "02_engenheiro_core.md",
+      "priority": "P1",
+      "status": "done",
+      "reference_cards": [
+        "docs/cards/core/core_services_api.md",
+        "docs/cards/core/core_economy.md",
+        "docs/cards/ui/ui_contracts.md"
+      ],
+      "validation_tests": [
+        "res://tests/test_puzzle_mode.gd"
+      ],
+      "notes": "Infraestrutura .tres em data/puzzles/ (ResourceLoader.load + duplicate(true)) e overrides tecnicos em load_puzzle_scenario (rules_mode, seasons_enabled, starting_round, fim_de_safra_enabled, auction_on_decline, initial_passes, initial_mortgage_rounds) homologados. Redesenho criativo movido para CORE-PUZ-03."
     }
   ]
 }

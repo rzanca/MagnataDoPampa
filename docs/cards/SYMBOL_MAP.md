@@ -185,8 +185,10 @@ func build_rankings_list(info: Dictionary, analytics: Dictionary) -> Array[Dicti
 ### `res://core/PuzzleScenarioResource.gd`
 ```gdscript
 const PUZZLE_PROGRESS_PATH: String = "user://puzzle_progress.cfg"
+const BUILTIN_SCENARIO_PATHS: Array[String] = [
 static func load_progress(path: String = PUZZLE_PROGRESS_PATH) -> Dictionary
 static func save_scenario_progress(scenario_id: String, stars: int, path: String = PUZZLE_PROGRESS_PATH) -> void
+static func load_scenario_from_path(path: String) -> PuzzleScenarioResource
 static func build_builtin_scenarios() -> Array[PuzzleScenarioResource]
 ```
 
